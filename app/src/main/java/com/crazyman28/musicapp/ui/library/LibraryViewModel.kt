@@ -11,7 +11,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 class LibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val playbackManager: PlaybackManager,
-    downloadRepository: DownloadRepository,
+    private val downloadRepository: DownloadRepository,
 ) : ViewModel() {
 
     val playlists: StateFlow<List<PlaylistEntity>> = playlistRepository.allPlaylists()
@@ -28,9 +28,15 @@ class LibraryViewModel @Inject constructor(
     val allSongs: StateFlow<List<SongEntity>> = playlistRepository.allSongs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val downloadStatuses: StateFlow<List<DownloadStatus>> = downloadRepository.observeAllDownloads()
-        .map { it.toDownloadStatuses() }
+    val downloadStatuses: StateFlow<List<DownloadStatus>> = combine(
+        downloadRepository.observeAllDownloads(),
+        downloadRepository.dismissedIds,
+    ) { workInfos, dismissedIds -> workInfos.toDownloadStatuses(dismissedIds) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun dismissDownload(status: DownloadStatus) = downloadRepository.dismiss(status.id)
+
+    fun clearFinishedDownloads() = downloadRepository.clearFinished()
 
     fun createPlaylist(name: String) {
         if (name.isBlank()) return
