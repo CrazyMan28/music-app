@@ -31,6 +31,7 @@ class DownloadRepository @Inject constructor(
         )
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(inputData)
+            .addTag(DownloadWorker.DOWNLOAD_TAG)
             .build()
 
         workManager.enqueueUniqueWork(uniqueWorkName, ExistingWorkPolicy.KEEP, request)
@@ -39,4 +40,8 @@ class DownloadRepository @Inject constructor(
 
     fun observeWork(uniqueWorkName: String): Flow<List<WorkInfo>> =
         workManager.getWorkInfosForUniqueWorkFlow(uniqueWorkName)
+
+    /** All song downloads (any state) so the UI can show live progress/failures, not just silence. */
+    fun observeAllDownloads(): Flow<List<WorkInfo>> =
+        workManager.getWorkInfosByTagFlow(DownloadWorker.DOWNLOAD_TAG)
 }

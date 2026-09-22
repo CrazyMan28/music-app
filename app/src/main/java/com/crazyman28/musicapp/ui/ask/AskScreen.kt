@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,15 +44,15 @@ fun AskScreen(
     viewModel: AskViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var manualMode by remember { mutableStateOf(false) }
-    var manualTitle by remember { mutableStateOf("") }
-    var manualArtist by remember { mutableStateOf("") }
+    // Plain search is the default - AI is an opt-in for when you can't remember the exact title.
+    var aiMode by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { viewModel.refreshKeyState() }
 
     Scaffold(
         modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Ask for a song") }) },
+        topBar = { TopAppBar(title = { Text(if (aiMode) "Ask AI" else "Search") }) },
     ) { padding: PaddingValues ->
         Column(
             modifier = Modifier
@@ -63,36 +63,63 @@ fun AskScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Default.AutoAwesome,
+                    if (aiMode) Icons.Default.AutoAwesome else Icons.Default.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
-                    Text("What song do you want?", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Describe it any way you like - Mistral will figure out the rest.",
+                        if (aiMode) "Describe the song" else "Search for a song",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        if (aiMode) {
+                            "Describe it any way you like - Mistral will figure out the rest."
+                        } else {
+                            "Type a song, an artist, or a genre like \"phonk\" to browse results."
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            if (uiState.missingMistralKey) {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                    Text(
-                        "Set your Mistral API key in Settings to use AI song search.",
-                        modifier = Modifier.padding(12.dp),
-                    )
+            if (!aiMode) {
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    label = { Text("Song, artist, or genre") },
+                    placeholder = { Text("e.g. phonk, The Weeknd, Blinding Lights") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = { viewModel.submitManual(searchText, "", onCandidatesReady) },
+                    enabled = searchText.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Search")
                 }
-            }
+                TextButton(onClick = { aiMode = true }) {
+                    Text("Not sure of the exact title? Ask AI instead")
+                }
+            } else {
+                if (uiState.missingMistralKey) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                        Text(
+                            "Set your Mistral API key in Settings to use AI song search.",
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
 
-            if (!manualMode) {
                 OutlinedTextField(
                     value = uiState.inputText,
                     onValueChange = viewModel::onInputChanged,
                     label = { Text("Describe the song you want") },
-                    placeholder = { Text("e.g. Blinding Lights by The Weeknd") },
+                    placeholder = { Text("e.g. that 90s song about a loveless marriage") },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -104,7 +131,7 @@ fun AskScreen(
                     if (uiState.isLoading) {
                         CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
                     } else {
-                        Icon(Icons.Default.Send, contentDescription = null)
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text("Find it")
@@ -114,31 +141,8 @@ fun AskScreen(
                     Text(it, color = MaterialTheme.colorScheme.error)
                 }
 
-                TextButton(onClick = { manualMode = true }) {
-                    Text("Skip AI - I'll type the title/artist myself")
-                }
-            } else {
-                OutlinedTextField(
-                    value = manualTitle,
-                    onValueChange = { manualTitle = it },
-                    label = { Text("Song title") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = manualArtist,
-                    onValueChange = { manualArtist = it },
-                    label = { Text("Artist (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = { viewModel.submitManual(manualTitle, manualArtist, onCandidatesReady) },
-                    enabled = manualTitle.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Search")
-                }
-                TextButton(onClick = { manualMode = false }) {
-                    Text("Use AI instead")
+                TextButton(onClick = { aiMode = false }) {
+                    Text("Just search directly instead")
                 }
             }
         }

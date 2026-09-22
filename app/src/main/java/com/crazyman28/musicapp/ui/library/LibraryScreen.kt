@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +53,7 @@ fun LibraryScreen(
 ) {
     val playlists by viewModel.playlists.collectAsState()
     val allSongs by viewModel.allSongs.collectAsState()
+    val downloadStatuses by viewModel.downloadStatuses.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -66,6 +70,12 @@ fun LibraryScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (downloadStatuses.isNotEmpty()) {
+                item { Text("Downloads", style = MaterialTheme.typography.titleLarge) }
+                items(downloadStatuses, key = { it.id }) { status -> DownloadStatusRow(status) }
+                item { HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp)) }
+            }
+
             item {
                 Text("Playlists", style = MaterialTheme.typography.titleLarge)
             }
@@ -147,5 +157,44 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun DownloadStatusRow(status: DownloadStatus) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (status.errorMessage != null) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (status.errorMessage != null) {
+                Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            } else {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(status.title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    status.errorMessage
+                        ?: status.percent?.let { "Downloading... $it%" }
+                        ?: "Starting download...",
+                    color = if (status.errorMessage != null) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
     }
 }

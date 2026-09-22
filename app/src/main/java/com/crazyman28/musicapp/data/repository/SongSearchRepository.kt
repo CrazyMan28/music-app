@@ -53,6 +53,6 @@ class SongSearchRepository @Inject constructor(
     }
 
     private companion object {
-        const val MAX_RESULTS = 6
+        const val MAX_RESULTS = 20
     }
 }

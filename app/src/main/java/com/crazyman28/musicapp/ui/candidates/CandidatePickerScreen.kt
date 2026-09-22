@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,14 +59,14 @@ fun CandidatePickerScreen(
         if (uiState.enqueuedVideoId != null) onDownloadStarted()
     }
 
-    fun requestDownload(candidate: SongCandidate) {
+    fun onDownloadTapped(candidate: SongCandidate) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             if (granted != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        viewModel.confirmDownload(candidate, targetPlaylistId = playlists.firstOrNull()?.id)
+        viewModel.requestDownload(candidate)
     }
 
     Scaffold(
@@ -98,11 +100,42 @@ fun CandidatePickerScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(uiState.candidates) { candidate ->
-                        CandidateRow(candidate = candidate, onSelect = { requestDownload(candidate) })
+                        CandidateRow(candidate = candidate, onSelect = { onDownloadTapped(candidate) })
                     }
                 }
             }
         }
+    }
+
+    uiState.pendingDownload?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDownloadDialog,
+            title = { Text("Add “${candidate.title}” to...") },
+            text = {
+                Column {
+                    TextButton(onClick = { viewModel.confirmDownload(targetPlaylistId = null) }) {
+                        Text("Just download it (Library only)")
+                    }
+                    if (playlists.isNotEmpty()) {
+                        playlists.forEach { playlist ->
+                            TextButton(onClick = { viewModel.confirmDownload(targetPlaylistId = playlist.id) }) {
+                                Text(playlist.name)
+                            }
+                        }
+                    } else {
+                        Text(
+                            "You don't have any playlists yet - create one from the Library tab first, or just download it.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissDownloadDialog) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -131,7 +164,7 @@ private fun CandidateRow(candidate: SongCandidate, onSelect: () -> Unit) {
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(onClick = onSelect) {
-                Text("Get it")
+                Text("Download")
             }
         }
     }

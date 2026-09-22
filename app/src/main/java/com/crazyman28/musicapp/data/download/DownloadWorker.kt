@@ -42,16 +42,19 @@ class DownloadWorker @AssistedInject constructor(
         val thumbnailUrl = inputData.getString(KEY_THUMBNAIL_URL)
 
         setForeground(buildForegroundInfo(0))
+        setProgress(workDataOf(KEY_TITLE to title, KEY_PROGRESS_PERCENT to 0))
 
         val existing = songDao.findBySourceVideoId(videoId)
         if (existing != null) {
             targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, existing.id) }
-            return@withContext Result.success(workDataOf(KEY_RESULT_SONG_ID to existing.id))
+            return@withContext Result.success(workDataOf(KEY_TITLE to title, KEY_RESULT_SONG_ID to existing.id))
         }
 
         val resolved = streamResolver.resolveAudioStream(videoId)
         if (resolved is StreamResolveResult.Failed) {
-            return@withContext Result.failure(workDataOf(KEY_RESULT_ERROR to resolved.message))
+            return@withContext Result.failure(
+                workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to resolved.message),
+            )
         }
         val stream = (resolved as StreamResolveResult.Resolved).stream
 
@@ -59,10 +62,15 @@ class DownloadWorker @AssistedInject constructor(
         val outputFile = File(outputDir, "$videoId.${stream.fileExtension}")
 
         try {
-            downloadToFile(stream.url, outputFile) { percent -> setForeground(buildForegroundInfo(percent)) }
+            downloadToFile(stream.url, outputFile) { percent ->
+                setForeground(buildForegroundInfo(percent))
+                setProgress(workDataOf(KEY_TITLE to title, KEY_PROGRESS_PERCENT to percent))
+            }
         } catch (t: Throwable) {
             outputFile.delete()
-            return@withContext Result.failure(workDataOf(KEY_RESULT_ERROR to "Download failed: ${t.message}"))
+            return@withContext Result.failure(
+                workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to "Download failed: ${t.message}"),
+            )
         }
 
         val songId = songDao.insert(
@@ -79,7 +87,7 @@ class DownloadWorker @AssistedInject constructor(
         )
         targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, songId) }
 
-        Result.success(workDataOf(KEY_RESULT_SONG_ID to songId))
+        Result.success(workDataOf(KEY_TITLE to title, KEY_RESULT_SONG_ID to songId))
     }
 
     private suspend fun downloadToFile(url: String, outputFile: File, onProgress: suspend (Int) -> Unit) {
@@ -136,7 +144,9 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_ARTIST = "artist"
         const val KEY_TARGET_PLAYLIST_ID = "target_playlist_id"
         const val KEY_THUMBNAIL_URL = "thumbnail_url"
+        const val KEY_PROGRESS_PERCENT = "progress_percent"
         const val KEY_RESULT_SONG_ID = "result_song_id"
         const val KEY_RESULT_ERROR = "result_error"
+        const val DOWNLOAD_TAG = "song_download"
     }
 }

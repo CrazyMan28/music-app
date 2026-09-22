@@ -4,12 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.PlaylistEntity
 import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.data.repository.DownloadRepository
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -17,12 +19,17 @@ import kotlinx.coroutines.launch
 class LibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val playbackManager: PlaybackManager,
+    downloadRepository: DownloadRepository,
 ) : ViewModel() {
 
     val playlists: StateFlow<List<PlaylistEntity>> = playlistRepository.allPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allSongs: StateFlow<List<SongEntity>> = playlistRepository.allSongs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadStatuses: StateFlow<List<DownloadStatus>> = downloadRepository.observeAllDownloads()
+        .map { it.toDownloadStatuses() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun createPlaylist(name: String) {

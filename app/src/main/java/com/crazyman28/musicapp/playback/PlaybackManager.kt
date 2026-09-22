@@ -30,6 +30,10 @@ class PlaybackManager @Inject constructor(
     private var controller: MediaController? = null
     private var positionTicker: Job? = null
 
+    // The controller connects asynchronously; a Play tap right after launch can otherwise land
+    // before it's ready and silently no-op. Queue it and run it once connect() finishes instead.
+    private var pendingPlayRequest: (() -> Unit)? = null
+
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
@@ -46,6 +50,8 @@ class PlaybackManager @Inject constructor(
                     c.addListener(playerListener)
                     _state.value = _state.value.copy(connected = true)
                 }
+                pendingPlayRequest?.invoke()
+                pendingPlayRequest = null
             },
             MoreExecutors.directExecutor(),
         )
@@ -89,7 +95,11 @@ class PlaybackManager @Inject constructor(
 
     /** Plays a specific song, using the surrounding list (e.g. a playlist) for next/previous. */
     fun playSong(songs: List<SongEntity>, startIndex: Int) {
-        val c = controller ?: return
+        val c = controller
+        if (c == null) {
+            pendingPlayRequest = { playSong(songs, startIndex) }
+            return
+        }
         val mediaItems = songs.map { it.toMediaItem() }
         c.setMediaItems(mediaItems, startIndex.coerceIn(0, songs.lastIndex), 0L)
         c.prepare()
