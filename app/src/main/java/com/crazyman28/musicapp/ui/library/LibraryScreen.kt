@@ -1,5 +1,6 @@
 package com.crazyman28.musicapp.ui.library
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -71,8 +73,21 @@ fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (downloadStatuses.isNotEmpty()) {
-                item { Text("Downloads", style = MaterialTheme.typography.titleLarge) }
-                items(downloadStatuses, key = { it.id }) { status -> DownloadStatusRow(status) }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Downloads", style = MaterialTheme.typography.titleLarge)
+                        if (downloadStatuses.any { it.errorMessage != null }) {
+                            TextButton(onClick = viewModel::clearFinishedDownloads) { Text("Clear failed") }
+                        }
+                    }
+                }
+                items(downloadStatuses, key = { it.id }) { status ->
+                    DownloadStatusRow(status, onDismiss = { viewModel.dismissDownload(status) })
+                }
                 item { HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp)) }
             }
 
@@ -161,7 +176,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun DownloadStatusRow(status: DownloadStatus) {
+private fun DownloadStatusRow(status: DownloadStatus, onDismiss: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -182,7 +197,7 @@ private fun DownloadStatusRow(status: DownloadStatus) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(status.title, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     status.errorMessage
@@ -194,6 +209,22 @@ private fun DownloadStatusRow(status: DownloadStatus) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
+                status.enqueuedAtMillis?.let { enqueuedAt ->
+                    Text(
+                        "Requested " + DateUtils.getRelativeTimeSpanString(
+                            enqueuedAt,
+                            System.currentTimeMillis(),
+                            DateUtils.MINUTE_IN_MILLIS,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (status.errorMessage != null) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Dismiss")
+                }
             }
         }
     }

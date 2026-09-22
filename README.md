@@ -43,6 +43,17 @@ Every push also builds automatically via GitHub Actions and publishes the debug 
 [Release](../../releases) - open this repo in the GitHub mobile app, go to Releases, and download
 the latest APK to sideload and test.
 
+## Troubleshooting downloads
+
+Failed downloads show up in **Library -> Downloads** with the song title, the real error, and when
+the download was requested. Tap **X** to dismiss one entry, or **Clear failed** to remove all
+finished entries (entries from older app builds say so, so they can't be confused with a fresh
+failure). For the full stack trace, run this while retrying the download:
+
+```
+adb logcat -s DownloadWorker NewPipeStreamResolver WM-WorkerWrapper
+```
+
 ## Tests
 
 ```
