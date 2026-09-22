@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Never back up the encrypted API-key store or downloaded audio. -->
+    <exclude domain="sharedpref" path="secure_prefs.xml" />
+    <exclude domain="external" path="music/" />
+</full-backup-content>

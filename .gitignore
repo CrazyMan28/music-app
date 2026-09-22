@@ -1,0 +1,21 @@
+*.iml
+.gradle/
+/local.properties
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+/app/build
+/app/release
+.idea/
+!.idea/codeStyles/
+!.idea/runConfigurations/
+
+# API keys must never be committed - entered at runtime in the app's Settings screen
+*.keystore
+*.jks
+key.properties
+local.env

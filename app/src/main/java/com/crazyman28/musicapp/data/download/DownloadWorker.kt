@@ -1,0 +1,139 @@
+package com.crazyman28.musicapp.data.download
+
+import android.app.Notification
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.crazyman28.musicapp.data.db.SongDao
+import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.data.network.AppHttpClient
+import com.crazyman28.musicapp.data.newpipe.NewPipeStreamResolver
+import com.crazyman28.musicapp.data.newpipe.StreamResolveResult
+import com.crazyman28.musicapp.data.repository.PlaylistRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+
+@HiltWorker
+class DownloadWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted workerParams: WorkerParameters,
+    private val streamResolver: NewPipeStreamResolver,
+    private val songDao: SongDao,
+    private val playlistRepository: PlaylistRepository,
+    private val notifications: DownloadNotifications,
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo = buildForegroundInfo(0)
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val videoId = inputData.getString(KEY_VIDEO_ID) ?: return@withContext Result.failure()
+        val title = inputData.getString(KEY_TITLE) ?: videoId
+        val artist = inputData.getString(KEY_ARTIST).orEmpty()
+        val targetPlaylistId = inputData.getLong(KEY_TARGET_PLAYLIST_ID, -1L).takeIf { it >= 0L }
+
+        setForeground(buildForegroundInfo(0))
+
+        val existing = songDao.findBySourceVideoId(videoId)
+        if (existing != null) {
+            targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, existing.id) }
+            return@withContext Result.success(workDataOf(KEY_RESULT_SONG_ID to existing.id))
+        }
+
+        val resolved = streamResolver.resolveAudioStream(videoId)
+        if (resolved is StreamResolveResult.Failed) {
+            return@withContext Result.failure(workDataOf(KEY_RESULT_ERROR to resolved.message))
+        }
+        val stream = (resolved as StreamResolveResult.Resolved).stream
+
+        val outputDir = File(applicationContext.getExternalFilesDir(null), "music").apply { mkdirs() }
+        val outputFile = File(outputDir, "$videoId.${stream.fileExtension}")
+
+        try {
+            downloadToFile(stream.url, outputFile) { percent -> setForeground(buildForegroundInfo(percent)) }
+        } catch (t: Throwable) {
+            outputFile.delete()
+            return@withContext Result.failure(workDataOf(KEY_RESULT_ERROR to "Download failed: ${t.message}"))
+        }
+
+        val songId = songDao.insert(
+            SongEntity(
+                title = title,
+                artist = artist,
+                sourceVideoId = videoId,
+                localUri = outputFile.toURI().toString(),
+                durationMs = 0L,
+                addedAt = System.currentTimeMillis(),
+                sourceFormat = stream.fileExtension,
+            ),
+        )
+        targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, songId) }
+
+        Result.success(workDataOf(KEY_RESULT_SONG_ID to songId))
+    }
+
+    private suspend fun downloadToFile(url: String, outputFile: File, onProgress: suspend (Int) -> Unit) {
+        val request = Request.Builder().url(url).build()
+        AppHttpClient.instance.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                error("HTTP ${response.code} downloading audio stream")
+            }
+            val body = response.body ?: error("Empty response body")
+            val total = body.contentLength()
+            var written = 0L
+            var lastReportedPercent = -1
+
+            body.byteStream().use { input ->
+                outputFile.outputStream().use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        written += read
+                        if (total > 0) {
+                            val percent = ((written * 100) / total).toInt()
+                            if (percent != lastReportedPercent) {
+                                lastReportedPercent = percent
+                                onProgress(percent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildForegroundInfo(progressPercent: Int): ForegroundInfo {
+        val notification: Notification = notifications.buildProgressNotification(
+            title = inputData.getString(KEY_TITLE) ?: "song",
+            progressPercent = progressPercent,
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                DownloadNotifications.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            ForegroundInfo(DownloadNotifications.NOTIFICATION_ID, notification)
+        }
+    }
+
+    companion object {
+        const val KEY_VIDEO_ID = "video_id"
+        const val KEY_TITLE = "title"
+        const val KEY_ARTIST = "artist"
+        const val KEY_TARGET_PLAYLIST_ID = "target_playlist_id"
+        const val KEY_RESULT_SONG_ID = "result_song_id"
+        const val KEY_RESULT_ERROR = "result_error"
+    }
+}
