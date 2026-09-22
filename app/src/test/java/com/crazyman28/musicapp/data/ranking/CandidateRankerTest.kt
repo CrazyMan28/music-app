@@ -53,7 +53,11 @@ class CandidateRankerTest {
 
         val ranked = CandidateRanker.rank(listOf(tutorial, official), query)
 
-        assertTrue(ranked.indexOf(official) < ranked.indexOf(tutorial))
+        // Compare by title, not indexOf(candidate) - rank() returns copies with a new `score`,
+        // and SongCandidate's data-class equals() includes that field, so indexOf would never match.
+        val officialIndex = ranked.indexOfFirst { it.title == official.title }
+        val tutorialIndex = ranked.indexOfFirst { it.title == tutorial.title }
+        assertTrue(officialIndex < tutorialIndex)
     }
 
     @Test
