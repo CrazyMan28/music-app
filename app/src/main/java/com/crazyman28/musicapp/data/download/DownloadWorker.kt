@@ -41,53 +41,61 @@ class DownloadWorker @AssistedInject constructor(
         val targetPlaylistId = inputData.getLong(KEY_TARGET_PLAYLIST_ID, -1L).takeIf { it >= 0L }
         val thumbnailUrl = inputData.getString(KEY_THUMBNAIL_URL)
 
-        setForeground(buildForegroundInfo(0))
-        setProgress(workDataOf(KEY_TITLE to title, KEY_PROGRESS_PERCENT to 0))
-
-        val existing = songDao.findBySourceVideoId(videoId)
-        if (existing != null) {
-            targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, existing.id) }
-            return@withContext Result.success(workDataOf(KEY_TITLE to title, KEY_RESULT_SONG_ID to existing.id))
-        }
-
-        val resolved = streamResolver.resolveAudioStream(videoId)
-        if (resolved is StreamResolveResult.Failed) {
-            return@withContext Result.failure(
-                workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to resolved.message),
-            )
-        }
-        val stream = (resolved as StreamResolveResult.Resolved).stream
-
-        val outputDir = File(applicationContext.getExternalFilesDir(null), "music").apply { mkdirs() }
-        val outputFile = File(outputDir, "$videoId.${stream.fileExtension}")
-
+        // Wrap everything, not just the byte-copy - any unexpected exception here (Room, NewPipe
+        // init, etc.) would otherwise unwind past our Result.failure() calls and CoroutineWorker
+        // would report a bare failure with no title/message, which is exactly the "song /
+        // Download failed" with no real info users were seeing.
         try {
-            downloadToFile(stream.url, outputFile) { percent ->
-                setForeground(buildForegroundInfo(percent))
-                setProgress(workDataOf(KEY_TITLE to title, KEY_PROGRESS_PERCENT to percent))
+            setForeground(buildForegroundInfo(0))
+            setProgress(workDataOf(KEY_TITLE to title, KEY_PROGRESS_PERCENT to 0))
+
+            val existing = songDao.findBySourceVideoId(videoId)
+            if (existing != null) {
+                targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, existing.id) }
+                return@withContext Result.success(workDataOf(KEY_TITLE to title, KEY_RESULT_SONG_ID to existing.id))
             }
-        } catch (t: Throwable) {
-            outputFile.delete()
-            return@withContext Result.failure(
-                workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to "Download failed: ${t.message}"),
+
+            val resolved = streamResolver.resolveAudioStream(videoId)
+            if (resolved is StreamResolveResult.Failed) {
+                return@withContext Result.failure(
+                    workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to resolved.message),
+                )
+            }
+            val stream = (resolved as StreamResolveResult.Resolved).stream
+
+            val outputDir = File(applicationContext.getExternalFilesDir(null), "music").apply { mkdirs() }
+            val outputFile = File(outputDir, "$videoId.${stream.fileExtension}")
+
+            try {
+                downloadToFile(stream.url, outputFile) { percent ->
+                    setForeground(buildForegroundInfo(percent))
+                    setProgress(workDataOf(KEY_TITLE to title, KEY_PROGRESS_PERCENT to percent))
+                }
+            } catch (t: Throwable) {
+                outputFile.delete()
+                return@withContext Result.failure(
+                    workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to "Download failed: ${t.message}"),
+                )
+            }
+
+            val songId = songDao.insert(
+                SongEntity(
+                    title = title,
+                    artist = artist,
+                    sourceVideoId = videoId,
+                    localUri = outputFile.toURI().toString(),
+                    durationMs = 0L,
+                    addedAt = System.currentTimeMillis(),
+                    thumbnailUrl = thumbnailUrl,
+                    sourceFormat = stream.fileExtension,
+                ),
             )
+            targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, songId) }
+
+            Result.success(workDataOf(KEY_TITLE to title, KEY_RESULT_SONG_ID to songId))
+        } catch (t: Throwable) {
+            Result.failure(workDataOf(KEY_TITLE to title, KEY_RESULT_ERROR to "${t.javaClass.simpleName}: ${t.message}"))
         }
-
-        val songId = songDao.insert(
-            SongEntity(
-                title = title,
-                artist = artist,
-                sourceVideoId = videoId,
-                localUri = outputFile.toURI().toString(),
-                durationMs = 0L,
-                addedAt = System.currentTimeMillis(),
-                thumbnailUrl = thumbnailUrl,
-                sourceFormat = stream.fileExtension,
-            ),
-        )
-        targetPlaylistId?.let { playlistRepository.addSongToPlaylist(it, songId) }
-
-        Result.success(workDataOf(KEY_TITLE to title, KEY_RESULT_SONG_ID to songId))
     }
 
     private suspend fun downloadToFile(url: String, outputFile: File, onProgress: suspend (Int) -> Unit) {
