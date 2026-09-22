@@ -9,12 +9,12 @@ plugins {
 
 android {
     namespace = "com.crazyman28.musicapp"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.crazyman28.musicapp"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
 
