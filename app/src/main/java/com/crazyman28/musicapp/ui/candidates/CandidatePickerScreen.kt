@@ -8,28 +8,36 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.crazyman28.musicapp.data.model.SongCandidate
+import com.crazyman28.musicapp.ui.components.SongThumbnail
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,14 +75,25 @@ fun CandidatePickerScreen(
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             uiState.query?.let { query ->
                 Text(
-                    text = "Looking for \"${query.title}\" ${query.artist}".trim(),
+                    text = "Looking for “${query.title}” ${query.artist}".trim(),
+                    style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(16.dp),
                 )
             }
 
             when {
-                uiState.isSearching -> CircularProgressIndicator(modifier = Modifier.padding(16.dp))
-                uiState.errorMessage != null -> Text(uiState.errorMessage.orEmpty(), modifier = Modifier.padding(16.dp))
+                uiState.isSearching -> Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator()
+                    Text("Searching...", modifier = Modifier.padding(top = 12.dp))
+                }
+                uiState.errorMessage != null -> Text(
+                    uiState.errorMessage.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp),
+                )
                 else -> LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -90,19 +109,30 @@ fun CandidatePickerScreen(
 
 @Composable
 private fun CandidateRow(candidate: SongCandidate, onSelect: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text(candidate.title)
-                Text(candidate.channelName)
+            SongThumbnail(url = candidate.thumbnailUrl)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(candidate.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    candidate.channelName,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            TextButton(onClick = onSelect) {
-                Text("Download")
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(onClick = onSelect) {
+                Text("Get it")
             }
         }
     }

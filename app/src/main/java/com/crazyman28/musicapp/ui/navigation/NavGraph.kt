@@ -32,13 +32,11 @@ fun MusicAppNavGraph(
         composable(Destination.Library.route) {
             LibraryScreen(
                 onOpenPlaylist = { id -> navController.navigate(Destination.PlaylistDetail.routeFor(id)) },
-                onAskForSong = { navController.navigate(Destination.Ask.route) },
             )
         }
         composable(Destination.Ask.route) {
             AskScreen(
                 onCandidatesReady = { navController.navigate(Destination.CandidatePicker.route) },
-                onOpenSettings = { navController.navigate(Destination.Settings.route) },
             )
         }
         composable(Destination.CandidatePicker.route) {

@@ -39,6 +39,7 @@ class DownloadWorker @AssistedInject constructor(
         val title = inputData.getString(KEY_TITLE) ?: videoId
         val artist = inputData.getString(KEY_ARTIST).orEmpty()
         val targetPlaylistId = inputData.getLong(KEY_TARGET_PLAYLIST_ID, -1L).takeIf { it >= 0L }
+        val thumbnailUrl = inputData.getString(KEY_THUMBNAIL_URL)
 
         setForeground(buildForegroundInfo(0))
 
@@ -72,6 +73,7 @@ class DownloadWorker @AssistedInject constructor(
                 localUri = outputFile.toURI().toString(),
                 durationMs = 0L,
                 addedAt = System.currentTimeMillis(),
+                thumbnailUrl = thumbnailUrl,
                 sourceFormat = stream.fileExtension,
             ),
         )
@@ -133,6 +135,7 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_TITLE = "title"
         const val KEY_ARTIST = "artist"
         const val KEY_TARGET_PLAYLIST_ID = "target_playlist_id"
+        const val KEY_THUMBNAIL_URL = "thumbnail_url"
         const val KEY_RESULT_SONG_ID = "result_song_id"
         const val KEY_RESULT_ERROR = "result_error"
     }

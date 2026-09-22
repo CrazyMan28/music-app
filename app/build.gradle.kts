@@ -107,6 +107,9 @@ dependencies {
 
     implementation(libs.newpipe.extractor)
 
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 

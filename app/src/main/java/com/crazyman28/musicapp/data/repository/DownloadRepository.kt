@@ -27,6 +27,7 @@ class DownloadRepository @Inject constructor(
             DownloadWorker.KEY_TITLE to candidate.title,
             DownloadWorker.KEY_ARTIST to artist,
             DownloadWorker.KEY_TARGET_PLAYLIST_ID to (targetPlaylistId ?: -1L),
+            DownloadWorker.KEY_THUMBNAIL_URL to candidate.thumbnailUrl,
         )
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(inputData)
