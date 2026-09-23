@@ -81,9 +81,8 @@ jobs:
       - name: Install Android SDK platform 37
         shell: pwsh
         run: |
-          $licenseAnswers = "y`ny`ny`ny`ny`ny`ny`ny`n"
-          $licenseAnswers | & sdkmanager.bat "platforms;android-37" "build-tools;37.0.0" --licenses
-          & sdkmanager.bat "platforms;android-37" "build-tools;37.0.0"
+          $licenseAnswers = "y`ny`ny`ny`ny`ny`ny`ny`ny`ny`n"
+          $licenseAnswers | & android.bat sdk install platforms/android-37 build-tools/37.0.0 --no-metrics
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
