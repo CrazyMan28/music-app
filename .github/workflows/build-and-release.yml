@@ -62,6 +62,7 @@ jobs:
           files: app/build/outputs/apk/debug/*.apk
 
   build-windows:
+    needs: build
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -89,3 +90,14 @@ jobs:
           path: |
             desktopApp/build/compose/binaries/main-release/msi/*.msi
             desktopApp/build/compose/binaries/main-release/exe/*.exe
+
+      - name: Add Windows installers to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: |
+            desktopApp/build/compose/binaries/main-release/msi/*.msi
+            desktopApp/build/compose/binaries/main-release/exe/*.exe
+          fail_on_unmatched_files: true
