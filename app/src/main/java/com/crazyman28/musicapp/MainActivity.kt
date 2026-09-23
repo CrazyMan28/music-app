@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val accent by appPreferences.accent.collectAsStateWithLifecycle()
             MusicAppTheme(accent = AccentOption.fromName(accent)) {
-                AppShell()
+                AppShell(appPreferences)
             }
         }
     }

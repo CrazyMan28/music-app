@@ -1,6 +1,8 @@
 package com.crazyman28.musicapp.ui.library
 
 import android.net.Uri
+import com.crazyman28.musicapp.data.backup.BackupRepository
+import com.crazyman28.musicapp.data.backup.BackupResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.SongEntity
@@ -17,6 +19,7 @@ import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -42,6 +46,7 @@ class LibraryViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val appPreferences: AppPreferences,
     private val spotifyImportRepository: SpotifyImportRepository,
+    private val backupRepository: BackupRepository,
 ) : ViewModel() {
 
     val playlists: StateFlow<List<PlaylistSummary>> = playlistRepository.playlistSummaries()
@@ -178,6 +183,24 @@ class LibraryViewModel @Inject constructor(
 
     fun dismissUploadError() {
         _uploadError.value = null
+    }
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    /** Restores playlists from a library backup file (see Settings > Library backup). */
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            val message = when (val r = backupRepository.import(uri)) {
+                is BackupResult.Imported -> buildString {
+                    append(if (r.playlists == 1) "Restored 1 playlist" else "Restored ${r.playlists} playlists")
+                    if (r.downloading > 0) append(" · downloading ${r.downloading} songs")
+                }
+                is BackupResult.Failed -> r.message
+                is BackupResult.Exported -> return@launch
+            }
+            _messages.send(message)
+        }
     }
 
     // Import work IDs never collide with download IDs, so the same dismissed set serves both.

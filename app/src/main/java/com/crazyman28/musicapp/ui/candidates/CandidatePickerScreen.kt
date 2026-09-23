@@ -1,9 +1,5 @@
 package com.crazyman28.musicapp.ui.candidates
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -56,16 +52,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.db.PlaylistEntity
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.data.ranking.JunkFilter
 import com.crazyman28.musicapp.ui.common.Availability
+import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.common.availabilityOf
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.DetailTopBar
@@ -97,24 +92,16 @@ fun CandidatePickerScreen(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val songsByVideo by viewModel.songsByVideo.collectAsStateWithLifecycle()
     val downloadsByVideo by viewModel.downloadsByVideo.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val colors = MusicTheme.colors
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { /* proceed regardless; download still runs, just without a visible progress notification */ }
+    val notifications = LocalNotificationPermission.current
 
     LaunchedEffect(uiState.enqueuedVideoId) {
         if (uiState.enqueuedVideoId != null) onDownloadStarted()
     }
 
     fun requestDownload(candidate: SongCandidate) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            if (granted != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
+        notifications?.requestIfNeeded()
         // Where it goes is an explicit choice every time (sheet below), never a silent default.
         viewModel.requestDownload(candidate)
     }

@@ -47,6 +47,11 @@ class AppPreferences @Inject constructor(
         get() = prefs.getLong(KEY_LIKED_PLAYLIST, -1L).takeIf { it > 0L }
         set(value) = prefs.edit().putLong(KEY_LIKED_PLAYLIST, value ?: -1L).apply()
 
+    /** Whether we've ever shown the system notification-permission dialog. */
+    var notificationPermissionAsked: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, value).apply()
+
     fun addRecentSearch(query: String) = pushRecent(_recentSearches, KEY_RECENT_SEARCHES, query)
     fun removeRecentSearch(query: String) = removeRecent(_recentSearches, KEY_RECENT_SEARCHES, query)
     fun clearRecentSearches() = writeList(_recentSearches, KEY_RECENT_SEARCHES, emptyList())
@@ -96,5 +101,6 @@ class AppPreferences @Inject constructor(
         const val KEY_ACCENT = "accent"
         const val KEY_ARTWORK_BACKDROP = "artwork_backdrop"
         const val KEY_LIKED_PLAYLIST = "liked_playlist_id"
+        const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
     }
 }

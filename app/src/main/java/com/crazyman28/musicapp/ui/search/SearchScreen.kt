@@ -78,6 +78,7 @@ import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.data.ranking.JunkFilter
 import com.crazyman28.musicapp.ui.common.DownloadActionButton
+import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.common.SongActionsHost
 import com.crazyman28.musicapp.ui.common.SongTitles
 import com.crazyman28.musicapp.ui.common.SongActionsViewModel
@@ -142,6 +143,7 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val colors = MusicTheme.colors
+    val notifications = LocalNotificationPermission.current
 
     var menuFor by remember { mutableStateOf<SongCandidate?>(null) }
     var playlistPickerFor by remember { mutableStateOf<SongCandidate?>(null) }
@@ -284,7 +286,7 @@ fun SearchScreen(
                             DownloadActionButton(
                                 availability = availability,
                                 title = candidate.title,
-                                onDownload = { viewModel.download(candidate) },
+                                onDownload = { notifications?.requestIfNeeded(); viewModel.download(candidate) },
                                 onPlay = viewModel::play,
                                 onCancel = viewModel::cancel,
                             )
@@ -313,7 +315,7 @@ fun SearchScreen(
             subtitle = artist.ifBlank { null },
             artworkUrl = candidate.thumbnailUrl,
             actions = listOf(
-                SheetAction("Download to library", Icons.Rounded.Download) { viewModel.download(candidate) },
+                SheetAction("Download to library", Icons.Rounded.Download) { notifications?.requestIfNeeded(); viewModel.download(candidate) },
                 SheetAction("Download to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { playlistPickerFor = candidate },
                 SheetAction("Compare other versions", Icons.Rounded.Compare) {
                     viewModel.compareVersions(candidate)
@@ -330,8 +332,8 @@ fun SearchScreen(
         PlaylistPickerSheet(
             title = "Download to playlist",
             playlists = playlists,
-            onPick = { viewModel.download(candidate, it.id) },
-            onCreateAndPick = { viewModel.downloadToNewPlaylist(candidate, it) },
+            onPick = { notifications?.requestIfNeeded(); viewModel.download(candidate, it.id) },
+            onCreateAndPick = { notifications?.requestIfNeeded(); viewModel.downloadToNewPlaylist(candidate, it) },
             onDismiss = { playlistPickerFor = null },
         )
     }

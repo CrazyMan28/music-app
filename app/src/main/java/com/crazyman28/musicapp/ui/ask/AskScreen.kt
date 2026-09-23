@@ -93,6 +93,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.model.SongRecommendation
 import com.crazyman28.musicapp.ui.common.Availability
 import com.crazyman28.musicapp.ui.common.DownloadActionButton
+import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.common.availabilityOf
 import com.crazyman28.musicapp.ui.components.ActionSheet
 import com.crazyman28.musicapp.ui.components.Artwork
@@ -160,6 +161,7 @@ fun AskScreen(
     val focusManager = LocalFocusManager.current
     val colors = MusicTheme.colors
     val scope = rememberCoroutineScope()
+    val notifications = LocalNotificationPermission.current
 
     var menuFor by remember { mutableStateOf<SongRecommendation?>(null) }
     var playlistFor by remember { mutableStateOf<SongRecommendation?>(null) }
@@ -284,6 +286,7 @@ fun AskScreen(
                         prompt = uiState.lastPrompt.orEmpty(),
                         summary = recs.summary,
                         onDownloadAll = {
+                            notifications?.requestIfNeeded()
                             val n = viewModel.downloadAll()
                             scope.launch { snackbar.showSnackbar(if (n == 0) "Nothing new to download" else "Downloading $n songs") }
                         },
@@ -305,7 +308,7 @@ fun AskScreen(
                                 DownloadActionButton(
                                     availability = availability,
                                     title = rec.title,
-                                    onDownload = { viewModel.download(rec) },
+                                    onDownload = { notifications?.requestIfNeeded(); viewModel.download(rec) },
                                     onPlay = viewModel::play,
                                     onCancel = viewModel::cancel,
                                 )
@@ -332,7 +335,7 @@ fun AskScreen(
             artworkUrl = (matches[rec.key] as? MatchState.Found)?.candidate?.thumbnailUrl,
             actions = buildList {
                 if (found) {
-                    add(SheetAction("Download to library", Icons.Rounded.Download) { viewModel.download(rec) })
+                    add(SheetAction("Download to library", Icons.Rounded.Download) { notifications?.requestIfNeeded(); viewModel.download(rec) })
                     add(SheetAction("Download to playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { playlistFor = rec })
                 }
                 add(SheetAction("Pick a different version", Icons.Rounded.Compare) {
@@ -351,8 +354,8 @@ fun AskScreen(
         PlaylistPickerSheet(
             title = "Download to playlist",
             playlists = playlists,
-            onPick = { viewModel.download(rec, it.id) },
-            onCreateAndPick = { viewModel.downloadToNewPlaylist(rec, it) },
+            onPick = { notifications?.requestIfNeeded(); viewModel.download(rec, it.id) },
+            onCreateAndPick = { notifications?.requestIfNeeded(); viewModel.downloadToNewPlaylist(rec, it) },
             onDismiss = { playlistFor = null },
         )
     }
@@ -363,6 +366,7 @@ fun AskScreen(
             initial = uiState.lastPrompt.orEmpty().replaceFirstChar { it.uppercase() }.take(40),
             onConfirm = { name ->
                 showSaveAll = false
+                notifications?.requestIfNeeded()
                 viewModel.saveAllAsPlaylist(name)
                 scope.launch { snackbar.showSnackbar("Saving to “$name” - songs download in the background") }
             },

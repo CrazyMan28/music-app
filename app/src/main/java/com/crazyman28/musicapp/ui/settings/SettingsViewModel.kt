@@ -1,6 +1,9 @@
 package com.crazyman28.musicapp.ui.settings
 
 import android.content.Context
+import android.net.Uri
+import com.crazyman28.musicapp.data.backup.BackupRepository
+import com.crazyman28.musicapp.data.backup.BackupResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.mistral.MistralClient
@@ -15,9 +18,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +65,7 @@ class SettingsViewModel @Inject constructor(
     private val youTubeSearchRepository: YouTubeSearchRepository,
     private val downloadRepository: DownloadRepository,
     private val playbackManager: PlaybackManager,
+    private val backupRepository: BackupRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -172,6 +178,46 @@ class SettingsViewModel @Inject constructor(
     fun clearFinishedDownloads() = downloadRepository.clearFinished()
 
     fun stopPlayback() = playbackManager.stop()
+
+    // ---- Library backup ------------------------------------------------------------------------
+
+    private val _backupBusy = MutableStateFlow(false)
+    val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
+
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    fun exportLibrary(uri: Uri) = runBackup {
+        when (val r = backupRepository.export(uri)) {
+            is BackupResult.Exported -> "Exported ${plural(r.songs, "song")} and ${plural(r.playlists, "playlist")}"
+            is BackupResult.Failed -> r.message
+            is BackupResult.Imported -> ""
+        }
+    }
+
+    fun importLibrary(uri: Uri) = runBackup {
+        when (val r = backupRepository.import(uri)) {
+            is BackupResult.Imported -> buildString {
+                append("Restored ${plural(r.playlists, "playlist")}")
+                if (r.downloading > 0) append(" · downloading ${plural(r.downloading, "song")}")
+                if (r.alreadyHere > 0) append(" · ${r.alreadyHere} already here")
+            }
+            is BackupResult.Failed -> r.message
+            is BackupResult.Exported -> ""
+        }
+    }
+
+    private fun runBackup(block: suspend () -> String) {
+        if (_backupBusy.value) return
+        viewModelScope.launch {
+            _backupBusy.value = true
+            val message = block()
+            _backupBusy.value = false
+            if (message.isNotBlank()) _messages.send(message)
+        }
+    }
+
+    private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
     fun refreshStorage() {
         viewModelScope.launch {
