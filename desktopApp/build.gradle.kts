@@ -25,6 +25,8 @@ compose.desktop {
             packageVersion = "0.1.0"
             windows {
                 menuGroup = "MusicApp"
+                shortcut = true
+                perUserInstall = true
                 upgradeUuid = "8f2b6b2e-6c1a-4e7a-9c3a-2a1e6f7d9b10"
             }
         }
