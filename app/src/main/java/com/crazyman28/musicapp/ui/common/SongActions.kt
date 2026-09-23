@@ -64,7 +64,7 @@ class SongActionsViewModel @Inject constructor(
 
     fun playNext(song: SongEntity) {
         playbackManager.playNext(song)
-        _messages.trySend("Playing “${song.title}” next")
+        _messages.trySend("Playing “${song.displayTitle}” next")
     }
 
     fun addToQueue(song: SongEntity) {
@@ -107,7 +107,7 @@ class SongActionsViewModel @Inject constructor(
     fun deleteFromDevice(song: SongEntity) = viewModelScope.launch {
         playbackManager.removeSongEverywhere(song.id)
         playlistRepository.deleteSongAndFile(song)
-        _messages.send("Deleted “${song.title}”")
+        _messages.send("Deleted “${song.displayTitle}”")
     }
 }
 
@@ -161,14 +161,14 @@ fun SongActionsHost(
                 add(SheetAction("Go to artist", Icons.Rounded.Person) { navigator.openArtist(song.artist) })
             }
             add(SheetAction("Share", Icons.Rounded.Share) {
-                val text = "${song.title} - $artist\nhttps://youtu.be/${song.sourceVideoId}"
+                val text = "${song.displayTitle} - $artist\nhttps://youtu.be/${song.sourceVideoId}"
                 val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                 context.startActivity(Intent.createChooser(intent, "Share song"))
             })
             add(SheetAction("Delete from device", Icons.Rounded.DeleteOutline, destructive = true) { confirmDelete = song })
         }
         ActionSheet(
-            title = song.title,
+            title = song.displayTitle,
             subtitle = artist,
             artworkUrl = song.thumbnailUrl,
             actions = actions,

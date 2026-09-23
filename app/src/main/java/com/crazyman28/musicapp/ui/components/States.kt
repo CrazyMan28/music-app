@@ -46,6 +46,7 @@ fun EmptyState(
     actionIcon: ImageVector? = null,
     onAction: (() -> Unit)? = null,
     compact: Boolean = false,
+    secondaryActions: (@Composable () -> Unit)? = null,
 ) {
     val colors = MusicTheme.colors
     Column(
@@ -77,6 +78,10 @@ fun EmptyState(
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.xl))
             GradientButton(text = actionLabel, onClick = onAction, icon = actionIcon)
+        }
+        if (secondaryActions != null) {
+            Spacer(Modifier.height(Spacing.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally)) { secondaryActions() }
         }
     }
 }

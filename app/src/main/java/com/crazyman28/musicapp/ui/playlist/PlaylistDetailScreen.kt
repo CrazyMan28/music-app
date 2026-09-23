@@ -48,6 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.model.PlaylistSummary
 import com.crazyman28.musicapp.ui.common.SongActionsHost
+import com.crazyman28.musicapp.ui.common.displayTitle
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.components.ActionSheet
 import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.ConfirmDialog
@@ -76,6 +78,7 @@ fun PlaylistDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
+    songActionsViewModel: SongActionsViewModel = hiltViewModel(),
 ) {
     val navigator = LocalAppNavigator.current
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
@@ -126,7 +129,7 @@ fun PlaylistDetailScreen(
                 }
                 else -> itemsIndexed(list, key = { _, song -> song.id }) { _, song ->
                     SongRow(
-                        title = song.title,
+                        title = song.displayTitle,
                         subtitle = song.artist.ifBlank { "Unknown artist" },
                         artworkUrl = song.thumbnailUrl,
                         meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
@@ -187,6 +190,7 @@ fun PlaylistDetailScreen(
     }
 
     SongActionsHost(
+        viewModel = songActionsViewModel,
         song = actionSong,
         onDismiss = { actionSong = null },
         contextPlaylistId = viewModel.playlistId,

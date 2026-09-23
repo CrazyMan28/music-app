@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.crazyman28.musicapp.data.model.DownloadItem
 import com.crazyman28.musicapp.data.model.DownloadState
 import com.crazyman28.musicapp.data.model.PlaylistSummary
+import com.crazyman28.musicapp.ui.common.SongTitles
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.ArtworkMosaic
 import com.crazyman28.musicapp.ui.components.CircleIconButton
@@ -136,13 +137,14 @@ fun DownloadCard(
     val colors = MusicTheme.colors
     val done = item.state == DownloadState.DONE
     val failed = item.state == DownloadState.FAILED
-    val border by animateColorAsState(
+    // No outline: state is carried by a soft tint instead of another border.
+    val tint by animateColorAsState(
         when {
-            done -> colors.success.copy(alpha = 0.5f)
-            failed -> colors.danger.copy(alpha = 0.35f)
-            else -> colors.hairline
+            done -> colors.success.copy(alpha = 0.10f)
+            failed -> colors.danger.copy(alpha = 0.08f)
+            else -> Color.Transparent
         },
-        label = "dlBorder",
+        label = "dlTint",
     )
     val status = when (item.state) {
         DownloadState.QUEUED -> "Waiting in queue"
@@ -155,8 +157,8 @@ fun DownloadCard(
     Row(
         modifier
             .clip(Shapes.card)
-            .background(Brush.linearGradient(listOf(colors.surfaceRaised, colors.surface)))
-            .border(1.dp, border, Shapes.card)
+            .background(colors.surface)
+            .background(tint)
             .pressable(onClick = { if (done) onPlay() }, enabled = done, pressedScale = 0.98f)
             .semantics(mergeDescendants = true) { stateDescription = status }
             .padding(Spacing.md),
@@ -183,7 +185,7 @@ fun DownloadCard(
         }
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(SongTitles.clean(item.title, item.artist), style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(item.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodySmall, color = colors.textMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 status,

@@ -63,8 +63,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.db.PlaylistEntity
-import com.crazyman28.musicapp.data.model.CandidateSource
 import com.crazyman28.musicapp.data.model.SongCandidate
+import com.crazyman28.musicapp.data.ranking.JunkFilter
 import com.crazyman28.musicapp.ui.common.Availability
 import com.crazyman28.musicapp.ui.common.availabilityOf
 import com.crazyman28.musicapp.ui.components.Artwork
@@ -299,8 +299,9 @@ private fun CandidateRow(
                 .fillMaxWidth()
                 .clip(Shapes.card)
                 .then(
-                    if (best) Modifier.background(Brush.linearGradient(listOf(colors.accent.copy(alpha = 0.18f), colors.surface))).border(1.dp, colors.accent.copy(alpha = 0.4f), Shapes.card)
-                    else Modifier.background(colors.surface),
+                    // Only the top pick gets a container; the alternatives are plain rows.
+                    if (best) Modifier.background(Brush.linearGradient(listOf(colors.accent.copy(alpha = 0.18f), colors.surface)))
+                    else Modifier,
                 )
                 .pressable(onClick = onSelect, enabled = availability == Availability.Remote || availability is Availability.Failed, pressedScale = 0.98f, onClickLabel = "Download this version")
                 .padding(Spacing.md),
@@ -312,13 +313,15 @@ private fun CandidateRow(
                 if (best) {
                     StatusBadge(text = "Best match", color = colors.accentSecondary, icon = Icons.Rounded.Verified)
                     Spacer(Modifier.height(4.dp))
+                } else if (JunkFilter.isLikelyCompilation(candidate)) {
+                    StatusBadge(text = "Mix · plays as one track", color = colors.warning)
+                    Spacer(Modifier.height(4.dp))
                 }
                 Text(candidate.title, style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(
                         candidate.channelName.ifBlank { null },
                         candidate.durationSec?.let { formatDuration(it * 1000) },
-                        if (candidate.source == CandidateSource.NEWPIPE) "on-device search" else null,
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textMedium,

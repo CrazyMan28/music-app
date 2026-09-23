@@ -2,6 +2,14 @@ package com.crazyman28.musicapp.ui.nowplaying
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -25,6 +33,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,16 +86,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import com.crazyman28.musicapp.ui.common.SongActionsHost
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.accentGlow
+import com.crazyman28.musicapp.ui.components.fadingEdges
 import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.PlayPauseButton
@@ -110,6 +123,7 @@ fun NowPlayingScreen(
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = hiltViewModel(),
+    songActionsViewModel: SongActionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val liked by viewModel.isCurrentLiked.collectAsStateWithLifecycle()
@@ -141,7 +155,11 @@ fun NowPlayingScreen(
         modifier = modifier,
     )
 
-    SongActionsHost(song = actionSong, onDismiss = { actionSong = null })
+    SongActionsHost(
+        viewModel = songActionsViewModel,
+        song = actionSong,
+        onDismiss = { actionSong = null },
+    )
 }
 
 /** Everything the player UI can ask for; lets [NowPlayingContent] stay stateless and previewable. */
@@ -334,7 +352,7 @@ private fun PlayerArtwork(state: PlaybackUiState, glow: Color) {
             url = art,
             seed = state.title,
             shape = Shapes.artworkLarge,
-            contentDescription = "Album artwork for ${state.title}",
+            contentDescription = "Album artwork for ${state.displayTitle}",
             modifier = Modifier
                 .aspectRatio(1f, matchHeightConstraintsFirst = true)
                 .graphicsLayer {
@@ -358,13 +376,22 @@ private fun TitleRow(state: PlaybackUiState, liked: Boolean, onToggleLike: () ->
     }
     Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(
-                state.title.ifBlank { "Unknown title" },
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
-                maxLines = 1,
-                modifier = Modifier.basicMarquee(initialDelayMillis = 2500),
-            )
+            // Scroll (with soft faded edges) only when the title doesn't fit; short titles stay put.
+            val title = state.displayTitle.ifBlank { "Unknown title" }
+            val titleStyle = MaterialTheme.typography.headlineSmall
+            val measurer = rememberTextMeasurer()
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val overflows = remember(title, titleStyle, constraints.maxWidth) {
+                    measurer.measure(title, titleStyle, maxLines = 1, softWrap = false).size.width > constraints.maxWidth
+                }
+                Text(
+                    title,
+                    style = titleStyle,
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = if (overflows) Modifier.fadingEdges().basicMarquee(initialDelayMillis = 2500) else Modifier,
+                )
+            }
             Text(
                 state.artist.ifBlank { "Unknown artist" },
                 style = MaterialTheme.typography.titleMedium,
@@ -397,8 +424,51 @@ private fun Controls(
 ) {
     val colors = MusicTheme.colors
     val off = Color.White.copy(alpha = 0.6f)
+
+    // Brief confirmation when shuffle/repeat changes, so the mode is never ambiguous
+    // (the repeat-one vs repeat-all icons differ only by a tiny "1").
+    var hint by remember { mutableStateOf<String?>(null) }
+    var lastRepeat by remember { mutableStateOf(state.repeatMode) }
+    var lastShuffle by remember { mutableStateOf(state.shuffleEnabled) }
+    LaunchedEffect(state.repeatMode, state.shuffleEnabled) {
+        val changed = when {
+            state.repeatMode != lastRepeat -> when (state.repeatMode) {
+                Player.REPEAT_MODE_ONE -> "Repeating this song"
+                Player.REPEAT_MODE_ALL -> "Repeating the queue"
+                else -> "Repeat off"
+            }
+            state.shuffleEnabled != lastShuffle -> if (state.shuffleEnabled) "Shuffle on" else "Shuffle off"
+            else -> null
+        }
+        lastRepeat = state.repeatMode
+        lastShuffle = state.shuffleEnabled
+        if (changed != null) {
+            hint = changed
+            delay(1600)
+            hint = null
+        }
+    }
+
+    Box(Modifier.widthIn(max = 560.dp).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    AnimatedVisibility(
+        visible = hint != null,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut(),
+        modifier = Modifier.offset(y = (-44).dp).zIndex(1f),
+    ) {
+        Text(
+            hint.orEmpty(),
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            modifier = Modifier
+                .clip(Shapes.pill)
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = Spacing.md, vertical = 6.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
     Row(
-        Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -416,15 +486,16 @@ private fun Controls(
         ToggleIcon(
             icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             description = when (state.repeatMode) {
-                Player.REPEAT_MODE_ONE -> "Repeat one"
-                Player.REPEAT_MODE_ALL -> "Repeat all"
-                else -> "Repeat off"
+                Player.REPEAT_MODE_ONE -> "Repeating this song. Tap to repeat the queue"
+                Player.REPEAT_MODE_ALL -> "Repeating the queue. Tap to turn repeat off"
+                else -> "Repeat off. Tap to repeat this song"
             },
             active = state.repeatMode != Player.REPEAT_MODE_OFF,
             onClick = onRepeat,
             activeTint = colors.accentSecondary,
             inactiveTint = off,
         )
+    }
     }
 }
 
@@ -484,7 +555,7 @@ private fun QueueSheet(
             itemsIndexed(state.queue, key = { index, song -> "${song.id}-$index" }) { index, song ->
                 val current = index == state.currentIndex
                 SongRow(
-                    title = song.title,
+                    title = song.displayTitle,
                     subtitle = song.artist.ifBlank { "Unknown artist" },
                     artworkUrl = song.thumbnailUrl,
                     isCurrent = current,
@@ -493,8 +564,13 @@ private fun QueueSheet(
                     onClick = { onPlayIndex(index) },
                     modifier = Modifier.animateItem(),
                 ) {
-                    if (!current) {
-                        CircleIconButton(Icons.Rounded.Close, "Remove ${song.title} from queue", onClick = { onRemoveIndex(index) }, tint = colors.textLow, iconSize = 20.dp)
+                    if (current) {
+                        // Same footprint as the remove button so titles line up and never hit the edge.
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Text("NOW", style = EyebrowStyle, color = colors.accentSecondary)
+                        }
+                    } else {
+                        CircleIconButton(Icons.Rounded.Close, "Remove ${song.displayTitle} from queue", onClick = { onRemoveIndex(index) }, tint = colors.textLow, iconSize = 20.dp)
                     }
                 }
             }

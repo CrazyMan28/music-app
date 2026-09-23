@@ -8,8 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.crazyman28.musicapp.playback.PlaybackUiState
+import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.PlayPauseButton
@@ -114,7 +115,7 @@ fun MiniPlayer(
                     .fillMaxWidth()
                     .height(Sizes.miniPlayerHeight)
                     .graphicsLayer { translationX = dragX.value }
-                    .padding(start = Spacing.sm, end = Spacing.xs),
+                    .padding(start = 10.dp, end = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedContent(
@@ -125,14 +126,13 @@ fun MiniPlayer(
                     Artwork(url = art, seed = state.title, size = Sizes.miniPlayerArtwork, shape = Shapes.artworkSmall)
                 }
                 Spacer(Modifier.width(Spacing.md))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        state.title.ifBlank { "Playing" },
+                        state.displayTitle.ifBlank { "Playing" },
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.textHigh,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = if (state.isPlaying) Modifier.basicMarquee(initialDelayMillis = 2000) else Modifier,
                     )
                     val error = state.errorMessage
                     Text(

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.model.DownloadItem
 import com.crazyman28.musicapp.data.model.PlaylistSummary
+import com.crazyman28.musicapp.data.model.SearchCursor
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.data.model.SongQuery
 import com.crazyman28.musicapp.data.repository.DownloadRepository
@@ -31,7 +32,13 @@ import kotlinx.coroutines.launch
 sealed interface SearchResultsState {
     data object Idle : SearchResultsState
     data object Loading : SearchResultsState
-    data class Results(val query: String, val candidates: List<SongCandidate>) : SearchResultsState
+    data class Results(
+        val query: String,
+        val candidates: List<SongCandidate>,
+        val canLoadMore: Boolean = false,
+        val loadingMore: Boolean = false,
+        val loadMoreError: Boolean = false,
+    ) : SearchResultsState
     data class Empty(val query: String) : SearchResultsState
     data class Error(val query: String, val message: String, val offline: Boolean) : SearchResultsState
 }
@@ -92,20 +99,45 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    private var nextCursor: SearchCursor? = null
+
     fun search(text: String = _query.value) {
         val q = text.trim()
         if (q.isBlank()) return
         _query.value = q
         appPreferences.addRecentSearch(q)
         searchJob?.cancel()
+        nextCursor = null
         searchJob = viewModelScope.launch {
             _results.value = SearchResultsState.Loading
-            val songQuery = SongQuery(title = q, artist = "", alternates = emptyList(), searchQuery = q)
-            _results.value = when (val result = songSearchRepository.search(songQuery, maxResults = MAX_RESULTS)) {
-                is NetworkResult.Success ->
-                    if (result.data.isEmpty()) SearchResultsState.Empty(q) else SearchResultsState.Results(q, result.data)
+            _results.value = when (val result = songSearchRepository.searchPage(q)) {
+                is NetworkResult.Success -> {
+                    nextCursor = result.data.next
+                    if (result.data.candidates.isEmpty()) SearchResultsState.Empty(q)
+                    else SearchResultsState.Results(q, result.data.candidates, canLoadMore = nextCursor != null)
+                }
                 is NetworkResult.Error -> SearchResultsState.Error(q, result.message, offline = result.message.looksOffline())
                 NetworkResult.Loading -> SearchResultsState.Loading
+            }
+        }
+    }
+
+    /** Appends the next page when the user scrolls near the end (no-op while one is loading). */
+    fun loadMore() {
+        val current = _results.value as? SearchResultsState.Results ?: return
+        val cursor = nextCursor ?: return
+        if (current.loadingMore) return
+        _results.value = current.copy(loadingMore = true, loadMoreError = false)
+        searchJob = viewModelScope.launch {
+            when (val result = songSearchRepository.searchPage(current.query, cursor)) {
+                is NetworkResult.Success -> {
+                    nextCursor = result.data.next
+                    val seen = current.candidates.mapTo(HashSet()) { it.videoId }
+                    val merged = current.candidates + result.data.candidates.filter { seen.add(it.videoId) }
+                    _results.value = current.copy(candidates = merged, loadingMore = false, canLoadMore = nextCursor != null)
+                }
+                is NetworkResult.Error -> _results.value = current.copy(loadingMore = false, loadMoreError = true)
+                NetworkResult.Loading -> Unit
             }
         }
     }
@@ -142,7 +174,6 @@ class SearchViewModel @Inject constructor(
     }
 
     companion object {
-        const val MAX_RESULTS = 20
 
         /** "Artist - Topic" / "ArtistVEVO" channels -> "Artist". */
         fun cleanArtist(channel: String): String = channel

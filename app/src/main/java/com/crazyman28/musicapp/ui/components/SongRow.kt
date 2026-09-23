@@ -65,6 +65,7 @@ fun SongRow(
     onLongClick: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
     artworkSize: Dp = Sizes.rowArtwork,
+    onClickLabel: String = "Play",
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MusicTheme.colors
@@ -72,13 +73,13 @@ fun SongRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .pressable(onClick = onClick, onLongClick = onLongClick, pressedScale = 0.985f, onClickLabel = "Play")
+            .pressable(onClick = onClick, onLongClick = onLongClick, pressedScale = 0.985f, onClickLabel = onClickLabel)
             .semantics(mergeDescendants = true) {
                 if (onMoreClick != null) {
                     customActions = listOf(CustomAccessibilityAction("More options") { onMoreClick(); true })
                 }
             }
-            .padding(start = Spacing.gutter, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.sm),
+            .padding(start = Spacing.gutter, end = Spacing.md, top = Spacing.sm, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.let {
@@ -118,6 +119,7 @@ fun SongRow(
                 }
             }
         }
+        Spacer(Modifier.width(Spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
         if (onMoreClick != null) {
             CircleIconButton(

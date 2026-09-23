@@ -76,6 +76,7 @@ class PlaybackManager @Inject constructor(
                         repeatMode = c.repeatMode,
                     )
                 }
+                syncFromController()
                 pendingPlayRequest?.invoke()
                 pendingPlayRequest = null
             },
@@ -96,7 +97,7 @@ class PlaybackManager @Inject constructor(
             _state.value = _state.value.copy(
                 title = mediaMetadata.title?.toString().orEmpty(),
                 artist = mediaMetadata.artist?.toString().orEmpty(),
-                artworkUrl = mediaMetadata.artworkUri?.toString() ?: _state.value.artworkUrl,
+                artworkUrl = mediaMetadata.artworkUri?.toString() ?: artworkFor(_state.value.songId) ?: _state.value.artworkUrl,
             )
         }
 
@@ -112,7 +113,7 @@ class PlaybackManager @Inject constructor(
             val id = mediaItem?.mediaId?.toLongOrNull()
             _state.value = _state.value.copy(
                 songId = id,
-                artworkUrl = mediaItem?.mediaMetadata?.artworkUri?.toString(),
+                artworkUrl = mediaItem?.mediaMetadata?.artworkUri?.toString() ?: artworkFor(id),
                 positionMs = 0L,
                 durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L,
                 currentIndex = controller?.currentMediaItemIndex ?: 0,
@@ -135,6 +136,28 @@ class PlaybackManager @Inject constructor(
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             syncQueueFromController()
         }
+    }
+
+    /** Artwork for a queued song, for when the media item's metadata doesn't carry it. */
+    private fun artworkFor(songId: Long?): String? =
+        songId?.let { id -> queueSongs.firstOrNull { it.id == id }?.thumbnailUrl }
+
+    /** Picks up whatever the service is already playing (e.g. after the UI reconnects). */
+    private fun syncFromController() {
+        val c = controller ?: return
+        val item = c.currentMediaItem ?: return
+        val metadata = c.mediaMetadata
+        val id = item.mediaId.toLongOrNull()
+        _state.value = _state.value.copy(
+            songId = id,
+            title = metadata.title?.toString().orEmpty(),
+            artist = metadata.artist?.toString().orEmpty(),
+            artworkUrl = metadata.artworkUri?.toString() ?: artworkFor(id),
+            isPlaying = c.isPlaying,
+            currentIndex = c.currentMediaItemIndex,
+        )
+        refreshPosition()
+        if (c.isPlaying) startPositionTicker()
     }
 
     private fun startPositionTicker() {
@@ -273,12 +296,15 @@ class PlaybackManager @Inject constructor(
         c.shuffleModeEnabled = !c.shuffleModeEnabled
     }
 
-    /** Cycles off -> repeat all -> repeat one. */
+    /**
+     * Cycles off -> repeat this song -> repeat the queue -> off. "Loop this song" comes first
+     * because that's what a single tap on the loop button is expected to do.
+     */
     fun cycleRepeatMode() {
         val c = controller ?: return
         c.repeatMode = when (c.repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
+            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
             else -> Player.REPEAT_MODE_OFF
         }
     }

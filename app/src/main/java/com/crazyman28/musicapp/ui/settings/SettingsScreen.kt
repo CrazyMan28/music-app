@@ -145,7 +145,7 @@ fun SettingsScreen(
                     onRemove = { viewModel.removeMistralKey(); toast("Mistral key removed") },
                     helper = "Get one at console.mistral.ai → API keys.",
                 )
-                Hairline()
+                Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
                 ModelPicker(
                     selected = uiState.mistralModel,
                     options = uiState.availableModels,
@@ -371,24 +371,30 @@ private fun ProviderHeader(
         },
         label = "providerStatus",
     )
-    Row(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.sm), verticalAlignment = Alignment.Top) {
-        RowIcon(icon)
-        Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = MaterialTheme.typography.titleMedium, color = colors.textHigh, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.width(Spacing.sm))
-                Row(
-                    Modifier.clip(Shapes.pill).background(statusColor.copy(alpha = 0.14f)).padding(horizontal = Spacing.sm, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
-                    Spacer(Modifier.width(5.dp))
-                    Text(if (configured) configuredLabel else missingLabel, style = MaterialTheme.typography.labelSmall, color = statusColor, maxLines = 1)
-                }
+    Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RowIcon(icon)
+            Spacer(Modifier.width(Spacing.md))
+            Text(
+                name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textHigh,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Row(
+                Modifier.clip(Shapes.pill).background(statusColor.copy(alpha = 0.14f)).padding(horizontal = Spacing.sm, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                Spacer(Modifier.width(6.dp))
+                Text(if (configured) configuredLabel else missingLabel, style = MaterialTheme.typography.labelMedium, color = statusColor, maxLines = 1)
             }
-            Text(description, style = MaterialTheme.typography.bodySmall, color = colors.textMedium)
         }
+        Spacer(Modifier.height(Spacing.sm))
+        Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.textMedium)
     }
 }
 
@@ -411,7 +417,7 @@ private fun KeyEditor(
     helper: String,
 ) {
     val colors = MusicTheme.colors
-    Column(Modifier.padding(start = 64.dp, end = Spacing.lg, bottom = Spacing.lg)) {
+    Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.lg)) {
         AppTextField(
             value = value,
             onValueChange = onValueChange,
@@ -436,7 +442,7 @@ private fun KeyEditor(
         }
 
         Spacer(Modifier.height(Spacing.md))
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(dirty, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 GradientButton(
                     text = if (value.isBlank()) "Remove" else "Save",
@@ -454,6 +460,7 @@ private fun KeyEditor(
                 contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
             )
             if (configured && !dirty) {
+                Spacer(Modifier.weight(1f))
                 Text(
                     "Remove",
                     style = MaterialTheme.typography.labelLarge,
@@ -476,66 +483,58 @@ private fun TestLine(icon: ImageVector, text: String, color: Color) {
 
 @Composable
 private fun ModelPicker(selected: String, options: List<String>, onSelect: (String) -> Unit) {
-    DropdownRow(
-        icon = Icons.Rounded.Memory,
-        title = "Model",
-        value = selected,
-        subtitle = "Small is fastest; Large is most accurate. Test your key to load every model you can use.",
-        options = options.map { it to it },
-        onSelect = onSelect,
-    )
+    Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.lg)) {
+        SelectField(label = "Model", value = selected, options = options, onSelect = onSelect)
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
+            "Small is fastest, Large is the most accurate. Testing your key loads every model it can use.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MusicTheme.colors.textLow,
+            modifier = Modifier.padding(start = Spacing.xs),
+        )
+    }
 }
 
-/** Row that opens a styled dropdown of options; shows the current value as a pill. */
+/** Read-only field that opens a dropdown; visually matches [AppTextField]. */
 @Composable
-private fun <T> DropdownRow(
-    icon: ImageVector,
-    title: String,
-    value: String,
-    options: List<Pair<T, String>>,
-    onSelect: (T) -> Unit,
-    subtitle: String? = null,
-) {
+private fun SelectField(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val colors = MusicTheme.colors
-    Box {
-        SettingsRow(
-            icon = icon,
-            title = title,
-            subtitle = subtitle,
-            onClick = { expanded = true },
-            trailing = {
-                Row(
-                    Modifier
-                        .clip(Shapes.pill)
-                        .background(colors.surfaceRaised)
-                        .border(1.dp, colors.hairline, Shapes.pill)
-                        .padding(start = Spacing.md, end = Spacing.sm, top = 6.dp, bottom = 6.dp)
-                        .widthIn(max = 180.dp)
-                        .semantics { contentDescription = "$title: $value. Change" },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(value, style = MaterialTheme.typography.labelLarge, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = colors.textMedium, modifier = Modifier.size(18.dp))
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textMedium, modifier = Modifier.padding(bottom = Spacing.sm, start = Spacing.xs))
+        Box {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(Shapes.input)
+                    .background(colors.surfaceRaised)
+                    .border(1.dp, if (expanded) colors.accent.copy(alpha = 0.7f) else colors.hairline, Shapes.input)
+                    .pressable(onClick = { expanded = true }, pressedScale = 0.99f, onClickLabel = "Change $label")
+                    .semantics { contentDescription = "$label: $value" }
+                    .padding(horizontal = Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(value, style = MaterialTheme.typography.bodyLarge, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = colors.textMedium)
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = colors.surfaceRaised,
+                shape = Shapes.input,
+                modifier = Modifier.heightIn(max = 360.dp),
+            ) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingIcon = { if (option == value) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = colors.accentSecondary) },
+                        onClick = {
+                            expanded = false
+                            onSelect(option)
+                        },
+                    )
                 }
-            },
-        )
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = colors.surfaceRaised,
-            shape = Shapes.input,
-            modifier = Modifier.heightIn(max = 360.dp),
-        ) {
-            options.forEach { (key, label) ->
-                DropdownMenuItem(
-                    text = { Text(label, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = { if (label == value) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = colors.accentSecondary) },
-                    onClick = {
-                        expanded = false
-                        onSelect(key)
-                    },
-                )
             }
         }
     }
