@@ -11,11 +11,6 @@ kotlin {
     jvmToolchain(17)
 }
 
-repositories {
-    google()
-    mavenCentral()
-}
-
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
