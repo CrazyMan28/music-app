@@ -16,19 +16,25 @@ import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 
 /**
- * Desktop's PlaybackManager actual, backed by VLCJ (libVLC). Requires a system-installed VLC
- * (any recent 3.x release) - vlcj talks to it via native bindings rather than bundling its own
- * decoder, which is what gives it the same broad format coverage (M4A/AAC, WebM/Opus, etc.) that
- * NewPipeStreamResolver's chosen streams need. NOT runtime-verified against real audio hardware -
- * this environment has neither Windows nor an audio device to test with; verify on a real machine
- * before relying on it (see the project plan's playback-backend risk note).
+ * Desktop's PlaybackManager actual, backed by VLCJ (libVLC). VLCJ talks to a system-installed
+ * VLC via native bindings rather than bundling its own decoder, which gives it broad format
+ * coverage (M4A/AAC, WebM/Opus, etc.) when VLC is available. The optional backend is initialized
+ * lazily so a missing VLC installation cannot prevent the desktop UI from opening.
  */
 class DesktopPlaybackManager(
     private val playlistRepository: PlaylistRepository,
 ) : PlaybackManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val factory = MediaPlayerFactory()
-    private val player: MediaPlayer = factory.mediaPlayers().newMediaPlayer()
+    /**
+     * VLCJ loads the native libVLC runtime while constructing the factory. Do not make app
+     * startup depend on a machine-wide VLC installation; initialize it only when playback is
+     * requested and surface a useful UI error when the optional backend is unavailable.
+     */
+    private val player: MediaPlayer? by lazy(LazyThreadSafetyMode.NONE) {
+        runCatching { MediaPlayerFactory().mediaPlayers().newMediaPlayer() }
+            .onSuccess(::registerListeners)
+            .getOrNull()
+    }
 
     private var queueSongs: List<SongEntity> = emptyList()
     private var currentIndex: Int = 0
@@ -38,8 +44,8 @@ class DesktopPlaybackManager(
     private val _state = MutableStateFlow(PlaybackUiState(connected = true))
     override val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
-    init {
-        player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+    private fun registerListeners(mediaPlayer: MediaPlayer) {
+        mediaPlayer.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
                 _state.value = _state.value.copy(isPlaying = true, isBuffering = false)
                 startPositionTicker()
@@ -68,12 +74,22 @@ class DesktopPlaybackManager(
         })
     }
 
+    private fun playerOrReportUnavailable(): MediaPlayer? = player ?: run {
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            isBuffering = false,
+            errorMessage = "Desktop playback requires VLC 3.x to be installed.",
+        )
+        null
+    }
+
     private fun startPositionTicker() {
+        val mediaPlayer = player ?: return
         positionTicker?.cancel()
         positionTicker = scope.launch {
             while (true) {
-                val positionMs = player.status().time().coerceAtLeast(0L)
-                val durationMs = player.status().length().coerceAtLeast(0L)
+                val positionMs = mediaPlayer.status().time().coerceAtLeast(0L)
+                val durationMs = mediaPlayer.status().length().coerceAtLeast(0L)
                 _state.value = _state.value.copy(positionMs = positionMs, durationMs = durationMs)
                 persistDurationIfUnknown(_state.value.songId, durationMs)
                 delay(500)
@@ -141,7 +157,7 @@ class DesktopPlaybackManager(
             currentIndex = currentIndex,
             errorMessage = null,
         )
-        player.media().play(song.localUri)
+        playerOrReportUnavailable()?.media()?.play(song.localUri)
     }
 
     override fun playNext(song: SongEntity) {
@@ -186,11 +202,12 @@ class DesktopPlaybackManager(
     }
 
     override fun togglePlayPause() {
-        if (player.status().isPlaying) player.controls().pause() else player.controls().play()
+        val mediaPlayer = playerOrReportUnavailable() ?: return
+        if (mediaPlayer.status().isPlaying) mediaPlayer.controls().pause() else mediaPlayer.controls().play()
     }
 
     override fun seekTo(positionMs: Long) {
-        player.controls().setTime(positionMs)
+        playerOrReportUnavailable()?.controls()?.setTime(positionMs)
         _state.value = _state.value.copy(positionMs = positionMs)
     }
 
@@ -225,7 +242,7 @@ class DesktopPlaybackManager(
     }
 
     override fun stop() {
-        player.controls().stop()
+        player?.controls()?.stop()
         queueSongs = emptyList()
         playOrder = emptyList()
         _state.value = _state.value.copy(
