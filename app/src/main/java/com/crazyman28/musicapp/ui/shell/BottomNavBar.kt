@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -73,12 +74,9 @@ fun BottomNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MusicTheme.colors
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(0f to colors.background.copy(alpha = 0.92f), 1f to colors.background))
-            .navigationBarsPadding(),
-    ) {
+    Column(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(12.dp).background(Brush.verticalGradient(listOf(Color.Transparent, colors.background))))
+        Column(Modifier.fillMaxWidth().background(colors.background).navigationBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().height(Sizes.navBarHeight).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -91,6 +89,7 @@ fun BottomNavBar(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
         }
     }
 }

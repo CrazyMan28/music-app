@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,7 +87,8 @@ fun Modifier.shimmer(shape: Shape): Modifier = composed {
 
 /**
  * Soft radial accent glow painted behind content (hero headers, player backdrop). [centerFraction]
- * positions the glow relative to the element; the radius scales with the element's width.
+ * positions the glow; its horizontal radius scales with width, and the vertical radius is clamped
+ * so the gradient always fades to nothing before the element's bottom edge (no visible seam).
  */
 fun Modifier.accentGlow(
     color: Color,
@@ -94,6 +96,9 @@ fun Modifier.accentGlow(
     radiusFraction: Float = 0.9f,
 ): Modifier = drawBehind {
     val center = Offset(size.width * centerFraction.x, size.height * centerFraction.y)
-    val radius = (size.width * radiusFraction).coerceAtLeast(1f)
-    drawRect(Brush.radialGradient(listOf(color, Color.Transparent), center = center, radius = radius))
+    val rx = (size.width * radiusFraction).coerceAtLeast(1f)
+    val ry = minOf(rx, size.height * (1f - centerFraction.y)).coerceAtLeast(1f)
+    withTransform({ scale(scaleX = rx / ry, scaleY = 1f, pivot = center) }) {
+        drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), center = center, radius = ry), radius = ry, center = center)
+    }
 }

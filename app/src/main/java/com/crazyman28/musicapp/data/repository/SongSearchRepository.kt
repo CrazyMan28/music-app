@@ -16,13 +16,21 @@ class SongSearchRepository @Inject constructor(
     private val youTubeSearchRepository: YouTubeSearchRepository,
     private val newPipeSearchSource: NewPipeSearchSource,
 ) {
-    /** Tries the primary query, then broadens through [SongQuery.fallbackQueries] if empty. */
-    suspend fun search(query: SongQuery, maxResults: Int = MAX_RESULTS): NetworkResult<List<SongCandidate>> {
+    /**
+     * Tries the primary query, then broadens through [SongQuery.fallbackQueries] if empty.
+     * [onDeviceOnly] skips the YouTube Data API (bulk imports would burn its daily quota).
+     * [maxResults] caps the ranked list (e.g. 1 when only the best match is needed).
+     */
+    suspend fun search(
+        query: SongQuery,
+        onDeviceOnly: Boolean = false,
+        maxResults: Int = MAX_RESULTS,
+    ): NetworkResult<List<SongCandidate>> {
         val queriesToTry = listOf(query.searchQuery) + query.fallbackQueries()
 
         for (searchText in queriesToTry) {
             if (searchText.isBlank()) continue
-            val raw = searchOne(searchText)
+            val raw = if (onDeviceOnly) fallbackToNewPipe(searchText) else searchOne(searchText)
             if (raw is NetworkResult.Error) return raw
             val candidates = (raw as? NetworkResult.Success)?.data.orEmpty()
             if (candidates.isNotEmpty()) {
@@ -53,6 +61,6 @@ class SongSearchRepository @Inject constructor(
     }
 
     companion object {
-        const val MAX_RESULTS = 6
+        const val MAX_RESULTS = 20
     }
 }

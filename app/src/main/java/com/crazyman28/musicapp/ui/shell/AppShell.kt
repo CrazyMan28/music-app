@@ -49,6 +49,7 @@ import com.crazyman28.musicapp.ui.navigation.MusicAppNavGraph
 import com.crazyman28.musicapp.ui.nowplaying.MiniPlayer
 import com.crazyman28.musicapp.ui.nowplaying.NowPlayingScreen
 import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
+import com.crazyman28.musicapp.ui.theme.Motion
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Sizes
@@ -72,7 +73,7 @@ fun AppShell() {
     val selectedTabRoute = TopLevelTabs.firstOrNull { tab -> destination?.hierarchy?.any { it.route == tab.route } == true }?.route
     val imeVisible = WindowInsets.isImeVisible
     val showNav = selectedTabRoute != null && !imeVisible
-    val showMini = playback.hasMedia && !imeVisible
+    val showMini = (playback.hasMedia || playback.errorMessage != null) && !imeVisible
 
     val systemNav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val chromePadding = (if (showNav) Sizes.navBarHeight + systemNav else systemNav) +
@@ -124,15 +125,16 @@ fun AppShell() {
                         onSelect = { tab -> navController.navigateToTab(tab.baseRoute) },
                     )
                 }
+                // Detail screens hide the nav bar; keep the mini-player above the system nav bar.
                 if (!showNav && showMini && !playerExpanded) {
-                    Spacer(Modifier.navigationBarsPadding().height(0.dp))
+                    Spacer(Modifier.navigationBarsPadding())
                 }
             }
 
             AnimatedVisibility(
                 visible = playerExpanded && playback.hasMedia,
-                enter = slideInVertically(tween(380, easing = com.crazyman28.musicapp.ui.theme.Motion.emphasizedDecelerate)) { it } + fadeIn(tween(200)),
-                exit = slideOutVertically(tween(300, easing = com.crazyman28.musicapp.ui.theme.Motion.emphasizedAccelerate)) { it } + fadeOut(tween(300)),
+                enter = slideInVertically(tween(380, easing = Motion.emphasizedDecelerate)) { it } + fadeIn(tween(200)),
+                exit = slideOutVertically(tween(300, easing = Motion.emphasizedAccelerate)) { it } + fadeOut(tween(300)),
             ) {
                 NowPlayingScreen(onCollapse = { playerExpanded = false })
             }

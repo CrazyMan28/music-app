@@ -32,6 +32,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,9 +73,7 @@ fun PlaylistTile(
 ) {
     val colors = MusicTheme.colors
     Column(
-        modifier
-            .clip(Shapes.artworkMedium)
-            .pressable(onClick = onClick, onLongClick = onLongClick, onClickLabel = "Open playlist"),
+        modifier.pressable(onClick = onClick, onLongClick = onLongClick, onClickLabel = "Open playlist", showRipple = false),
     ) {
         PlaylistCover(playlist, Modifier.fillMaxWidth())
         Spacer(Modifier.height(Spacing.sm))
@@ -99,7 +100,7 @@ fun PlaylistCover(playlist: PlaylistSummary, modifier: Modifier = Modifier) {
 @Composable
 fun NewPlaylistTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MusicTheme.colors
-    Column(modifier.clip(Shapes.artworkMedium).pressable(onClick = onClick, onClickLabel = "Create playlist")) {
+    Column(modifier.pressable(onClick = onClick, onClickLabel = "Create playlist", showRipple = false)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -231,6 +232,72 @@ fun ArtistRow(artist: ArtistSummary, onClick: () -> Unit, modifier: Modifier = M
         Column(Modifier.weight(1f)) {
             Text(artist.name, style = MaterialTheme.typography.titleMedium, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Artist · ${songCountLabel(artist.songCount)}", style = MaterialTheme.typography.bodySmall, color = colors.textMedium)
+        }
+    }
+}
+
+/**
+ * Status card for a Spotify library import (running progress, result summary with the songs that
+ * couldn't be matched, or an error). Finished cards can be dismissed.
+ */
+@Composable
+fun ImportCard(
+    status: ImportStatus,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MusicTheme.colors
+    var showMissing by rememberSaveable(status.id) { mutableStateOf(false) }
+    val tint = when {
+        status.isError -> colors.danger
+        status.isRunning -> colors.accentSecondary
+        else -> colors.success
+    }
+    Column(
+        modifier
+            .clip(Shapes.card)
+            .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.16f), colors.surface)))
+            .border(1.dp, tint.copy(alpha = 0.3f), Shapes.card)
+            .semantics(mergeDescendants = true) { stateDescription = status.message }
+            .padding(Spacing.md),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(Shapes.artworkSmall).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                when {
+                    status.isRunning -> ProgressRing(progress = null, size = 30.dp)
+                    status.isError -> Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = tint)
+                    else -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = tint)
+                }
+            }
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
+                Text("Spotify import", style = MaterialTheme.typography.titleSmall, color = colors.textHigh)
+                Text(status.message, style = MaterialTheme.typography.bodySmall, color = colors.textMedium)
+            }
+            if (!status.isRunning) {
+                CircleIconButton(Icons.Rounded.Close, "Dismiss import status", onClick = onDismiss, tint = colors.textLow, iconSize = 20.dp)
+            }
+        }
+        if (status.isRunning) {
+            Spacer(Modifier.height(Spacing.sm))
+            GradientProgressBar(progress = null, height = 3.dp)
+        }
+        if (status.notFound.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                if (showMissing) "Hide songs that weren't found" else "Show ${status.notFound.size} songs that weren't found",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.accentSecondary,
+                modifier = Modifier
+                    .clip(Shapes.pill)
+                    .pressable(onClick = { showMissing = !showMissing })
+                    .padding(vertical = Spacing.sm),
+            )
+            if (showMissing) {
+                status.notFound.forEach { song ->
+                    Text("• $song", style = MaterialTheme.typography.bodySmall, color = colors.textMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

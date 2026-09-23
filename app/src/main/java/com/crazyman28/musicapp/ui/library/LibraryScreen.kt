@@ -1,10 +1,7 @@
 package com.crazyman28.musicapp.ui.library
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -54,6 +55,7 @@ import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.EmptyState
 import com.crazyman28.musicapp.ui.components.GradientButton
 import com.crazyman28.musicapp.ui.components.GradientIconTile
+import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.LargeHeader
 import com.crazyman28.musicapp.ui.components.NameDialog
 import com.crazyman28.musicapp.ui.components.PillChip
@@ -84,14 +86,26 @@ fun LibraryScreen(
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val view by viewModel.view.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val importStatus by viewModel.importStatus.collectAsStateWithLifecycle()
+    val isReadingUpload by viewModel.isReadingUpload.collectAsStateWithLifecycle()
+    val uploadError by viewModel.uploadError.collectAsStateWithLifecycle()
     val bottomPadding = LocalBottomChromePadding.current
+
+    // Spotify "Download your data" ZIP or a playlist CSV - any type, the parser sniffs the content.
+    val pickSpotifyFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importSpotifyFile(uri)
+    }
+    fun startSpotifyImport() {
+        viewModel.dismissUploadError()
+        pickSpotifyFile.launch(arrayOf("*/*"))
+    }
 
     var showCreateMenu by remember { mutableStateOf(false) }
     var showNewPlaylist by remember { mutableStateOf(false) }
     var actionSong by remember { mutableStateOf<SongEntity?>(null) }
 
     val songList = songs
-    val libraryEmpty = songList != null && songList.isEmpty() && playlists.isEmpty() && downloads.isEmpty()
+    val libraryEmpty = songList != null && songList.isEmpty() && playlists.isEmpty() && downloads.isEmpty() && importStatus == null
     val playableSongs = songList.orEmpty()
 
     LazyColumn(
@@ -129,12 +143,43 @@ fun LibraryScreen(
             }
         }
 
+        if (isReadingUpload || uploadError != null) {
+            item(key = "upload-state") {
+                InfoBanner(
+                    text = uploadError ?: "Reading your Spotify file…",
+                    icon = if (uploadError != null) Icons.Rounded.ErrorOutline else Icons.Rounded.FileUpload,
+                    tint = if (uploadError != null) MusicTheme.colors.danger else MusicTheme.colors.accentSecondary,
+                    modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm).animateItem(),
+                    trailing = if (uploadError != null) {
+                        { CircleIconButton(Icons.Rounded.Close, "Dismiss", onClick = viewModel::dismissUploadError, tint = MusicTheme.colors.textLow, iconSize = 18.dp) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        importStatus?.let { status ->
+            item(key = "import") {
+                ImportCard(
+                    status = status,
+                    onDismiss = { viewModel.dismissImport(status) },
+                    modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm).fillMaxWidth().animateItem(),
+                )
+            }
+        }
+
         if (downloads.isNotEmpty()) {
             item(key = "downloads-header") {
                 val active = downloads.count { it.isActive }
+                val failed = downloads.count { it.state == com.crazyman28.musicapp.data.model.DownloadState.FAILED }
                 SectionHeader(
                     title = "Downloads",
-                    subtitle = if (active > 0) "$active in progress" else null,
+                    subtitle = listOfNotNull(
+                        if (active > 0) "$active in progress" else null,
+                        if (failed > 0) "$failed failed" else null,
+                    ).joinToString(" · ").ifBlank { null },
+                    actionLabel = if (failed > 0) "Clear failed" else null,
+                    onAction = viewModel::clearFinishedDownloads,
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -181,8 +226,12 @@ fun LibraryScreen(
                     actionIcon = Icons.Rounded.AutoAwesome,
                     onAction = { navigator.openAi() },
                 )
-                Row(Modifier.fillMaxWidth().padding(top = Spacing.sm), horizontalArrangement = Arrangement.Center) {
-                    TonalButton(text = "Search instead", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() })
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Spacing.sm, start = Spacing.gutter, end = Spacing.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+                ) {
+                    TonalButton(text = "Search", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() })
+                    TonalButton(text = "Import from Spotify", icon = Icons.Rounded.FileUpload, onClick = ::startSpotifyImport)
                 }
             }
             else -> when (view) {
@@ -238,6 +287,7 @@ fun LibraryScreen(
                 SheetAction("New playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { showNewPlaylist = true },
                 SheetAction("Discover songs with AI", Icons.Rounded.AutoAwesome) { navigator.openAi() },
                 SheetAction("Search for a song", Icons.Rounded.Search) { navigator.openSearch() },
+                SheetAction("Import from Spotify (ZIP or CSV)", Icons.Rounded.FileUpload) { startSpotifyImport() },
             ),
             onDismiss = { showCreateMenu = false },
         )

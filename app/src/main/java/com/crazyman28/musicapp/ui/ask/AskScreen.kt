@@ -267,7 +267,7 @@ fun AskScreen(
                         Modifier.fillMaxWidth().padding(top = Spacing.lg),
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        TonalButton(text = "Know the title? Search directly", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() }, container = colors.surface)
+                        TonalButton(text = "Just search directly instead", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() }, container = colors.surface)
                     }
                 }
             }

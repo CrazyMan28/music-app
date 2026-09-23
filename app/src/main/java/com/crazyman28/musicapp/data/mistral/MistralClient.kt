@@ -64,6 +64,12 @@ class MistralClient @Inject constructor(
         return try {
             val response = api.chatCompletions(bearerToken = "Bearer $apiKey", request = request)
             if (!response.isSuccessful) {
+                if (response.code() == 429) {
+                    return NetworkResult.Error(
+                        "Mistral is rate-limiting your API key right now. Wait a bit and try again, " +
+                            "or use \"Just search directly instead\" below - it doesn't need Mistral at all.",
+                    )
+                }
                 val body = response.errorBody()?.string()
                 return NetworkResult.Error("Mistral request failed (HTTP ${response.code()}): ${body.orEmpty()}")
             }

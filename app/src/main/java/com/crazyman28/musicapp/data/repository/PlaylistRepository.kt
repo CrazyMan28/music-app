@@ -71,6 +71,10 @@ class PlaylistRepository @Inject constructor(
     suspend fun createPlaylist(name: String): Long =
         playlistDao.insert(PlaylistEntity(name = name, createdAt = System.currentTimeMillis()))
 
+    /** Re-importing the same Spotify playlist fills the existing one instead of making a copy. */
+    suspend fun findOrCreatePlaylist(name: String): Long =
+        playlistDao.findByName(name)?.id ?: createPlaylist(name)
+
     suspend fun renamePlaylist(id: Long, newName: String) = playlistDao.rename(id, newName)
 
     suspend fun deletePlaylist(id: Long) {

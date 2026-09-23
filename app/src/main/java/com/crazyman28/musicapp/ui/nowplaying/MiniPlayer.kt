@@ -134,11 +134,12 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (state.isPlaying) Modifier.basicMarquee(initialDelayMillis = 2000) else Modifier,
                     )
+                    val error = state.errorMessage
                     Text(
-                        state.artist.ifBlank { "Unknown artist" },
+                        error ?: state.artist.ifBlank { "Unknown artist" },
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMedium,
-                        maxLines = 1,
+                        color = if (error != null) colors.danger else colors.textMedium,
+                        maxLines = if (error != null) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

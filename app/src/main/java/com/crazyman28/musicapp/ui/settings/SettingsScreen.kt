@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -99,7 +98,6 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accent by viewModel.accent.collectAsStateWithLifecycle()
     val backdrop by viewModel.artworkBackdrop.collectAsStateWithLifecycle()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHost.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -187,19 +185,6 @@ fun SettingsScreen(
         // ---- Downloads -----------------------------------------------------------------------
         item(key = "downloads") {
             SettingsSection(title = "Downloads") {
-                val targetLabel = when (val id = uiState.downloadTargetId) {
-                    null -> "Newest playlist"
-                    0L -> "Library only"
-                    else -> playlists.firstOrNull { it.id == id }?.name ?: "Newest playlist"
-                }
-                DropdownRow(
-                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    title = "Also add downloads to",
-                    value = targetLabel,
-                    options = listOf<Pair<Long?, String>>(0L to "Library only") + playlists.map { it.id to it.name },
-                    onSelect = { id -> viewModel.setDownloadTarget(id.takeIf { it != 0L }) },
-                )
-                Hairline()
                 SettingsRow(
                     icon = Icons.Rounded.Storage,
                     title = "Storage used",
@@ -215,7 +200,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Rounded.CleaningServices,
                     title = "Clear finished download history",
-                    subtitle = "Removes completed and failed cards. Songs stay in your library.",
+                    subtitle = "Removes finished and failed download cards. Songs stay in your library.",
                     onClick = { viewModel.clearFinishedDownloads(); toast("Download history cleared") },
                 )
             }

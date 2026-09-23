@@ -164,7 +164,7 @@ fun ArtistScreen(
                     }
                     if (!songs.isNullOrEmpty()) {
                         Spacer(Modifier.height(Spacing.xl))
-                        Row(Modifier.fillMaxWidth().widthIn(max = 480.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                             GradientButton(text = "Play", icon = Icons.Rounded.PlayArrow, onClick = viewModel::playAll, modifier = Modifier.weight(1f))
                             TonalButton(text = "Shuffle", icon = Icons.Rounded.Shuffle, onClick = viewModel::shuffle, modifier = Modifier.weight(1f))
                         }

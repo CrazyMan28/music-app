@@ -1,5 +1,6 @@
 package com.crazyman28.musicapp.ui.library
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.SongEntity
@@ -10,6 +11,8 @@ import com.crazyman28.musicapp.data.repository.DownloadRepository
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.LibrarySort
+import com.crazyman28.musicapp.data.spotify.ImportStartResult
+import com.crazyman28.musicapp.data.spotify.SpotifyImportRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -37,6 +41,7 @@ class LibraryViewModel @Inject constructor(
     private val playbackManager: PlaybackManager,
     private val downloadRepository: DownloadRepository,
     private val appPreferences: AppPreferences,
+    private val spotifyImportRepository: SpotifyImportRepository,
 ) : ViewModel() {
 
     val playlists: StateFlow<List<PlaylistSummary>> = playlistRepository.playlistSummaries()
@@ -76,7 +81,7 @@ class LibraryViewModel @Inject constructor(
 
     val downloads: StateFlow<List<DownloadItem>> = combine(
         downloadRepository.observeDownloads(),
-        appPreferences.dismissedDownloads,
+        downloadRepository.dismissedIds,
         justCompleted,
     ) { items, dismissed, completed ->
         items.filter { item ->
@@ -140,12 +145,43 @@ class LibraryViewModel @Inject constructor(
 
     fun cancelDownload(item: DownloadItem) = downloadRepository.cancel(item.videoId)
 
-    fun retryDownload(item: DownloadItem) {
-        appPreferences.dismissDownload(item.workId)
-        downloadRepository.retry(item)
+    fun retryDownload(item: DownloadItem) = downloadRepository.retry(item)
+
+    fun dismissDownload(item: DownloadItem) = downloadRepository.dismiss(item.workId)
+
+    fun clearFinishedDownloads() = downloadRepository.clearFinished()
+
+    // ---- Spotify import ------------------------------------------------------------------------
+
+    val importStatus: StateFlow<ImportStatus?> = combine(
+        spotifyImportRepository.observeImports(),
+        downloadRepository.dismissedIds,
+    ) { workInfos, dismissedIds -> workInfos.toImportStatus(dismissedIds) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _isReadingUpload = MutableStateFlow(false)
+    val isReadingUpload: StateFlow<Boolean> = _isReadingUpload.asStateFlow()
+
+    /** A problem with the picked file itself (unreadable, no songs in it). */
+    private val _uploadError = MutableStateFlow<String?>(null)
+    val uploadError: StateFlow<String?> = _uploadError.asStateFlow()
+
+    fun importSpotifyFile(uri: Uri) {
+        _uploadError.value = null
+        _isReadingUpload.value = true
+        viewModelScope.launch {
+            val result = spotifyImportRepository.startImport(uri)
+            _isReadingUpload.value = false
+            if (result is ImportStartResult.Failed) _uploadError.value = result.message
+        }
     }
 
-    fun dismissDownload(item: DownloadItem) = appPreferences.dismissDownload(item.workId)
+    fun dismissUploadError() {
+        _uploadError.value = null
+    }
+
+    // Import work IDs never collide with download IDs, so the same dismissed set serves both.
+    fun dismissImport(status: ImportStatus) = downloadRepository.dismiss(status.id)
 
     fun playDownloaded(item: DownloadItem) {
         val songs = sortedSongs.value.orEmpty()

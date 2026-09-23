@@ -19,6 +19,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun getAllPlaylists(): Flow<List<PlaylistEntity>>
 
+    @Query("SELECT * FROM playlists WHERE name = :name ORDER BY createdAt ASC LIMIT 1")
+    suspend fun findByName(name: String): PlaylistEntity?
+
     @Query("SELECT * FROM playlists WHERE id = :id")
     fun getPlaylistById(id: Long): Flow<PlaylistEntity?>
 

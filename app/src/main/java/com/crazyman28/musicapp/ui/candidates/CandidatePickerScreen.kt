@@ -20,19 +20,29 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,12 +55,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crazyman28.musicapp.data.db.PlaylistEntity
 import com.crazyman28.musicapp.data.model.CandidateSource
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.ui.common.Availability
@@ -60,7 +72,7 @@ import com.crazyman28.musicapp.ui.components.DetailTopBar
 import com.crazyman28.musicapp.ui.components.EmptyState
 import com.crazyman28.musicapp.ui.components.ErrorState
 import com.crazyman28.musicapp.ui.components.GradientButton
-import com.crazyman28.musicapp.ui.components.PillChip
+import com.crazyman28.musicapp.ui.components.NameDialog
 import com.crazyman28.musicapp.ui.components.SectionHeader
 import com.crazyman28.musicapp.ui.components.SkeletonList
 import com.crazyman28.musicapp.ui.components.StatusBadge
@@ -88,13 +100,6 @@ fun CandidatePickerScreen(
     val context = LocalContext.current
     val colors = MusicTheme.colors
 
-    // "Save to" target; initialised once playlists load, then user-controlled.
-    var targetChosen by remember { mutableStateOf(false) }
-    var targetPlaylistId by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(playlists) {
-        if (!targetChosen) targetPlaylistId = viewModel.initialTargetPlaylistId(playlists)
-    }
-
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* proceed regardless; download still runs, just without a visible progress notification */ }
@@ -110,7 +115,8 @@ fun CandidatePickerScreen(
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        viewModel.confirmDownload(candidate, targetPlaylistId = targetPlaylistId)
+        // Where it goes is an explicit choice every time (sheet below), never a silent default.
+        viewModel.requestDownload(candidate)
     }
 
     Box(modifier.fillMaxSize()) {
@@ -151,22 +157,6 @@ fun CandidatePickerScreen(
                     }
                 }
             }
-            item(key = "target") {
-                SectionHeader(title = "Save to", subtitle = "Downloads always land in your library")
-                LazyRow(contentPadding = PaddingValues(horizontal = Spacing.gutter), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    item {
-                        PillChip(
-                            "Library only",
-                            selected = targetPlaylistId == null,
-                            icon = Icons.Rounded.LibraryMusic,
-                            onClick = { targetChosen = true; targetPlaylistId = null },
-                        )
-                    }
-                    items(playlists, key = { it.id }) { p ->
-                        PillChip(p.name, selected = targetPlaylistId == p.id, onClick = { targetChosen = true; targetPlaylistId = p.id })
-                    }
-                }
-            }
             when {
                 uiState.isSearching -> item(key = "loading") {
                     Column {
@@ -200,6 +190,91 @@ fun CandidatePickerScreen(
             }
         }
         DetailTopBar(title = uiState.query?.title ?: "Pick a version", collapsedFraction = 0f, onBack = onBack)
+    }
+
+    uiState.pendingDownload?.let { candidate ->
+        SaveToSheet(
+            candidate = candidate,
+            playlists = playlists,
+            lastUsedPlaylistId = viewModel.lastUsedPlaylistId,
+            onLibraryOnly = { viewModel.confirmDownload(targetPlaylistId = null) },
+            onPlaylist = { viewModel.confirmDownload(targetPlaylistId = it) },
+            onNewPlaylist = { name -> viewModel.createPlaylist(name) { id -> viewModel.confirmDownload(targetPlaylistId = id) } },
+            onDismiss = viewModel::dismissDownloadDialog,
+        )
+    }
+}
+
+/** "Add to…" choice shown on every download: library only, an existing playlist, or a new one. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SaveToSheet(
+    candidate: SongCandidate,
+    playlists: List<PlaylistEntity>,
+    lastUsedPlaylistId: Long?,
+    onLibraryOnly: () -> Unit,
+    onPlaylist: (Long) -> Unit,
+    onNewPlaylist: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MusicTheme.colors
+    var showNew by remember { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface,
+        shape = Shapes.sheet,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.textLow) },
+    ) {
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = Spacing.md)) {
+            Row(Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(url = candidate.thumbnailUrl, seed = candidate.title, size = 52.dp)
+                Spacer(Modifier.width(Spacing.md))
+                Column(Modifier.weight(1f)) {
+                    Text("Save to…", style = MaterialTheme.typography.titleLarge, color = colors.textHigh)
+                    Text(candidate.title, style = MaterialTheme.typography.bodySmall, color = colors.textMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            SaveOption(Icons.Rounded.LibraryMusic, "Library only", "Just download it", onClick = onLibraryOnly)
+            SaveOption(Icons.Rounded.Add, "New playlist…", null, onClick = { showNew = true })
+            playlists.forEach { p ->
+                SaveOption(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    title = p.name,
+                    subtitle = if (p.id == lastUsedPlaylistId) "Last used" else null,
+                    onClick = { onPlaylist(p.id) },
+                )
+            }
+        }
+    }
+    if (showNew) {
+        NameDialog(
+            title = "New playlist",
+            confirmLabel = "Create & download",
+            onConfirm = { name ->
+                showNew = false
+                onNewPlaylist(name)
+            },
+            onDismiss = { showNew = false },
+        )
+    }
+}
+
+@Composable
+private fun SaveOption(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
+    val colors = MusicTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).pressable(onClick = onClick, pressedScale = 0.99f).padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(Shapes.artworkSmall).background(colors.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = colors.accentSecondary)
+        }
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textMedium) }
+        }
     }
 }
 

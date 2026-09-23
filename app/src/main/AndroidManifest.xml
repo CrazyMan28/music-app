@@ -45,6 +45,24 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!--
+            MusicApp supplies WorkManager's configuration (HiltWorkerFactory) via
+            Configuration.Provider, so the default androidx.startup initializer must be removed.
+            Otherwise WorkManager starts with the default WorkerFactory, which can't construct the
+            @HiltWorker DownloadWorker, and every download fails before doWork() even runs - with
+            no title or error in its output data.
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
     </application>
 
 </manifest>

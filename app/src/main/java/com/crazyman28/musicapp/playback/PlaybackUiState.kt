@@ -17,6 +17,8 @@ data class PlaybackUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queue: List<SongEntity> = emptyList(),
     val currentIndex: Int = 0,
+    /** Set when the player couldn't play the current song (e.g. missing file, unsupported format). */
+    val errorMessage: String? = null,
 ) {
     val hasMedia: Boolean get() = songId != null
     val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f

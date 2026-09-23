@@ -4,14 +4,11 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.mistral.MistralClient
-import com.crazyman28.musicapp.data.model.PlaylistSummary
 import com.crazyman28.musicapp.data.repository.DownloadRepository
-import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
-import com.crazyman28.musicapp.ui.candidates.CandidatePickerViewModel
 import com.crazyman28.musicapp.util.NetworkResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,10 +16,8 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,7 +41,6 @@ data class SettingsUiState(
     val youtubeTest: ConnectionTest = ConnectionTest.Idle,
     val availableModels: List<String> = DEFAULT_MODELS,
     val storageBytes: Long? = null,
-    val downloadTargetId: Long? = null,
     val appVersion: String = "",
 ) {
     val mistralDirty: Boolean get() = mistralApiKey.trim() != savedMistralKey
@@ -66,7 +60,6 @@ class SettingsViewModel @Inject constructor(
     private val youTubeSearchRepository: YouTubeSearchRepository,
     private val downloadRepository: DownloadRepository,
     private val playbackManager: PlaybackManager,
-    playlistRepository: PlaylistRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -76,7 +69,6 @@ class SettingsViewModel @Inject constructor(
             mistralModel = securePrefs.mistralModel,
             savedMistralKey = securePrefs.mistralApiKey.orEmpty(),
             savedYoutubeKey = securePrefs.youtubeApiKey.orEmpty(),
-            downloadTargetId = securePrefs.defaultPlaylistId,
             appVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty(),
         ),
     )
@@ -84,8 +76,6 @@ class SettingsViewModel @Inject constructor(
 
     val accent: StateFlow<String?> = appPreferences.accent
     val artworkBackdrop: StateFlow<Boolean> = appPreferences.artworkBackdrop
-    val playlists: StateFlow<List<PlaylistSummary>> = playlistRepository.playlistSummaries()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         refreshStorage()
@@ -178,12 +168,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setAccent(name: String) = appPreferences.setAccent(name)
     fun setArtworkBackdrop(enabled: Boolean) = appPreferences.setArtworkBackdrop(enabled)
-
-    /** null = library only. */
-    fun setDownloadTarget(playlistId: Long?) {
-        securePrefs.defaultPlaylistId = playlistId ?: CandidatePickerViewModel.NO_PLAYLIST
-        _uiState.update { it.copy(downloadTargetId = securePrefs.defaultPlaylistId) }
-    }
 
     fun clearFinishedDownloads() = downloadRepository.clearFinished()
 

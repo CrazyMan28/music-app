@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -87,6 +88,7 @@ import com.crazyman28.musicapp.ui.common.SongActionsHost
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.accentGlow
 import com.crazyman28.musicapp.ui.components.CircleIconButton
+import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.PlayPauseButton
 import com.crazyman28.musicapp.ui.components.SeekBar
 import com.crazyman28.musicapp.ui.components.SongRow
@@ -112,7 +114,6 @@ fun NowPlayingScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val liked by viewModel.isCurrentLiked.collectAsStateWithLifecycle()
     val artworkBackdrop by viewModel.artworkBackdrop.collectAsStateWithLifecycle()
-    var showQueue by remember { mutableStateOf(false) }
     var actionSong by remember { mutableStateOf<SongEntity?>(null) }
 
     BackHandler(onBack = onCollapse)
@@ -120,6 +121,53 @@ fun NowPlayingScreen(
     // Collapse automatically if playback is stopped/cleared while expanded.
     LaunchedEffect(state.hasMedia) { if (!state.hasMedia) onCollapse() }
 
+    NowPlayingContent(
+        state = state,
+        liked = liked,
+        artworkBackdrop = artworkBackdrop,
+        actions = PlayerActions(
+            onCollapse = onCollapse,
+            onMore = { actionSong = viewModel.currentSong() },
+            onToggleLike = viewModel::toggleLike,
+            onSeek = viewModel::seekTo,
+            onShuffle = viewModel::toggleShuffle,
+            onPrevious = viewModel::skipPrevious,
+            onTogglePlay = viewModel::togglePlayPause,
+            onNext = viewModel::skipNext,
+            onRepeat = viewModel::cycleRepeat,
+            onPlayQueueIndex = viewModel::skipToQueueIndex,
+            onRemoveQueueIndex = viewModel::removeFromQueue,
+        ),
+        modifier = modifier,
+    )
+
+    SongActionsHost(song = actionSong, onDismiss = { actionSong = null })
+}
+
+/** Everything the player UI can ask for; lets [NowPlayingContent] stay stateless and previewable. */
+class PlayerActions(
+    val onCollapse: () -> Unit,
+    val onMore: () -> Unit,
+    val onToggleLike: () -> Unit,
+    val onSeek: (Long) -> Unit,
+    val onShuffle: () -> Unit,
+    val onPrevious: () -> Unit,
+    val onTogglePlay: () -> Unit,
+    val onNext: () -> Unit,
+    val onRepeat: () -> Unit,
+    val onPlayQueueIndex: (Int) -> Unit,
+    val onRemoveQueueIndex: (Int) -> Unit,
+)
+
+@Composable
+fun NowPlayingContent(
+    state: PlaybackUiState,
+    liked: Boolean,
+    artworkBackdrop: Boolean,
+    actions: PlayerActions,
+    modifier: Modifier = Modifier,
+) {
+    var showQueue by remember { mutableStateOf(false) }
     val colors = MusicTheme.colors
     val sampled = rememberArtworkColor(state.artworkUrl, colors.accent)
     val tint by animateColorAsState(if (artworkBackdrop) sampled else colors.accent, tween(700), label = "playerTint")
@@ -147,7 +195,7 @@ fun NowPlayingScreen(
                 },
                 onDragStopped = { velocity ->
                     if (dragOffset.value > dismissThreshold || velocity > 2500f) {
-                        onCollapse()
+                        actions.onCollapse()
                     } else {
                         dragOffset.animateTo(0f, spring(dampingRatio = 0.8f))
                     }
@@ -167,8 +215,8 @@ fun NowPlayingScreen(
             TopBar(
                 queueSize = state.queue.size,
                 currentIndex = state.currentIndex,
-                onCollapse = onCollapse,
-                onMore = { actionSong = viewModel.currentSong() },
+                onCollapse = actions.onCollapse,
+                onMore = actions.onMore,
             )
 
             // Artwork takes whatever vertical space is left, staying square and centered - works
@@ -180,26 +228,34 @@ fun NowPlayingScreen(
                 PlayerArtwork(state = state, glow = tint)
             }
 
-            TitleRow(state = state, liked = liked, onToggleLike = viewModel::toggleLike)
+            TitleRow(state = state, liked = liked, onToggleLike = actions.onToggleLike)
+            state.errorMessage?.let { error ->
+                InfoBanner(
+                    text = error,
+                    icon = Icons.Rounded.ErrorOutline,
+                    tint = colors.danger,
+                    modifier = Modifier.padding(top = Spacing.sm).widthIn(max = 560.dp).fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.height(Spacing.lg))
             SeekBar(
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
-                onSeek = viewModel::seekTo,
-                modifier = Modifier.widthIn(max = 560.dp),
+                onSeek = actions.onSeek,
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             )
             Spacer(Modifier.height(Spacing.md))
             Controls(
                 state = state,
-                onShuffle = viewModel::toggleShuffle,
-                onPrevious = viewModel::skipPrevious,
-                onToggle = viewModel::togglePlayPause,
-                onNext = viewModel::skipNext,
-                onRepeat = viewModel::cycleRepeat,
+                onShuffle = actions.onShuffle,
+                onPrevious = actions.onPrevious,
+                onToggle = actions.onTogglePlay,
+                onNext = actions.onNext,
+                onRepeat = actions.onRepeat,
             )
             Spacer(Modifier.height(Spacing.lg))
             Row(
-                Modifier.fillMaxWidth().widthIn(max = 560.dp).padding(bottom = Spacing.md),
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(bottom = Spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusBadge(text = "Downloaded · on device", color = colors.success, icon = Icons.Rounded.DownloadDone)
@@ -217,13 +273,11 @@ fun NowPlayingScreen(
     if (showQueue) {
         QueueSheet(
             state = state,
-            onPlayIndex = viewModel::skipToQueueIndex,
-            onRemoveIndex = viewModel::removeFromQueue,
+            onPlayIndex = actions.onPlayQueueIndex,
+            onRemoveIndex = actions.onRemoveQueueIndex,
             onDismiss = { showQueue = false },
         )
     }
-
-    SongActionsHost(song = actionSong, onDismiss = { actionSong = null })
 }
 
 /** Artwork-colored gradient with two slowly drifting glows - subtle motion, never distracting. */
@@ -302,7 +356,7 @@ private fun TitleRow(state: PlaybackUiState, liked: Boolean, onToggleLike: () ->
             heartScale.animateTo(1f, spring(dampingRatio = 0.4f))
         }
     }
-    Row(Modifier.fillMaxWidth().widthIn(max = 560.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
                 state.title.ifBlank { "Unknown title" },
@@ -344,7 +398,7 @@ private fun Controls(
     val colors = MusicTheme.colors
     val off = Color.White.copy(alpha = 0.6f)
     Row(
-        Modifier.fillMaxWidth().widthIn(max = 560.dp),
+        Modifier.widthIn(max = 560.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

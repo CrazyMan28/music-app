@@ -3,8 +3,10 @@ package com.crazyman28.musicapp.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -12,6 +14,7 @@ import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +40,11 @@ class PlaybackManager @Inject constructor(
     private var queueSongs: List<SongEntity> = emptyList()
     private val durationsPersisted = mutableSetOf<Long>()
 
+    // The controller connects asynchronously; a Play tap right after launch can otherwise land
+    // before it's ready and silently no-op. Queue it and run it once connect() finishes instead.
+    private var pendingPlayRequest: (() -> Unit)? = null
+    private var connecting = false
+
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
@@ -45,11 +53,22 @@ class PlaybackManager @Inject constructor(
     }
 
     private fun connect() {
+        connecting = true
         val sessionToken = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
         val future = MediaController.Builder(context, sessionToken).buildAsync()
         future.addListener(
             {
-                controller = future.get().also { c ->
+                connecting = false
+                val connected = try {
+                    future.get()
+                } catch (e: Exception) {
+                    // Without this the pending Play tap is dropped silently and nothing ever plays.
+                    Log.e(TAG, "Couldn't connect to the playback service", e)
+                    pendingPlayRequest = null
+                    _state.value = _state.value.copy(errorMessage = "Couldn't start the player: ${e.message}")
+                    return@addListener
+                }
+                controller = connected.also { c ->
                     c.addListener(playerListener)
                     _state.value = _state.value.copy(
                         connected = true,
@@ -57,6 +76,8 @@ class PlaybackManager @Inject constructor(
                         repeatMode = c.repeatMode,
                     )
                 }
+                pendingPlayRequest?.invoke()
+                pendingPlayRequest = null
             },
             MoreExecutors.directExecutor(),
         )
@@ -76,6 +97,14 @@ class PlaybackManager @Inject constructor(
                 title = mediaMetadata.title?.toString().orEmpty(),
                 artist = mediaMetadata.artist?.toString().orEmpty(),
                 artworkUrl = mediaMetadata.artworkUri?.toString() ?: _state.value.artworkUrl,
+            )
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "Playback failed", error)
+            _state.value = _state.value.copy(
+                isPlaying = false,
+                errorMessage = "Can't play this song: ${error.errorCodeName}",
             )
         }
 
@@ -148,8 +177,14 @@ class PlaybackManager @Inject constructor(
 
     /** Plays a specific song, using the surrounding list (e.g. a playlist) for next/previous. */
     fun playSong(songs: List<SongEntity>, startIndex: Int) {
-        val c = controller ?: return
         if (songs.isEmpty()) return
+        val c = controller
+        if (c == null) {
+            pendingPlayRequest = { playSong(songs, startIndex) }
+            if (!connecting) connect()
+            return
+        }
+        _state.value = _state.value.copy(errorMessage = null)
         queueSongs = songs
         val mediaItems = songs.map { it.toMediaItem() }
         c.setMediaItems(mediaItems, startIndex.coerceIn(0, songs.lastIndex), 0L)
@@ -160,8 +195,13 @@ class PlaybackManager @Inject constructor(
 
     /** Starts [songs] in shuffle mode from a random position. */
     fun playShuffled(songs: List<SongEntity>) {
-        val c = controller ?: return
         if (songs.isEmpty()) return
+        val c = controller
+        if (c == null) {
+            pendingPlayRequest = { playShuffled(songs) }
+            if (!connecting) connect()
+            return
+        }
         c.shuffleModeEnabled = true
         playSong(songs, songs.indices.random())
     }
@@ -249,13 +289,20 @@ class PlaybackManager @Inject constructor(
         c.stop()
         c.clearMediaItems()
         queueSongs = emptyList()
-        _state.value = _state.value.copy(songId = null, queue = emptyList(), isPlaying = false, positionMs = 0L, durationMs = 0L)
+        _state.value = _state.value.copy(
+            songId = null,
+            queue = emptyList(),
+            isPlaying = false,
+            positionMs = 0L,
+            durationMs = 0L,
+            errorMessage = null,
+        )
     }
 
     private fun SongEntity.toMediaItem(): MediaItem =
         MediaItem.Builder()
             .setMediaId(id.toString())
-            .setUri(localUri)
+            .setUri(localUri.toPlayableUri())
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
@@ -264,4 +311,15 @@ class PlaybackManager @Inject constructor(
                     .build(),
             )
             .build()
+
+    private companion object {
+        const val TAG = "PlaybackManager"
+    }
 }
+
+/**
+ * Songs store `File.toURI()` strings ("file:/storage/..."); normalize those to a proper
+ * `file:///` Uri so every data source resolves the path the same way.
+ */
+private fun String.toPlayableUri(): Uri =
+    if (startsWith("file:")) Uri.fromFile(File(Uri.parse(this).path ?: removePrefix("file:"))) else Uri.parse(this)

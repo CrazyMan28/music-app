@@ -1,7 +1,9 @@
 package com.crazyman28.musicapp.data.newpipe
 
+import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.MediaFormat
@@ -37,7 +39,11 @@ class NewPipeStreamResolver @Inject constructor() {
 
             StreamResolveResult.Resolved(stream = best, title = extractor.name.orEmpty())
         } catch (t: Throwable) {
-            StreamResolveResult.Failed("Couldn't resolve an audio stream: ${t.message}")
+            if (t is CancellationException) throw t
+            // Usually YouTube-side: bot checks, age/region restrictions, or signature cipher
+            // changes that need a newer NewPipeExtractor. The class name says which.
+            Log.e(TAG, "Couldn't resolve audio stream for $videoId", t)
+            StreamResolveResult.Failed("Couldn't resolve an audio stream: ${t.javaClass.simpleName}: ${t.message ?: "no message"}")
         }
     }
 
@@ -66,5 +72,6 @@ class NewPipeStreamResolver @Inject constructor() {
 
     private companion object {
         const val YOUTUBE_SERVICE_NAME = "YouTube"
+        const val TAG = "NewPipeStreamResolver"
     }
 }

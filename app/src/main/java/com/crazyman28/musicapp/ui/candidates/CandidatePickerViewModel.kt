@@ -28,6 +28,8 @@ data class CandidatePickerUiState(
     val candidates: List<SongCandidate> = emptyList(),
     val errorMessage: String? = null,
     val enqueuedVideoId: String? = null,
+    /** Set when the user taps Download - the screen shows a playlist-choice dialog for this candidate. */
+    val pendingDownload: SongCandidate? = null,
 )
 
 @HiltViewModel
@@ -53,22 +55,8 @@ class CandidatePickerViewModel @Inject constructor(
         .map { list -> list.associateBy { it.videoId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    /**
-     * Playlist that downloads go into. Stored in SecurePrefs.defaultPlaylistId: a real id, or
-     * [NO_PLAYLIST] for "library only". Never chosen -> newest playlist (the original behavior).
-     */
-    fun initialTargetPlaylistId(playlists: List<PlaylistEntity>): Long? {
-        val saved = securePrefs.defaultPlaylistId
-        return when {
-            saved == NO_PLAYLIST -> null
-            saved != null && playlists.any { it.id == saved } -> saved
-            else -> playlists.firstOrNull()?.id
-        }
-    }
-
-    fun rememberTarget(playlistId: Long?) {
-        securePrefs.defaultPlaylistId = playlistId ?: NO_PLAYLIST
-    }
+    /** Playlist the last download went into, to mark it in the "Save to" sheet. */
+    val lastUsedPlaylistId: Long? get() = securePrefs.defaultPlaylistId
 
     fun retry() {
         _uiState.value.query?.let(::search)
@@ -100,11 +88,22 @@ class CandidatePickerViewModel @Inject constructor(
         }
     }
 
-    fun confirmDownload(candidate: SongCandidate, targetPlaylistId: Long?) {
+    /** User tapped Download on a candidate - show the playlist-choice dialog for it. */
+    fun requestDownload(candidate: SongCandidate) {
+        _uiState.value = _uiState.value.copy(pendingDownload = candidate)
+    }
+
+    fun dismissDownloadDialog() {
+        _uiState.value = _uiState.value.copy(pendingDownload = null)
+    }
+
+    /** [targetPlaylistId] null means "library only, no playlist" - an explicit choice, not a silent default. */
+    fun confirmDownload(targetPlaylistId: Long?) {
+        val candidate = _uiState.value.pendingDownload ?: return
         val artist = _uiState.value.query?.artist.orEmpty()
-        rememberTarget(targetPlaylistId)
+        targetPlaylistId?.let { securePrefs.defaultPlaylistId = it }
         downloadRepository.startDownload(candidate, artist, targetPlaylistId)
-        _uiState.value = _uiState.value.copy(enqueuedVideoId = candidate.videoId)
+        _uiState.value = _uiState.value.copy(enqueuedVideoId = candidate.videoId, pendingDownload = null)
     }
 
     fun createPlaylist(name: String, onCreated: (Long) -> Unit) {
@@ -112,10 +111,5 @@ class CandidatePickerViewModel @Inject constructor(
             val id = playlistRepository.createPlaylist(name)
             onCreated(id)
         }
-    }
-
-    companion object {
-        /** Sentinel for "save to library only" (playlist ids start at 1). */
-        const val NO_PLAYLIST = 0L
     }
 }
