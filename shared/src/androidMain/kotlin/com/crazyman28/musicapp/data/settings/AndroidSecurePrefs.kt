@@ -1,0 +1,46 @@
+package com.crazyman28.musicapp.data.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+
+/** Wraps EncryptedSharedPreferences - Android's Keystore-backed secure key-value store. */
+class AndroidSecurePrefs(
+    context: Context,
+) : SecurePrefs {
+    private val masterKey = MasterKey.Builder(context)
+        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+        .build()
+
+    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
+        context,
+        "secure_prefs",
+        masterKey,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+    )
+
+    override var mistralApiKey: String?
+        get() = prefs.getString(KEY_MISTRAL, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_MISTRAL, value).apply()
+
+    override var mistralModel: String
+        get() = prefs.getString(KEY_MISTRAL_MODEL, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MISTRAL_MODEL
+        set(value) = prefs.edit().putString(KEY_MISTRAL_MODEL, value).apply()
+
+    override var youtubeApiKey: String?
+        get() = prefs.getString(KEY_YOUTUBE, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_YOUTUBE, value).apply()
+
+    override var defaultPlaylistId: Long?
+        get() = prefs.getLong(KEY_DEFAULT_PLAYLIST, -1L).takeIf { it >= 0L }
+        set(value) = prefs.edit().putLong(KEY_DEFAULT_PLAYLIST, value ?: -1L).apply()
+
+    private companion object {
+        const val KEY_MISTRAL = "mistral_api_key"
+        const val KEY_MISTRAL_MODEL = "mistral_model"
+        const val KEY_YOUTUBE = "youtube_api_key"
+        const val KEY_DEFAULT_PLAYLIST = "default_playlist_id"
+    }
+}

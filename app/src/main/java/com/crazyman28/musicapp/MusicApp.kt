@@ -1,30 +1,28 @@
 package com.crazyman28.musicapp
 
 import android.app.Application
-import androidx.hilt.work.HiltWorkerFactory
-import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.crazyman28.musicapp.data.network.AppHttpClient
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
-import dagger.hilt.android.HiltAndroidApp
-import javax.inject.Inject
+import com.crazyman28.musicapp.di.appModule
+import com.crazyman28.musicapp.util.AppContextHolder
+import org.koin.android.ext.koin.androidContext
+import org.koin.androidx.workmanager.koin.workManagerFactory
+import org.koin.core.context.startKoin
 
-@HiltAndroidApp
-class MusicApp : Application(), Configuration.Provider, SingletonImageLoader.Factory {
-
-    @Inject
-    lateinit var workerFactory: HiltWorkerFactory
-
-    override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder()
-            .setWorkerFactory(workerFactory)
-            .build()
+class MusicApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        AppContextHolder.context = this
+        startKoin {
+            androidContext(this@MusicApp)
+            workManagerFactory()
+            modules(appModule)
+        }
         NewPipeInit.ensureInitialized()
     }
 

@@ -10,6 +10,8 @@
 *.aab
 /app/build
 /app/release
+/shared/build
+/desktopApp/build
 .idea/
 !.idea/codeStyles/
 !.idea/runConfigurations/

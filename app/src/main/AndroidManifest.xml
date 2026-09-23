@@ -46,11 +46,11 @@
             tools:node="merge" />
 
         <!--
-            MusicApp supplies WorkManager's configuration (HiltWorkerFactory) via
-            Configuration.Provider, so the default androidx.startup initializer must be removed.
-            Otherwise WorkManager starts with the default WorkerFactory, which can't construct the
-            @HiltWorker DownloadWorker, and every download fails before doWork() even runs - with
-            no title or error in its output data.
+            MusicApp calls Koin's workManagerFactory() in startKoin{}, which self-initializes
+            WorkManager with a KoinWorkerFactory - so the default androidx.startup initializer
+            must be removed. Otherwise WorkManager starts first with the default WorkerFactory,
+            which can't construct DownloadWorker/etc (they take injected dependencies, not a
+            no-arg constructor), and every download fails before doWork() even runs.
         -->
         <provider
             android:name="androidx.startup.InitializationProvider"

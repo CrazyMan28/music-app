@@ -1,0 +1,99 @@
+package com.crazyman28.musicapp.di
+
+import android.content.Context
+import com.crazyman28.musicapp.data.db.buildAppDatabase
+import com.crazyman28.musicapp.data.ai.AndroidOnDeviceAiEngine
+import com.crazyman28.musicapp.data.ai.OnDeviceAiEngine
+import com.crazyman28.musicapp.data.ai.SongAi
+import com.crazyman28.musicapp.data.backup.BackupRepository
+import com.crazyman28.musicapp.data.db.AppDatabase
+import com.crazyman28.musicapp.data.download.DownloadNotifications
+import com.crazyman28.musicapp.data.download.DownloadWorker
+import com.crazyman28.musicapp.data.localai.LocalLlm
+import com.crazyman28.musicapp.data.localai.LocalModelRepository
+import com.crazyman28.musicapp.data.localai.ModelDownloadWorker
+import com.crazyman28.musicapp.data.mistral.MistralClient
+import com.crazyman28.musicapp.data.mistral.MistralClientImpl
+import com.crazyman28.musicapp.data.network.AppHttpClient
+import com.crazyman28.musicapp.data.newpipe.NewPipeSearchSource
+import com.crazyman28.musicapp.data.newpipe.NewPipeStreamResolver
+import com.crazyman28.musicapp.data.repository.AndroidDownloadRepository
+import com.crazyman28.musicapp.data.repository.DownloadRepository
+import androidx.work.WorkManager
+import com.crazyman28.musicapp.data.repository.PlaylistRepository
+import com.crazyman28.musicapp.data.repository.SongSearchRepository
+import com.crazyman28.musicapp.data.repository.SongSearchRepositoryImpl
+import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.data.settings.AndroidKeyValueStore
+import com.crazyman28.musicapp.data.settings.AndroidSecurePrefs
+import com.crazyman28.musicapp.data.settings.KeyValueStore
+import com.crazyman28.musicapp.data.settings.SecurePrefs
+import com.crazyman28.musicapp.data.spotify.SpotifyImportRepository
+import com.crazyman28.musicapp.data.spotify.AndroidSpotifyImportRepository
+import com.crazyman28.musicapp.data.spotify.SpotifyImportWorker
+import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
+import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
+import com.crazyman28.musicapp.playback.AndroidPlaybackManager
+import com.crazyman28.musicapp.playback.PlaybackManager
+import com.crazyman28.musicapp.ui.ask.AskViewModel
+import com.crazyman28.musicapp.ui.artist.ArtistViewModel
+import com.crazyman28.musicapp.ui.candidates.CandidatePickerViewModel
+import com.crazyman28.musicapp.ui.candidates.PendingSongQueryHolder
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
+import com.crazyman28.musicapp.ui.library.LibraryViewModel
+import com.crazyman28.musicapp.ui.models.ModelsViewModel
+import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
+import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
+import com.crazyman28.musicapp.ui.search.SearchViewModel
+import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import okhttp3.OkHttpClient
+import org.koin.androidx.workmanager.dsl.worker
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+// Replaces Hilt entirely: di/DatabaseModule.kt, di/NetworkModule.kt, and every @Inject/@HiltViewModel/@HiltWorker class.
+val appModule = module {
+
+    single<AppDatabase> { buildAppDatabase(get()) }
+    single { get<AppDatabase>().songDao() }
+    single { get<AppDatabase>().playlistDao() }
+    single { get<AppDatabase>().playlistSongCrossRefDao() }
+
+    single<OkHttpClient> { AppHttpClient.instance }
+
+    single<KeyValueStore> { AndroidKeyValueStore(get()) }
+    single { AppPreferences(get()) }
+    single<SecurePrefs> { AndroidSecurePrefs(get()) }
+    single { DownloadNotifications(get()) }
+    single<MistralClient> { MistralClientImpl(get()) }
+    single { NewPipeSearchSource() }
+    single { NewPipeStreamResolver() }
+    single<YouTubeSearchRepository> { YouTubeSearchRepositoryImpl(get()) }
+    single<SongSearchRepository> { SongSearchRepositoryImpl(get(), get()) }
+    single { PlaylistRepository(get(), get(), get(), get()) }
+    single { WorkManager.getInstance(get()) }
+    single<DownloadRepository> { AndroidDownloadRepository(get(), get()) }
+    single<SpotifyImportRepository> { AndroidSpotifyImportRepository(get()) }
+    single { BackupRepository(get(), get()) }
+    single<PlaybackManager> { AndroidPlaybackManager(get(), get()) }
+    single { PendingSongQueryHolder() }
+    single { LocalLlm(get()) }
+    single { LocalModelRepository(get(), get()) }
+    single<OnDeviceAiEngine> { AndroidOnDeviceAiEngine(get(), get()) }
+    single { SongAi(get(), get(), get(), get()) }
+
+    worker { params -> DownloadWorker(params.get(), params.get(), get(), get(), get(), get()) }
+    worker { params -> ModelDownloadWorker(params.get(), params.get(), get(), get(), get()) }
+    worker { params -> SpotifyImportWorker(params.get(), params.get(), get(), get(), get(), get(), get()) }
+
+    viewModel { ArtistViewModel(get(), get(), get()) }
+    viewModel { AskViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { CandidatePickerViewModel(get(), get(), get(), get(), get()) }
+    viewModel { SongActionsViewModel(get(), get()) }
+    viewModel { LibraryViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { ModelsViewModel(get(), get(), get(), get()) }
+    viewModel { PlayerViewModel(get(), get(), get()) }
+    viewModel { PlaylistDetailViewModel(get(), get(), get()) }
+    viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+}

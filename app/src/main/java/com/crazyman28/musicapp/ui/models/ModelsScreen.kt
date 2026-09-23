@@ -57,9 +57,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import org.koin.compose.viewmodel.koinViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.localai.InstalledModel
+import com.crazyman28.musicapp.data.localai.sizeBytes
 import com.crazyman28.musicapp.data.localai.LocalModelSpec
 import com.crazyman28.musicapp.data.localai.ModelDownload
 import com.crazyman28.musicapp.data.localai.formatBytes
@@ -88,7 +89,7 @@ import com.crazyman28.musicapp.ui.theme.Spacing
 fun ModelsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: ModelsViewModel = hiltViewModel(),
+    viewModel: ModelsViewModel = koinViewModel(),
 ) {
     val installed by viewModel.installed.collectAsStateWithLifecycle()
     val active by viewModel.active.collectAsStateWithLifecycle()
@@ -253,7 +254,7 @@ fun ModelsScreen(
     confirmDelete?.let { model ->
         ConfirmDialog(
             title = "Delete ${model.name}?",
-            message = "Frees ${formatBytes(model.sizeBytes)}. You can download it again any time.",
+            message = "Frees ${formatBytes(model.sizeBytes())}. You can download it again any time.",
             confirmLabel = "Delete",
             onConfirm = { viewModel.delete(model); confirmDelete = null },
             onDismiss = { confirmDelete = null },
@@ -507,7 +508,7 @@ private fun CustomModelRow(model: InstalledModel, isActive: Boolean, onUse: () -
         Column(Modifier.weight(1f)) {
             Text(model.name, style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (isActive) "In use · ${formatBytes(model.sizeBytes)}" else formatBytes(model.sizeBytes),
+                if (isActive) "In use · ${formatBytes(model.sizeBytes())}" else formatBytes(model.sizeBytes()),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isActive) colors.success else colors.textMedium,
             )

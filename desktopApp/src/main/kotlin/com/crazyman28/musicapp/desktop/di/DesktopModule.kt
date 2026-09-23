@@ -1,0 +1,82 @@
+package com.crazyman28.musicapp.desktop.di
+
+import com.crazyman28.musicapp.data.ai.DesktopOnDeviceAiEngine
+import com.crazyman28.musicapp.data.ai.OnDeviceAiEngine
+import com.crazyman28.musicapp.data.ai.SongAi
+import com.crazyman28.musicapp.data.backup.BackupRepository
+import com.crazyman28.musicapp.data.db.AppDatabase
+import com.crazyman28.musicapp.data.db.buildAppDatabase
+import com.crazyman28.musicapp.data.mistral.MistralClient
+import com.crazyman28.musicapp.data.mistral.MistralClientImpl
+import com.crazyman28.musicapp.data.network.AppHttpClient
+import com.crazyman28.musicapp.data.newpipe.NewPipeSearchSource
+import com.crazyman28.musicapp.data.newpipe.NewPipeStreamResolver
+import com.crazyman28.musicapp.data.repository.DesktopDownloadRepository
+import com.crazyman28.musicapp.data.repository.DownloadRepository
+import com.crazyman28.musicapp.data.repository.PlaylistRepository
+import com.crazyman28.musicapp.data.repository.SongSearchRepository
+import com.crazyman28.musicapp.data.repository.SongSearchRepositoryImpl
+import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.data.settings.DesktopKeyValueStore
+import com.crazyman28.musicapp.data.settings.DesktopSecurePrefs
+import com.crazyman28.musicapp.data.settings.KeyValueStore
+import com.crazyman28.musicapp.data.settings.SecurePrefs
+import com.crazyman28.musicapp.data.spotify.DesktopSpotifyImportRepository
+import com.crazyman28.musicapp.data.spotify.SpotifyImportRepository
+import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
+import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
+import com.crazyman28.musicapp.playback.DesktopPlaybackManager
+import com.crazyman28.musicapp.playback.PlaybackManager
+import com.crazyman28.musicapp.ui.ask.AskViewModel
+import com.crazyman28.musicapp.ui.artist.ArtistViewModel
+import com.crazyman28.musicapp.ui.candidates.CandidatePickerViewModel
+import com.crazyman28.musicapp.ui.candidates.PendingSongQueryHolder
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
+import com.crazyman28.musicapp.ui.library.LibraryViewModel
+import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
+import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
+import com.crazyman28.musicapp.ui.search.SearchViewModel
+import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import java.io.File
+import okhttp3.OkHttpClient
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+val desktopModule = module {
+
+    single<AppDatabase> { buildAppDatabase() }
+    single { get<AppDatabase>().songDao() }
+    single { get<AppDatabase>().playlistDao() }
+    single { get<AppDatabase>().playlistSongCrossRefDao() }
+
+    single<OkHttpClient> { AppHttpClient.instance }
+
+    single<KeyValueStore> { DesktopKeyValueStore() }
+    single { AppPreferences(get()) }
+    single<SecurePrefs> { DesktopSecurePrefs(appStorageDir()) }
+    single<MistralClient> { MistralClientImpl(get()) }
+    single { NewPipeSearchSource() }
+    single { NewPipeStreamResolver() }
+    single<YouTubeSearchRepository> { YouTubeSearchRepositoryImpl(get()) }
+    single<SongSearchRepository> { SongSearchRepositoryImpl(get(), get()) }
+    single { PlaylistRepository(get(), get(), get(), get()) }
+    single<DownloadRepository> { DesktopDownloadRepository(get(), get(), get()) }
+    single<SpotifyImportRepository> { DesktopSpotifyImportRepository(get(), get(), get(), get()) }
+    single { BackupRepository(get(), get()) }
+    single<PlaybackManager> { DesktopPlaybackManager(get()) }
+    single { PendingSongQueryHolder() }
+    single<OnDeviceAiEngine> { DesktopOnDeviceAiEngine() }
+    single { SongAi(get(), get(), get(), get()) }
+
+    viewModel { ArtistViewModel(get(), get(), get()) }
+    viewModel { AskViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { CandidatePickerViewModel(get(), get(), get(), get(), get()) }
+    viewModel { SongActionsViewModel(get(), get()) }
+    viewModel { LibraryViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { PlayerViewModel(get(), get(), get()) }
+    viewModel { PlaylistDetailViewModel(get(), get(), get()) }
+    viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+}
+
+fun appStorageDir(): File = File(File(System.getProperty("user.home"), "AppData/Local/MusicApp"), "secrets").apply { mkdirs() }

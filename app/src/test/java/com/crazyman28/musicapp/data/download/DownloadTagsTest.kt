@@ -1,6 +1,7 @@
 package com.crazyman28.musicapp.data.download
 
 import java.io.IOException
+import com.crazyman28.musicapp.util.describe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
