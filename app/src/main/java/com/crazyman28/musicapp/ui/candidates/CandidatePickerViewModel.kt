@@ -3,6 +3,8 @@ package com.crazyman28.musicapp.ui.candidates
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.PlaylistEntity
+import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.data.model.DownloadItem
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.data.model.SongQuery
 import com.crazyman28.musicapp.data.repository.DownloadRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,6 +46,21 @@ class CandidatePickerViewModel @Inject constructor(
 
     val playlists: StateFlow<List<PlaylistEntity>> = playlistRepository.allPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val songsByVideo: StateFlow<Map<String, SongEntity>> = playlistRepository.allSongs()
+        .map { list -> list.associateBy { it.sourceVideoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val downloadsByVideo: StateFlow<Map<String, DownloadItem>> = downloadRepository.observeDownloads()
+        .map { list -> list.associateBy { it.videoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /** Playlist the last download went into, to mark it in the "Save to" sheet. */
+    val lastUsedPlaylistId: Long? get() = securePrefs.defaultPlaylistId
+
+    fun retry() {
+        _uiState.value.query?.let(::search)
+    }
 
     init {
         val query = pendingSongQueryHolder.take()

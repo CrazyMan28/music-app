@@ -53,7 +53,7 @@ class DownloadWorker @AssistedInject constructor(
         // Download failed" with no real info users were seeing.
         try {
             // Progress first, so the title is visible even if promoting to foreground fails.
-            setProgress(workDataOf(KEY_TITLE to displayTitle, KEY_PROGRESS_PERCENT to 0))
+            setProgress(workDataOf(KEY_TITLE to displayTitle, KEY_PROGRESS_PERCENT to 0, KEY_STAGE to STAGE_RESOLVING))
             trySetForeground(0)
 
             val existing = songDao.findBySourceVideoId(videoId)
@@ -74,10 +74,11 @@ class DownloadWorker @AssistedInject constructor(
             val outputDir = File(applicationContext.getExternalFilesDir(null), "music").apply { mkdirs() }
             val outputFile = File(outputDir, "$videoId.${stream.fileExtension}")
 
+            setProgress(workDataOf(KEY_TITLE to displayTitle, KEY_PROGRESS_PERCENT to 0, KEY_STAGE to STAGE_DOWNLOADING))
             try {
                 downloadToFile(stream.url, outputFile) { percent ->
                     trySetForeground(percent)
-                    setProgress(workDataOf(KEY_TITLE to displayTitle, KEY_PROGRESS_PERCENT to percent))
+                    setProgress(workDataOf(KEY_TITLE to displayTitle, KEY_PROGRESS_PERCENT to percent, KEY_STAGE to STAGE_DOWNLOADING))
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -185,6 +186,11 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_RESULT_SONG_ID = "result_song_id"
         const val KEY_RESULT_ERROR = "result_error"
         const val DOWNLOAD_TAG = "song_download"
+
+        // Which phase a running download is in, so the UI can say "Finding audio" vs "Downloading".
+        const val KEY_STAGE = "stage"
+        const val STAGE_RESOLVING = "resolving"
+        const val STAGE_DOWNLOADING = "downloading"
     }
 }
 

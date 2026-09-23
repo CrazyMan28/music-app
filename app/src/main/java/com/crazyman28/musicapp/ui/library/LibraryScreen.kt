@@ -1,267 +1,425 @@
 package com.crazyman28.musicapp.ui.library
 
-import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.crazyman28.musicapp.ui.components.SongThumbnail
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.data.model.PlaylistSummary
+import com.crazyman28.musicapp.data.settings.LibrarySort
+import com.crazyman28.musicapp.ui.common.SongActionsHost
+import com.crazyman28.musicapp.ui.components.ActionSheet
+import com.crazyman28.musicapp.ui.components.CircleIconButton
+import com.crazyman28.musicapp.ui.components.EmptyState
+import com.crazyman28.musicapp.ui.components.GradientButton
+import com.crazyman28.musicapp.ui.components.GradientIconTile
+import com.crazyman28.musicapp.ui.components.InfoBanner
+import com.crazyman28.musicapp.ui.components.LargeHeader
+import com.crazyman28.musicapp.ui.components.NameDialog
+import com.crazyman28.musicapp.ui.components.PillChip
+import com.crazyman28.musicapp.ui.components.SectionHeader
+import com.crazyman28.musicapp.ui.components.SheetAction
+import com.crazyman28.musicapp.ui.components.SkeletonList
+import com.crazyman28.musicapp.ui.components.SongRow
+import com.crazyman28.musicapp.ui.components.TonalButton
+import com.crazyman28.musicapp.ui.components.formatDuration
+import com.crazyman28.musicapp.ui.components.songCountLabel
+import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
+import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
+import com.crazyman28.musicapp.ui.theme.MusicTheme
+import com.crazyman28.musicapp.ui.theme.Shapes
+import com.crazyman28.musicapp.ui.theme.Sizes
+import com.crazyman28.musicapp.ui.theme.Spacing
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    onOpenPlaylist: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
-    val playlists by viewModel.playlists.collectAsState()
-    val allSongs by viewModel.allSongs.collectAsState()
-    val downloadStatuses by viewModel.downloadStatuses.collectAsState()
-    val importStatus by viewModel.importStatus.collectAsState()
-    val isReadingUpload by viewModel.isReadingUpload.collectAsState()
-    val uploadError by viewModel.uploadError.collectAsState()
-    // "*/*": file managers label the Spotify ZIP, JSON and CSV files inconsistently.
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::importSpotifyFile)
-    }
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val navigator = LocalAppNavigator.current
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val songs by viewModel.sortedSongs.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val view by viewModel.view.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val importStatus by viewModel.importStatus.collectAsStateWithLifecycle()
+    val isReadingUpload by viewModel.isReadingUpload.collectAsStateWithLifecycle()
+    val uploadError by viewModel.uploadError.collectAsStateWithLifecycle()
+    val bottomPadding = LocalBottomChromePadding.current
 
-    Scaffold(
-        modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Library") }) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
-                Icon(Icons.Default.Add, contentDescription = "New playlist")
-            }
-        },
-    ) { padding: PaddingValues ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                SpotifyUploadCard(
-                    busy = isReadingUpload || importStatus?.isRunning == true,
-                    uploadError = uploadError,
-                    importStatus = importStatus,
-                    onUpload = {
-                        viewModel.dismissUploadError()
-                        pickFile.launch(arrayOf("*/*"))
-                    },
-                    onDismissError = viewModel::dismissUploadError,
-                    onDismissImport = { status -> viewModel.dismissImport(status) },
+    // Spotify "Download your data" ZIP or a playlist CSV - any type, the parser sniffs the content.
+    val pickSpotifyFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importSpotifyFile(uri)
+    }
+    fun startSpotifyImport() {
+        viewModel.dismissUploadError()
+        pickSpotifyFile.launch(arrayOf("*/*"))
+    }
+
+    var showCreateMenu by remember { mutableStateOf(false) }
+    var showNewPlaylist by remember { mutableStateOf(false) }
+    var actionSong by remember { mutableStateOf<SongEntity?>(null) }
+
+    val songList = songs
+    val libraryEmpty = songList != null && songList.isEmpty() && playlists.isEmpty() && downloads.isEmpty() && importStatus == null
+    val playableSongs = songList.orEmpty()
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = bottomPadding + Spacing.xl),
+    ) {
+        item(key = "header") {
+            LargeHeader(
+                title = "Library",
+                subtitle = songList?.let { "${songCountLabel(it.size)} · ${playlists.size} playlists" },
+            ) {
+                CircleIconButton(Icons.Rounded.Search, "Search", onClick = { navigator.openSearch() })
+                CircleIconButton(
+                    Icons.Rounded.Add,
+                    "Create",
+                    onClick = { showCreateMenu = true },
+                    filled = true,
+                    container = MusicTheme.colors.accentSoft,
+                    tint = MusicTheme.colors.accentSecondary,
                 )
             }
+        }
 
-            if (downloadStatuses.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+        if (!libraryEmpty) {
+            item(key = "chips") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Spacing.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    modifier = Modifier.padding(vertical = Spacing.sm),
+                ) {
+                    items(LibraryView.entries) { v ->
+                        PillChip(label = v.label, selected = view == v, onClick = { viewModel.setView(v) })
+                    }
+                }
+            }
+        }
+
+        if (isReadingUpload || uploadError != null) {
+            item(key = "upload-state") {
+                InfoBanner(
+                    text = uploadError ?: "Reading your Spotify file…",
+                    icon = if (uploadError != null) Icons.Rounded.ErrorOutline else Icons.Rounded.FileUpload,
+                    tint = if (uploadError != null) MusicTheme.colors.danger else MusicTheme.colors.accentSecondary,
+                    modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm).animateItem(),
+                    trailing = if (uploadError != null) {
+                        { CircleIconButton(Icons.Rounded.Close, "Dismiss", onClick = viewModel::dismissUploadError, tint = MusicTheme.colors.textLow, iconSize = 18.dp) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        importStatus?.let { status ->
+            item(key = "import") {
+                ImportCard(
+                    status = status,
+                    onDismiss = { viewModel.dismissImport(status) },
+                    modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm).fillMaxWidth().animateItem(),
+                )
+            }
+        }
+
+        if (downloads.isNotEmpty()) {
+            item(key = "downloads-header") {
+                val active = downloads.count { it.isActive }
+                val failed = downloads.count { it.state == com.crazyman28.musicapp.data.model.DownloadState.FAILED }
+                SectionHeader(
+                    title = "Downloads",
+                    subtitle = listOfNotNull(
+                        if (active > 0) "$active in progress" else null,
+                        if (failed > 0) "$failed failed" else null,
+                    ).joinToString(" · ").ifBlank { null },
+                    actionLabel = if (failed > 0) "Clear failed" else null,
+                    onAction = viewModel::clearFinishedDownloads,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+            item(key = "downloads") {
+                if (downloads.size == 1) {
+                    val item = downloads.first()
+                    DownloadCard(
+                        item = item,
+                        onCancel = { viewModel.cancelDownload(item) },
+                        onRetry = { viewModel.retryDownload(item) },
+                        onDismiss = { viewModel.dismissDownload(item) },
+                        onPlay = { viewModel.playDownloaded(item) },
+                        modifier = Modifier.padding(horizontal = Spacing.gutter).fillMaxWidth().animateItem(),
+                    )
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Spacing.gutter),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        modifier = Modifier.animateItem(),
                     ) {
-                        Text("Downloads", style = MaterialTheme.typography.titleLarge)
-                        if (downloadStatuses.any { it.errorMessage != null }) {
-                            TextButton(onClick = viewModel::clearFinishedDownloads) { Text("Clear failed") }
+                        items(downloads, key = { it.workId }) { item ->
+                            DownloadCard(
+                                item = item,
+                                onCancel = { viewModel.cancelDownload(item) },
+                                onRetry = { viewModel.retryDownload(item) },
+                                onDismiss = { viewModel.dismissDownload(item) },
+                                onPlay = { viewModel.playDownloaded(item) },
+                                modifier = Modifier.fillParentMaxWidth(0.8f).widthIn(max = 360.dp).animateItem(),
+                            )
                         }
                     }
                 }
-                items(downloadStatuses, key = { it.id }) { status ->
-                    DownloadStatusRow(status, onDismiss = { viewModel.dismissDownload(status) })
-                }
-                item { HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp)) }
-            }
-
-            item {
-                Text("Playlists", style = MaterialTheme.typography.titleLarge)
-            }
-            if (playlists.isEmpty()) {
-                item {
-                    Text(
-                        "No playlists yet - create one with the + button.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            items(playlists) { playlist ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    onClick = { onOpenPlaylist(playlist.id) },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(playlist.name, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-
-            item { HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp)) }
-            item { Text("All songs", style = MaterialTheme.typography.titleLarge) }
-            if (allSongs.isEmpty()) {
-                item {
-                    Text(
-                        "Nothing downloaded yet - tap \"Ask AI\" below to find your first song.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            items(allSongs) { song ->
-                // The whole row plays the song; the text takes the remaining width so a long
-                // title can't push the Play button off-screen.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.playSong(song) }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SongThumbnail(url = song.thumbnailUrl)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            song.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            song.artist.ifBlank { "Unknown artist" },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(onClick = { viewModel.playSong(song) }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play")
-                    }
-                }
             }
         }
-    }
 
-    if (showCreateDialog) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            title = { Text("New playlist") },
-            text = {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") })
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.createPlaylist(name)
-                    showCreateDialog = false
-                }) { Text("Create") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-}
-
-@Composable
-private fun SpotifyUploadCard(
-    busy: Boolean,
-    uploadError: String?,
-    importStatus: ImportStatus?,
-    onUpload: () -> Unit,
-    onDismissError: () -> Unit,
-    onDismissImport: (ImportStatus) -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            Button(
-                onClick = onUpload,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
-            ) {
-                Icon(Icons.Default.FileUpload, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Upload Spotify file")
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                "Pick the ZIP from Spotify's \"Download your data\" email. Your playlists get rebuilt here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (uploadError != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                StatusLine(text = uploadError, isError = true, onDismiss = onDismissError)
-            } else if (importStatus != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                StatusLine(
-                    text = importStatus.message,
-                    isError = importStatus.isError,
-                    showSpinner = importStatus.isRunning,
-                    onDismiss = { onDismissImport(importStatus) }.takeUnless { importStatus.isRunning },
+        when {
+            songList == null -> item(key = "loading") { SkeletonList(count = 6, modifier = Modifier.padding(top = Spacing.lg)) }
+            libraryEmpty -> item(key = "empty") {
+                EmptyState(
+                    icon = Icons.Rounded.LibraryMusic,
+                    title = "Your library is empty",
+                    message = "Describe a vibe to the AI or search for a song - downloads land here, ready to play offline.",
+                    actionLabel = "Discover with AI",
+                    actionIcon = Icons.Rounded.AutoAwesome,
+                    onAction = { navigator.openAi() },
                 )
-                if (importStatus.notFound.isNotEmpty()) {
-                    Text(
-                        "Not found: " + importStatus.notFound.joinToString(", "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Spacing.sm, start = Spacing.gutter, end = Spacing.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+                ) {
+                    TonalButton(text = "Search", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() })
+                    TonalButton(text = "Import from Spotify", icon = Icons.Rounded.FileUpload, onClick = ::startSpotifyImport)
+                }
+            }
+            else -> when (view) {
+                LibraryView.ALL -> allView(
+                    playlists = playlists,
+                    songs = playableSongs,
+                    sort = sort,
+                    currentSongId = playback.songId,
+                    isPlaying = playback.isPlaying,
+                    onOpenPlaylist = navigator::openPlaylist,
+                    onNewPlaylist = { showNewPlaylist = true },
+                    onSeeAllPlaylists = { viewModel.setView(LibraryView.PLAYLISTS) },
+                    onSort = viewModel::setSort,
+                    onPlay = viewModel::playSong,
+                    onPlayAll = viewModel::playAll,
+                    onShuffle = viewModel::shuffleAll,
+                    onSongActions = { actionSong = it },
+                    onDiscover = { navigator.openAi() },
+                )
+                LibraryView.PLAYLISTS -> playlistGrid(
+                    playlists = playlists,
+                    onOpenPlaylist = navigator::openPlaylist,
+                    onNewPlaylist = { showNewPlaylist = true },
+                )
+                LibraryView.ARTISTS -> {
+                    if (artists.isEmpty()) {
+                        item(key = "artists-empty") {
+                            EmptyState(
+                                icon = Icons.Rounded.Person,
+                                title = "No artists yet",
+                                message = "Artists appear here as you download songs.",
+                                compact = true,
+                            )
+                        }
+                    }
+                    items(artists, key = { "artist-${it.name}" }) { artist ->
+                        ArtistRow(artist = artist, onClick = { navigator.openArtist(artist.name) }, modifier = Modifier.animateItem())
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateMenu) {
+        ActionSheet(
+            title = "Create",
+            subtitle = "Start a playlist or find new music",
+            artworkUrl = null,
+            headerArtwork = {
+                GradientIconTile(Icons.Rounded.Add, MusicTheme.colors.accentGradient, Modifier.size(56.dp), shape = Shapes.artworkSmall)
+            },
+            actions = listOf(
+                SheetAction("New playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { showNewPlaylist = true },
+                SheetAction("Discover songs with AI", Icons.Rounded.AutoAwesome) { navigator.openAi() },
+                SheetAction("Search for a song", Icons.Rounded.Search) { navigator.openSearch() },
+                SheetAction("Import from Spotify (ZIP or CSV)", Icons.Rounded.FileUpload) { startSpotifyImport() },
+            ),
+            onDismiss = { showCreateMenu = false },
+        )
+    }
+
+    if (showNewPlaylist) {
+        NameDialog(
+            title = "New playlist",
+            confirmLabel = "Create",
+            onConfirm = { name ->
+                showNewPlaylist = false
+                viewModel.createPlaylist(name) { id -> navigator.openPlaylist(id) }
+            },
+            onDismiss = { showNewPlaylist = false },
+        )
+    }
+
+    SongActionsHost(song = actionSong, onDismiss = { actionSong = null })
+}
+
+private fun LazyListScope.allView(
+    playlists: List<PlaylistSummary>,
+    songs: List<SongEntity>,
+    sort: LibrarySort,
+    currentSongId: Long?,
+    isPlaying: Boolean,
+    onOpenPlaylist: (Long) -> Unit,
+    onNewPlaylist: () -> Unit,
+    onSeeAllPlaylists: () -> Unit,
+    onSort: (LibrarySort) -> Unit,
+    onPlay: (SongEntity) -> Unit,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onSongActions: (SongEntity) -> Unit,
+    onDiscover: () -> Unit,
+) {
+    item(key = "playlists-header") {
+        SectionHeader(
+            title = "Playlists",
+            actionLabel = if (playlists.size > 3) "See all" else null,
+            onAction = onSeeAllPlaylists,
+            modifier = Modifier.animateItem(),
+        )
+    }
+    item(key = "playlists-row") {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = Spacing.gutter),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+            modifier = Modifier.animateItem(),
+        ) {
+            item(key = "new") { NewPlaylistTile(onClick = onNewPlaylist, modifier = Modifier.width(Sizes.playlistTile)) }
+            items(playlists, key = { it.id }) { playlist ->
+                PlaylistTile(
+                    playlist = playlist,
+                    onClick = { onOpenPlaylist(playlist.id) },
+                    modifier = Modifier.width(Sizes.playlistTile).animateItem(),
+                )
+            }
+        }
+    }
+
+    item(key = "songs-header") {
+        SectionHeader(
+            title = "Songs",
+            subtitle = songs.takeIf { it.isNotEmpty() }?.let { list ->
+                val total = list.sumOf { it.durationMs }
+                songCountLabel(list.size) + if (total > 0) " · ${formatDuration(total)}" else ""
+            },
+            trailing = { if (songs.isNotEmpty()) SortMenu(sort = sort, onSort = onSort) },
+            modifier = Modifier.animateItem(),
+        )
+    }
+    if (songs.isEmpty()) {
+        item(key = "songs-empty") {
+            EmptyState(
+                icon = Icons.Rounded.MusicNote,
+                title = "No songs yet",
+                message = "Your downloads will show up here.",
+                actionLabel = "Find music",
+                onAction = onDiscover,
+                compact = true,
+            )
+        }
+    } else {
+        item(key = "play-buttons") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.sm).animateItem(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                GradientButton(text = "Play", icon = Icons.Rounded.PlayArrow, onClick = onPlayAll, modifier = Modifier.weight(1f))
+                TonalButton(text = "Shuffle", icon = Icons.Rounded.Shuffle, onClick = onShuffle, modifier = Modifier.weight(1f))
+            }
+        }
+        items(songs, key = { "song-${it.id}" }) { song ->
+            SongRow(
+                title = song.title,
+                subtitle = song.artist.ifBlank { "Unknown artist" },
+                artworkUrl = song.thumbnailUrl,
+                meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
+                isCurrent = song.id == currentSongId,
+                isPlaying = isPlaying,
+                onClick = { onPlay(song) },
+                onLongClick = { onSongActions(song) },
+                onMoreClick = { onSongActions(song) },
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+}
+
+private fun LazyListScope.playlistGrid(
+    playlists: List<PlaylistSummary>,
+    onOpenPlaylist: (Long) -> Unit,
+    onNewPlaylist: () -> Unit,
+) {
+    item(key = "grid") {
+        // Column count adapts to width: 2 on phones, more on tablets / landscape.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.md)) {
+            val columns = (maxWidth / 170.dp).toInt().coerceIn(2, 6)
+            val cells: List<PlaylistSummary?> = listOf<PlaylistSummary?>(null) + playlists
+            androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(Spacing.xl)) {
+                cells.chunked(columns).forEach { rowCells ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                        rowCells.forEach { cell ->
+                            if (cell == null) {
+                                NewPlaylistTile(onClick = onNewPlaylist, modifier = Modifier.weight(1f))
+                            } else {
+                                PlaylistTile(playlist = cell, onClick = { onOpenPlaylist(cell.id) }, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        repeat(columns - rowCells.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
@@ -269,80 +427,26 @@ private fun SpotifyUploadCard(
 }
 
 @Composable
-private fun StatusLine(text: String, isError: Boolean, showSpinner: Boolean = false, onDismiss: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (showSpinner) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(modifier = Modifier.width(10.dp))
-        } else if (isError) {
-            Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-            Spacer(modifier = Modifier.width(10.dp))
-        }
-        Text(
-            text,
-            modifier = Modifier.weight(1f),
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-        if (onDismiss != null) {
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss")
-            }
-        }
-    }
-}
-
-private val SpotifyGreen = Color(0xFF1ED760)
-
-@Composable
-private fun DownloadStatusRow(status: DownloadStatus, onDismiss: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (status.errorMessage != null) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-        ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun SortMenu(sort: LibrarySort, onSort: (LibrarySort) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MusicTheme.colors
+    androidx.compose.foundation.layout.Box {
+        PillChip(label = sort.label, selected = false, onClick = { expanded = true }, icon = Icons.AutoMirrored.Rounded.Sort)
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = colors.surfaceRaised,
+            shape = Shapes.input,
         ) {
-            if (status.errorMessage != null) {
-                Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-            } else {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(status.title, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    status.errorMessage
-                        ?: status.percent?.let { "Downloading... $it%" }
-                        ?: "Starting download...",
-                    color = if (status.errorMessage != null) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+            LibrarySort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label, color = colors.textHigh) },
+                    trailingIcon = { if (option == sort) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = colors.accentSecondary) },
+                    onClick = {
+                        onSort(option)
+                        expanded = false
                     },
                 )
-                status.enqueuedAtMillis?.let { enqueuedAt ->
-                    Text(
-                        "Requested " + DateUtils.getRelativeTimeSpanString(
-                            enqueuedAt,
-                            System.currentTimeMillis(),
-                            DateUtils.MINUTE_IN_MILLIS,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (status.errorMessage != null) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Dismiss")
-                }
             }
         }
     }

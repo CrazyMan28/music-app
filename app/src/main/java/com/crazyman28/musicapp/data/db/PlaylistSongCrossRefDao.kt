@@ -33,6 +33,28 @@ interface PlaylistSongCrossRefDao {
     )
     fun getPlaylistsForSong(songId: Long): Flow<List<PlaylistEntity>>
 
+    /** One row per (playlist, song) with the song's artwork, in playlist order - for cover mosaics and counts. */
+    @Query(
+        """
+        SELECT playlist_song_cross_ref.playlistId AS playlistId, songs.thumbnailUrl AS thumbnailUrl
+        FROM playlist_song_cross_ref
+        INNER JOIN songs ON songs.id = playlist_song_cross_ref.songId
+        ORDER BY playlist_song_cross_ref.playlistId, playlist_song_cross_ref.position ASC
+        """,
+    )
+    fun playlistArtworkRows(): Flow<List<PlaylistArtworkRow>>
+
+    @Query("SELECT playlistId FROM playlist_song_cross_ref WHERE songId = :songId")
+    fun playlistIdsForSong(songId: Long): Flow<List<Long>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM playlist_song_cross_ref WHERE playlistId = :playlistId AND songId = :songId)")
+    suspend fun isInPlaylist(playlistId: Long, songId: Long): Boolean
+
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_song_cross_ref WHERE playlistId = :playlistId")
     suspend fun nextPosition(playlistId: Long): Int
 }
+
+data class PlaylistArtworkRow(
+    val playlistId: Long,
+    val thumbnailUrl: String?,
+)

@@ -43,6 +43,19 @@ class YouTubeSearchRepository @Inject constructor(
         }
     }
 
+    /** Verifies [apiKey] with a cheap call; returns null on success or a human-readable error. */
+    suspend fun testKey(apiKey: String): String? = try {
+        val response = api.videos(id = "dQw4w9WgXcQ", apiKey = apiKey)
+        when {
+            response.isSuccessful -> null
+            isQuotaError(response.code(), response.errorBody()?.string().orEmpty()) -> "Key works, but today's quota is used up."
+            response.code() == 400 || response.code() == 403 -> "Key was rejected (HTTP ${response.code()}). Check it and that YouTube Data API v3 is enabled."
+            else -> "YouTube returned HTTP ${response.code()}."
+        }
+    } catch (t: Throwable) {
+        "Couldn't reach YouTube: ${t.message}"
+    }
+
     private fun isQuotaError(httpCode: Int, errorBody: String): Boolean {
         if (httpCode != 403) return false
         val parsed = runCatching { lenientJson.decodeFromString(YouTubeErrorResponse.serializer(), errorBody) }

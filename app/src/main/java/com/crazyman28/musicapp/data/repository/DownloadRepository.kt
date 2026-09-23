@@ -9,6 +9,9 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.crazyman28.musicapp.data.download.DownloadTags
 import com.crazyman28.musicapp.data.download.DownloadWorker
+import com.crazyman28.musicapp.data.model.CandidateSource
+import com.crazyman28.musicapp.data.model.DownloadItem
+import com.crazyman28.musicapp.data.model.DownloadState
 import com.crazyman28.musicapp.data.model.SongCandidate
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 @Singleton
@@ -59,6 +63,10 @@ class DownloadRepository @Inject constructor(
             .addTag(DownloadWorker.DOWNLOAD_TAG)
             .addTag(DownloadTags.titleTag(candidate.title))
             .addTag(DownloadTags.enqueuedAtTag(System.currentTimeMillis()))
+            .addTag(DownloadTags.videoTag(candidate.videoId))
+            .addTag(DownloadTags.artistTag(artist))
+            .apply { candidate.thumbnailUrl?.let { addTag(DownloadTags.thumbnailTag(it)) } }
+            .apply { targetPlaylistId?.let { addTag(DownloadTags.playlistTag(it)) } }
             .build()
 
         val policy = if (appendIfPending) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
@@ -72,6 +80,75 @@ class DownloadRepository @Inject constructor(
     /** All song downloads (any state) so the UI can show live progress/failures, not just silence. */
     fun observeAllDownloads(): Flow<List<WorkInfo>> =
         workManager.getWorkInfosByTagFlow(DownloadWorker.DOWNLOAD_TAG)
+
+    /**
+     * Every song download as a UI model (artwork, artist, stage, progress), newest first. Entries
+     * without a video tag (from older builds) are skipped; [observeAllDownloads] still has them.
+     */
+    fun observeDownloads(): Flow<List<DownloadItem>> =
+        observeAllDownloads().map { infos ->
+            infos.sortedByDescending { DownloadTags.enqueuedAtFrom(it.tags) ?: Long.MIN_VALUE }
+                .mapNotNull { it.toDownloadItem() }
+        }
+
+    fun cancel(videoId: String) {
+        workManager.cancelUniqueWork("download_$videoId")
+    }
+
+    /** Re-enqueues a failed download with the same metadata (KEEP replaces finished work). */
+    fun retry(item: DownloadItem) {
+        dismiss(item.workId)
+        startDownload(
+            candidate = SongCandidate(
+                videoId = item.videoId,
+                title = item.title,
+                channelName = item.artist,
+                durationSec = null,
+                thumbnailUrl = item.thumbnailUrl,
+                source = CandidateSource.NEWPIPE,
+            ),
+            artist = item.artist,
+            targetPlaylistId = item.targetPlaylistId,
+        )
+    }
+
+    private fun WorkInfo.toDownloadItem(): DownloadItem? {
+        val videoId = DownloadTags.videoIdFrom(tags) ?: return null
+        val percent = progress.getInt(DownloadWorker.KEY_PROGRESS_PERCENT, -1)
+        val downloadState = when (state) {
+            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadState.QUEUED
+            WorkInfo.State.RUNNING ->
+                if (progress.getString(DownloadWorker.KEY_STAGE) == DownloadWorker.STAGE_DOWNLOADING) DownloadState.DOWNLOADING
+                else DownloadState.PREPARING
+            WorkInfo.State.SUCCEEDED -> DownloadState.DONE
+            WorkInfo.State.FAILED -> DownloadState.FAILED
+            WorkInfo.State.CANCELLED -> DownloadState.CANCELLED
+        }
+        return DownloadItem(
+            workId = id.toString(),
+            videoId = videoId,
+            title = progress.getString(DownloadWorker.KEY_TITLE)?.takeIf { it.isNotBlank() }
+                ?: outputData.getString(DownloadWorker.KEY_TITLE)?.takeIf { it.isNotBlank() }
+                ?: DownloadTags.titleFrom(tags)
+                ?: videoId,
+            artist = DownloadTags.artistFrom(tags).orEmpty(),
+            thumbnailUrl = DownloadTags.thumbnailFrom(tags),
+            targetPlaylistId = DownloadTags.playlistIdFrom(tags),
+            state = downloadState,
+            progress = when (downloadState) {
+                DownloadState.DOWNLOADING -> percent.takeIf { it >= 0 }?.let { it / 100f }
+                DownloadState.DONE -> 1f
+                else -> null
+            },
+            errorMessage = if (downloadState == DownloadState.FAILED) {
+                outputData.getString(DownloadWorker.KEY_RESULT_ERROR)?.takeIf { it.isNotBlank() }
+                    ?: "The download never started - the background worker failed before it could run."
+            } else {
+                null
+            },
+            songId = outputData.getLong(DownloadWorker.KEY_RESULT_SONG_ID, -1L).takeIf { it >= 0L },
+        )
+    }
 
     /** Hides one finished (e.g. failed) download entry from the UI. */
     fun dismiss(workId: String) {

@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.PlaylistEntity
 import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.data.model.PlaylistSummary
+import com.crazyman28.musicapp.playback.PlaybackUiState
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.ui.navigation.Destination
@@ -12,6 +14,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -22,17 +25,28 @@ class PlaylistDetailViewModel @Inject constructor(
     private val playbackManager: PlaybackManager,
 ) : ViewModel() {
 
-    private val playlistId: Long =
+    val playlistId: Long =
         checkNotNull(savedStateHandle.get<Long>(Destination.PlaylistDetail.ARG_PLAYLIST_ID))
 
     val playlist: StateFlow<PlaylistEntity?> = playlistRepository.playlist(playlistId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val songs: StateFlow<List<SongEntity>> = playlistRepository.songsInPlaylist(playlistId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Null until the first DB emission so the screen can show skeletons rather than "empty". */
+    val songs: StateFlow<List<SongEntity>?> = playlistRepository.songsInPlaylist(playlistId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val summary: StateFlow<PlaylistSummary?> = playlistRepository.playlistSummaries()
+        .map { list -> list.firstOrNull { it.id == playlistId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val playback: StateFlow<PlaybackUiState> = playbackManager.state
+
+    fun playAll() = playbackManager.playSong(songs.value.orEmpty(), 0)
+
+    fun shuffle() = playbackManager.playShuffled(songs.value.orEmpty())
 
     fun playSong(song: SongEntity) {
-        val current = songs.value
+        val current = songs.value.orEmpty()
         val index = current.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         playbackManager.playSong(current, index)
     }

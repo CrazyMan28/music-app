@@ -21,4 +21,24 @@ object DownloadTags {
         tags.firstOrNull { it.startsWith(ENQUEUED_AT_PREFIX) }
             ?.removePrefix(ENQUEUED_AT_PREFIX)
             ?.toLongOrNull()
+
+    // Extra metadata so download cards can show artwork/artist and support retry even before
+    // the worker has reported anything (or after a process restart).
+    private const val VIDEO_PREFIX = "video:"
+    private const val ARTIST_PREFIX = "artist:"
+    private const val THUMB_PREFIX = "thumb:"
+    private const val PLAYLIST_PREFIX = "playlist:"
+
+    fun videoTag(videoId: String): String = VIDEO_PREFIX + videoId
+    fun artistTag(artist: String): String = ARTIST_PREFIX + artist
+    fun thumbnailTag(url: String): String = THUMB_PREFIX + url
+    fun playlistTag(playlistId: Long): String = PLAYLIST_PREFIX + playlistId
+
+    fun videoIdFrom(tags: Set<String>): String? = valueOf(tags, VIDEO_PREFIX)?.takeIf { it.isNotBlank() }
+    fun artistFrom(tags: Set<String>): String? = valueOf(tags, ARTIST_PREFIX)
+    fun thumbnailFrom(tags: Set<String>): String? = valueOf(tags, THUMB_PREFIX)?.takeIf { it.isNotBlank() }
+    fun playlistIdFrom(tags: Set<String>): Long? = valueOf(tags, PLAYLIST_PREFIX)?.toLongOrNull()
+
+    private fun valueOf(tags: Set<String>, prefix: String): String? =
+        tags.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
 }
