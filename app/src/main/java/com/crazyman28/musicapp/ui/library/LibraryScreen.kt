@@ -1,6 +1,7 @@
 package com.crazyman28.musicapp.ui.library
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.crazyman28.musicapp.ui.components.SongThumbnail
@@ -130,21 +132,30 @@ fun LibraryScreen(
                 }
             }
             items(allSongs) { song ->
+                // The whole row plays the song; the text takes the remaining width so a long
+                // title can't push the Play button off-screen.
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.playSong(song) }
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SongThumbnail(url = song.thumbnailUrl)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(song.title, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                song.artist.ifBlank { "Unknown artist" },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    SongThumbnail(url = song.thumbnailUrl)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            song.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            song.artist.ifBlank { "Unknown artist" },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     IconButton(onClick = { viewModel.playSong(song) }) {
                         Icon(Icons.Default.PlayArrow, contentDescription = "Play")
