@@ -1,0 +1,37 @@
+package com.crazyman28.musicapp.desktop
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.crazyman28.musicapp.data.newpipe.NewPipeInit
+import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.desktop.di.desktopModule
+import com.crazyman28.musicapp.ui.shell.AppShell
+import com.crazyman28.musicapp.ui.theme.AccentOption
+import com.crazyman28.musicapp.ui.theme.MusicAppTheme
+import org.koin.compose.KoinContext
+import org.koin.core.context.startKoin
+
+fun main() {
+    val koin = startKoin { modules(desktopModule) }.koin
+    NewPipeInit.ensureInitialized()
+    val appPreferences = koin.get<AppPreferences>()
+
+    application {
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = "MusicApp",
+            state = rememberWindowState(width = 480.dp, height = 860.dp),
+        ) {
+            KoinContext {
+                val accent by appPreferences.accent.collectAsState()
+                MusicAppTheme(accent = AccentOption.fromName(accent)) {
+                    AppShell(appPreferences)
+                }
+            }
+        }
+    }
+}

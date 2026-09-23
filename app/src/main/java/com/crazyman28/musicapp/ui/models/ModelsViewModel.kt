@@ -14,9 +14,6 @@ import com.crazyman28.musicapp.data.localai.ModelDownload
 import com.crazyman28.musicapp.data.localai.ModelImport
 import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.data.settings.AppPreferences
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,9 +28,8 @@ import kotlinx.coroutines.withContext
 
 data class StorageInfo(val usedBytes: Long, val freeBytes: Long)
 
-@HiltViewModel
-class ModelsViewModel @Inject constructor(
-    @ApplicationContext context: Context,
+class ModelsViewModel(
+    context: Context,
     private val repository: LocalModelRepository,
     private val appPreferences: AppPreferences,
     private val localLlm: LocalLlm,

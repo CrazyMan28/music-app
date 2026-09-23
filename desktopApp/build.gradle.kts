@@ -1,24 +1,18 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
 plugins {
-    id("org.jetbrains.kotlin.jvm")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.compose")
-}
-
-group = "com.crazyman28.musicapp"
-version = "0.1.0"
-
-kotlin {
-    jvmToolchain(17)
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
-    implementation(compose.material3)
-    testImplementation(kotlin("test"))
-}
-
-tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
+    implementation(libs.koin.core)
+    implementation(libs.koin.compose)
+    implementation(libs.koin.compose.viewmodel)
+    implementation(libs.okhttp.core)
 }
 
 compose.desktop {
@@ -26,17 +20,12 @@ compose.desktop {
         mainClass = "com.crazyman28.musicapp.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(
-                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
-                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
-            )
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MusicApp"
             packageVersion = "0.1.0"
-
             windows {
-                menuGroup = "Music App"
-                shortcut = true
-                perUserInstall = true
+                menuGroup = "MusicApp"
+                upgradeUuid = "8f2b6b2e-6c1a-4e7a-9c3a-2a1e6f7d9b10"
             }
         }
     }

@@ -1,0 +1,100 @@
+package com.crazyman28.musicapp.data.settings
+
+import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Properties
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * AES-GCM encrypted local file, keyed from a machine-bound value (no OS credential-manager
+ * dependency, works on any Windows machine without extra native bindings). This is the
+ * documented fallback from the project plan for Windows secrets storage - Android's actual
+ * still uses Keystore-backed EncryptedSharedPreferences, which is the stronger option there.
+ */
+class DesktopSecurePrefs(
+    private val storageDir: File,
+) : SecurePrefs {
+    private val file = File(storageDir, "secure_prefs.enc")
+    private val key: SecretKeySpec by lazy { deriveKey() }
+    private val props: Properties by lazy { load() }
+
+    override var mistralApiKey: String?
+        get() = props.getProperty(KEY_MISTRAL)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_MISTRAL, value)
+
+    override var mistralModel: String
+        get() = props.getProperty(KEY_MISTRAL_MODEL)?.takeIf { it.isNotBlank() } ?: DEFAULT_MISTRAL_MODEL
+        set(value) = set(KEY_MISTRAL_MODEL, value)
+
+    override var youtubeApiKey: String?
+        get() = props.getProperty(KEY_YOUTUBE)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_YOUTUBE, value)
+
+    override var defaultPlaylistId: Long?
+        get() = props.getProperty(KEY_DEFAULT_PLAYLIST)?.toLongOrNull()
+        set(value) = set(KEY_DEFAULT_PLAYLIST, value?.toString())
+
+    private fun set(key: String, value: String?) {
+        if (value.isNullOrBlank()) props.remove(key) else props.setProperty(key, value)
+        save()
+    }
+
+    private fun load(): Properties {
+        val props = Properties()
+        val bytes = file.takeIf { it.isFile }?.readBytes() ?: return props
+        val decrypted = runCatching { decrypt(bytes) }.getOrNull() ?: return props
+        decrypted.inputStream().use { props.load(it) }
+        return props
+    }
+
+    private fun save() {
+        storageDir.mkdirs()
+        val out = java.io.ByteArrayOutputStream()
+        props.store(out, null)
+        file.writeBytes(encrypt(out.toByteArray()))
+    }
+
+    private fun encrypt(plain: ByteArray): ByteArray {
+        val iv = ByteArray(IV_LENGTH).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return iv + cipher.doFinal(plain)
+    }
+
+    private fun decrypt(data: ByteArray): ByteArray {
+        val iv = data.copyOfRange(0, IV_LENGTH)
+        val cipherText = data.copyOfRange(IV_LENGTH, data.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return cipher.doFinal(cipherText)
+    }
+
+    /** Key material is a random value generated once and kept in its own file next to the
+     * encrypted data - protects against casual inspection of the prefs file, not against
+     * someone with access to the machine's file system. Good enough for a personal API key;
+     * a future pass could move this behind Windows DPAPI for OS-level protection. */
+    private fun deriveKey(): SecretKeySpec {
+        val keyFile = File(storageDir, "secure_prefs.key")
+        val seed = if (keyFile.isFile) {
+            keyFile.readBytes()
+        } else {
+            storageDir.mkdirs()
+            ByteArray(32).also { SecureRandom().nextBytes(it) }.also { keyFile.writeBytes(it) }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(seed)
+        return SecretKeySpec(digest, "AES")
+    }
+
+    private companion object {
+        const val KEY_MISTRAL = "mistral_api_key"
+        const val KEY_MISTRAL_MODEL = "mistral_model"
+        const val KEY_YOUTUBE = "youtube_api_key"
+        const val KEY_DEFAULT_PLAYLIST = "default_playlist_id"
+        const val DEFAULT_MISTRAL_MODEL = "mistral-small-latest"
+        const val IV_LENGTH = 12
+        const val GCM_TAG_BITS = 128
+    }
+}

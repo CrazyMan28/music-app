@@ -9,17 +9,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.ui.models.ModelsScreen
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
 import com.crazyman28.musicapp.ui.theme.MusicAppTheme
-import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
+import org.koin.android.ext.android.inject
 
-@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    @Inject
-    lateinit var appPreferences: AppPreferences
+    private val appPreferences: AppPreferences by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,7 +29,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val accent by appPreferences.accent.collectAsStateWithLifecycle()
             MusicAppTheme(accent = AccentOption.fromName(accent)) {
-                AppShell(appPreferences)
+                AppShell(appPreferences, modelsScreen = { onBack -> ModelsScreen(onBack) })
             }
         }
     }
