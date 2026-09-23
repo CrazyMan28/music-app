@@ -183,6 +183,7 @@ private class ShellNavigator(
     }
     override fun openCandidatePicker() = navController.navigate(Destination.CandidatePicker.route)
     override fun openSettings() = navController.navigateToTab(Destination.Settings.route)
+    override fun openModels() = navController.navigate(Destination.Models.route)
     override fun openPlayer() = expandPlayer()
     override fun back() {
         navController.popBackStack()

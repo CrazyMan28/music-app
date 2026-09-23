@@ -11,3 +11,9 @@
 -keepclasseswithmembers class **$$serializer {
     *** INSTANCE;
 }
+
+# MediaPipe LLM Inference (on-device AI): the native engine calls back into these classes by name.
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.protobuf.**

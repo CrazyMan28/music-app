@@ -24,10 +24,27 @@ object MistralRecommendationParser {
         val text = raw.trim()
         val obj = runCatching { lenientJson.parseToJsonElement(text).jsonObject }.getOrNull()
             ?: slice(text)?.let { runCatching { lenientJson.parseToJsonElement(it).jsonObject }.getOrNull() }
-            ?: return null
+            ?: return salvage(text)
 
         val songsElement = obj["songs"] ?: obj["recommendations"] ?: obj["tracks"]
-        val songs = (songsElement as? JsonArray).orEmpty().mapNotNull { entry ->
+        return build(obj.string("summary"), (songsElement as? JsonArray).orEmpty())
+    }
+
+    /**
+     * Last resort for answers cut off mid-JSON (small on-device models hit their token limit):
+     * keep every complete `{"title": ...}` object that made it out.
+     */
+    private fun salvage(text: String): AiRecommendations? {
+        val entries = songObject.findAll(text).mapNotNull { m ->
+            runCatching { lenientJson.parseToJsonElement(m.value).jsonObject }.getOrNull()
+        }.toList()
+        val summary = summaryField.find(text)?.groupValues?.get(1)
+            ?.let { runCatching { lenientJson.decodeFromString<String>("\"$it\"") }.getOrDefault(it) }
+        return build(summary, entries)
+    }
+
+    private fun build(summary: String?, entries: List<kotlinx.serialization.json.JsonElement>): AiRecommendations? {
+        val songs = entries.mapNotNull { entry ->
             val e = entry as? JsonObject ?: return@mapNotNull null
             val title = e.string("title")?.trim().orEmpty()
             if (title.isBlank()) return@mapNotNull null
@@ -41,8 +58,11 @@ object MistralRecommendationParser {
             .take(MAX_SONGS)
 
         if (songs.isEmpty()) return null
-        return AiRecommendations(summary = obj.string("summary")?.trim().orEmpty(), songs = songs)
+        return AiRecommendations(summary = summary?.trim().orEmpty(), songs = songs)
     }
+
+    private val songObject = Regex("""\{[^{}]*"title"[^{}]*\}""")
+    private val summaryField = Regex(""""summary"\s*:\s*"((?:[^"\\]|\\.)*)"""")
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

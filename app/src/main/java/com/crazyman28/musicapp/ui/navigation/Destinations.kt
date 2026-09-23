@@ -24,4 +24,5 @@ sealed class Destination(val route: String) {
         fun routeFor(name: String) = "artist/${Uri.encode(name)}"
     }
     data object Settings : Destination("settings")
+    data object Models : Destination("models")
 }

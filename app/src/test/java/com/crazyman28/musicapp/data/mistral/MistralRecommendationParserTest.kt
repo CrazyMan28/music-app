@@ -61,4 +61,19 @@ class MistralRecommendationParserTest {
         val result = MistralRecommendationParser.parse("{\"songs\":[$songs]}")
         assertEquals(MistralRecommendationParser.MAX_SONGS, result?.songs?.size)
     }
+
+    @Test
+    fun `salvages complete songs from an answer cut off mid-JSON`() {
+        val truncated = """
+            {"summary": "Late-night \"lo-fi\" beats.", "songs": [
+              {"title": "Snowman", "artist": "WYS", "reason": "Soft keys."},
+              {"title": "Coffee", "artist": "beabadoobee", "reason": "Warm and hazy."},
+              {"title": "Sunset Lov
+        """.trimIndent()
+
+        val result = MistralRecommendationParser.parse(truncated)
+
+        assertEquals(listOf("Snowman", "Coffee"), result?.songs?.map { it.title })
+        assertEquals("Late-night \"lo-fi\" beats.", result?.summary)
+    }
 }

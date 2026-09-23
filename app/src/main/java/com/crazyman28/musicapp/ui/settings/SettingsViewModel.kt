@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.mistral.MistralClient
 import com.crazyman28.musicapp.data.repository.DownloadRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.data.settings.AiEngine
+import com.crazyman28.musicapp.data.localai.InstalledModel
+import com.crazyman28.musicapp.data.localai.LocalModelRepository
 import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
@@ -66,6 +69,7 @@ class SettingsViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val playbackManager: PlaybackManager,
     private val backupRepository: BackupRepository,
+    localModels: LocalModelRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -82,6 +86,10 @@ class SettingsViewModel @Inject constructor(
 
     val accent: StateFlow<String?> = appPreferences.accent
     val artworkBackdrop: StateFlow<Boolean> = appPreferences.artworkBackdrop
+    val aiEngine: StateFlow<AiEngine> = appPreferences.aiEngine
+    val activeLocalModel: StateFlow<InstalledModel?> = localModels.activeModel
+
+    fun setAiEngine(engine: AiEngine) = appPreferences.setAiEngine(engine)
 
     init {
         refreshStorage()

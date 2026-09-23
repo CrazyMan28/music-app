@@ -13,7 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
-private const val SONG_QUERY_SYSTEM_PROMPT = """
+internal const val SONG_QUERY_SYSTEM_PROMPT = """
 You are a music-identification assistant. The user will describe a song in free text -
 it might be exact ("Blinding Lights by The Weeknd") or vague ("that 90s song about a
 loveless marriage with the whistling"). Figure out the single most likely song they mean.
@@ -28,7 +28,7 @@ Respond with ONLY a JSON object (no prose, no markdown fences) with these keys:
 If the user already gave an exact title/artist, alternates can be an empty array.
 """
 
-private const val DISCOVERY_SYSTEM_PROMPT = """
+internal const val DISCOVERY_SYSTEM_PROMPT = """
 You are a music discovery assistant inside a music app. The user describes a mood, activity,
 genre, era, or reference songs ("aggressive phonk for a car edit", "sad songs like Someone Like
 You", "popular songs from 2025", "something energetic for the gym"). Recommend real, existing

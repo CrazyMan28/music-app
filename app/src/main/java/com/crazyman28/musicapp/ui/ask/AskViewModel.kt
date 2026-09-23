@@ -4,7 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.SongEntity
-import com.crazyman28.musicapp.data.mistral.MistralClient
+import com.crazyman28.musicapp.data.ai.AiReadiness
+import com.crazyman28.musicapp.data.ai.SongAi
 import com.crazyman28.musicapp.data.model.AiRecommendations
 import com.crazyman28.musicapp.data.model.DownloadItem
 import com.crazyman28.musicapp.data.model.PlaylistSummary
@@ -16,7 +17,6 @@ import com.crazyman28.musicapp.data.repository.DownloadRepository
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.repository.SongSearchRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
-import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.ui.candidates.PendingSongQueryHolder
 import com.crazyman28.musicapp.ui.navigation.Destination
@@ -49,17 +49,19 @@ data class AskUiState(
     val mode: AskMode = AskMode.DISCOVER,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val missingMistralKey: Boolean = false,
+    val readiness: AiReadiness = AiReadiness.Ready(com.crazyman28.musicapp.data.settings.AiEngine.CLOUD, null),
     val readyQuery: SongQuery? = null,
     val lastPrompt: String? = null,
     val recommendations: AiRecommendations? = null,
-)
+) {
+    val canAsk: Boolean get() = readiness is AiReadiness.Ready
+    val onDevice: Boolean get() = (readiness as? AiReadiness.Ready)?.engine == com.crazyman28.musicapp.data.settings.AiEngine.ON_DEVICE
+}
 
 @HiltViewModel
 class AskViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val mistralClient: MistralClient,
-    private val securePrefs: SecurePrefs,
+    private val songAi: SongAi,
     private val pendingSongQueryHolder: PendingSongQueryHolder,
     private val songSearchRepository: SongSearchRepository,
     private val downloadRepository: DownloadRepository,
@@ -68,7 +70,7 @@ class AskViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AskUiState(missingMistralKey = securePrefs.mistralApiKey == null))
+    private val _uiState = MutableStateFlow(AskUiState(readiness = songAi.readiness()))
     val uiState: StateFlow<AskUiState> = _uiState.asStateFlow()
 
     /** Per-recommendation lookup state, keyed by [SongRecommendation.key]. */
@@ -92,9 +94,12 @@ class AskViewModel @Inject constructor(
     private val lookupPermits = Semaphore(LOOKUP_CONCURRENCY)
 
     init {
+        viewModelScope.launch {
+            songAi.readinessUpdates().collect { r -> _uiState.update { it.copy(readiness = r) } }
+        }
         savedStateHandle.get<String>(Destination.Ask.ARG_PROMPT)?.takeIf { it.isNotBlank() }?.let { prompt ->
             _uiState.update { it.copy(inputText = prompt) }
-            if (securePrefs.mistralApiKey != null) discover()
+            if (songAi.readiness() is AiReadiness.Ready) discover()
         }
     }
 
@@ -107,7 +112,7 @@ class AskViewModel @Inject constructor(
     }
 
     fun refreshKeyState() {
-        _uiState.update { it.copy(missingMistralKey = securePrefs.mistralApiKey == null) }
+        _uiState.update { it.copy(readiness = songAi.readiness()) }
     }
 
     fun submitCurrent(onIdentifyReady: () -> Unit) {
@@ -117,14 +122,14 @@ class AskViewModel @Inject constructor(
         }
     }
 
-    /** Ask Mistral to resolve the free-text request into a structured song query. */
+    /** Ask the AI to resolve the free-text request into a structured song query. */
     fun submit(onReady: () -> Unit) {
         val text = _uiState.value.inputText.trim()
         if (text.isBlank()) return
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            when (val result = mistralClient.resolveSongQuery(text)) {
+            when (val result = songAi.resolveSongQuery(text)) {
                 is NetworkResult.Success -> {
                     pendingSongQueryHolder.pending = result.data
                     _uiState.value = _uiState.value.copy(isLoading = false, readyQuery = result.data)
@@ -160,7 +165,7 @@ class AskViewModel @Inject constructor(
         requestJob = viewModelScope.launch {
             _uiState.update { it.copy(inputText = text, isLoading = true, errorMessage = null, lastPrompt = text, recommendations = null) }
             _matches.value = emptyMap()
-            when (val result = mistralClient.recommendSongs(text)) {
+            when (val result = songAi.recommendSongs(text)) {
                 is NetworkResult.Success -> {
                     _uiState.update { it.copy(isLoading = false, recommendations = result.data) }
                     resolveMatches(result.data.songs)

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +52,8 @@ import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -90,7 +93,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crazyman28.musicapp.data.ai.AiReadiness
 import com.crazyman28.musicapp.data.model.SongRecommendation
+import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.ui.common.Availability
 import com.crazyman28.musicapp.ui.common.DownloadActionButton
 import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
@@ -184,19 +189,35 @@ fun AskScreen(
     ) {
         item(key = "hero") {
             // Full hero while idle; a compact header once there's something to look at.
-            AiHero(compact = uiState.isLoading || recs != null)
+            AiHero(
+                compact = uiState.isLoading || recs != null,
+                engineLabel = (uiState.readiness as? AiReadiness.Ready)?.let { r -> if (r.engine == AiEngine.ON_DEVICE) r.modelName ?: "On-device" else "Mistral" },
+                onDevice = uiState.onDevice,
+                onEngineClick = { if (uiState.onDevice) navigator.openModels() else navigator.openSettings() },
+            )
         }
-        if (uiState.missingMistralKey) {
-            item(key = "key") {
+        when (uiState.readiness) {
+            AiReadiness.MissingKey -> item(key = "key") {
                 InfoBanner(
                     title = "Connect an AI provider",
-                    text = "Add your Mistral API key in Settings to use AI discovery.",
+                    text = "Add your Mistral API key, or download a model to run AI offline on your phone.",
                     icon = Icons.Rounded.Key,
                     tint = colors.warning,
                     modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
                     trailing = { TonalButton(text = "Set up", onClick = { navigator.openSettings() }, contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm)) },
                 )
             }
+            AiReadiness.MissingModel -> item(key = "model") {
+                InfoBanner(
+                    title = "Get an on-device model",
+                    text = "On-device AI is on. Download a model once and ask for music with no API key.",
+                    icon = Icons.Rounded.Memory,
+                    tint = colors.warning,
+                    modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
+                    trailing = { TonalButton(text = "Models", onClick = { navigator.openModels() }, contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm)) },
+                )
+            }
+            is AiReadiness.Ready -> Unit
         }
         item(key = "modes") {
             Row(Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -210,7 +231,7 @@ fun AskScreen(
                 onValueChange = viewModel::onInputChanged,
                 onSend = ::send,
                 loading = uiState.isLoading,
-                enabled = !uiState.missingMistralKey,
+                enabled = uiState.canAsk,
                 placeholder = if (uiState.mode == AskMode.DISCOVER) "Describe a vibe, mood, era or artist…" else "Describe the song - lyrics, sound, where you heard it…",
             )
         }
@@ -243,7 +264,7 @@ fun AskScreen(
                                 icon = Icons.Rounded.AutoAwesome,
                                 onClick = {
                                     viewModel.onInputChanged(prompt)
-                                    if (!uiState.missingMistralKey) send()
+                                    if (uiState.canAsk) send()
                                 },
                             )
                         }
@@ -276,7 +297,7 @@ fun AskScreen(
                     }
                 }
             }
-            uiState.isLoading -> item(key = "thinking") { AiThinking() }
+            uiState.isLoading -> item(key = "thinking") { AiThinking(onDevice = uiState.onDevice) }
             uiState.errorMessage != null -> item(key = "error") {
                 ErrorState(title = "The AI couldn't answer", message = uiState.errorMessage.orEmpty(), onRetry = viewModel::retry)
             }
@@ -376,7 +397,7 @@ fun AskScreen(
 }
 
 @Composable
-private fun AiHero(compact: Boolean) {
+private fun AiHero(compact: Boolean, engineLabel: String?, onDevice: Boolean, onEngineClick: () -> Unit) {
     val colors = MusicTheme.colors
     Box(
         Modifier
@@ -397,6 +418,34 @@ private fun AiHero(compact: Boolean) {
                 }
                 Spacer(Modifier.width(Spacing.sm))
                 Text("AI DISCOVERY", style = EyebrowStyle, color = colors.accentSecondary)
+                Spacer(Modifier.weight(1f))
+                if (engineLabel != null) {
+                    // Which brain is answering; tap to manage it.
+                    Row(
+                        Modifier
+                            .widthIn(max = 180.dp)
+                            .clip(Shapes.pill)
+                            .background(colors.surfaceRaised)
+                            .pressable(onClick = onEngineClick, onClickLabel = "Manage AI engine")
+                            .padding(horizontal = Spacing.md, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (onDevice) Icons.Rounded.Memory else Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = colors.textMedium,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            engineLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(Spacing.sm))
             if (compact) {
@@ -505,7 +554,7 @@ private fun SendButton(enabled: Boolean, loading: Boolean, onClick: () -> Unit) 
 
 /** Polished loading state: a rotating gradient orb, cycling status lines, and skeleton cards. */
 @Composable
-private fun AiThinking() {
+private fun AiThinking(onDevice: Boolean) {
     val colors = MusicTheme.colors
     val transition = rememberInfiniteTransition(label = "thinking")
     val rotation by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "orbRot")
@@ -544,6 +593,14 @@ private fun AiThinking() {
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.textMedium,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (onDevice) {
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                "Running on your phone - this can take 10-30 seconds",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textLow,
             )
         }
         Spacer(Modifier.height(Spacing.xl))

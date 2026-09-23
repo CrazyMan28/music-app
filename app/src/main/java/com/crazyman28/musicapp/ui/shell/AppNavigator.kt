@@ -15,6 +15,7 @@ interface AppNavigator {
     fun openAi(prompt: String? = null)
     fun openCandidatePicker()
     fun openSettings()
+    fun openModels()
     fun openPlayer()
     fun back()
 }
