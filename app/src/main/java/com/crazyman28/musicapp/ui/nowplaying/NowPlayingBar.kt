@@ -11,13 +11,16 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -29,7 +32,7 @@ fun NowPlayingBar(
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    if (state.songId == null) return
+    if (state.songId == null && state.errorMessage == null) return
 
     Surface(modifier = modifier.fillMaxWidth(), tonalElevation = 3.dp) {
         Row(
@@ -37,10 +40,17 @@ fun NowPlayingBar(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text(state.title.ifBlank { "Playing" })
-                Text(state.artist)
+            // weight(1f) keeps a long title from pushing the controls off-screen.
+            Column(modifier = Modifier.weight(1f)) {
+                Text(state.title.ifBlank { "Playing" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val errorMessage = state.errorMessage
+                if (errorMessage != null) {
+                    Text(errorMessage, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else if (state.artist.isNotBlank()) {
+                    Text(state.artist, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Row {
                 IconButton(onClick = viewModel::skipPrevious) {
