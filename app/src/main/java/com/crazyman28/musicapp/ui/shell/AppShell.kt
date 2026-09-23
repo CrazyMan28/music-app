@@ -29,6 +29,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,9 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
+import com.crazyman28.musicapp.ui.common.rememberNotificationPermission
 import com.crazyman28.musicapp.ui.navigation.Destination
 import com.crazyman28.musicapp.ui.navigation.MusicAppNavGraph
 import com.crazyman28.musicapp.ui.nowplaying.MiniPlayer
@@ -61,7 +65,7 @@ import com.crazyman28.musicapp.ui.theme.Spacing
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppShell() {
+fun AppShell(appPreferences: AppPreferences) {
     val navController = rememberNavController()
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val playback by playerViewModel.state.collectAsStateWithLifecycle()
@@ -81,10 +85,17 @@ fun AppShell() {
 
     val navigator = remember(navController) { ShellNavigator(navController) { playerExpanded = true } }
 
+    // Ask for notification permission once, on first launch (download progress lives there).
+    val notifications = rememberNotificationPermission(appPreferences)
+    LaunchedEffect(Unit) {
+        if (!appPreferences.notificationPermissionAsked) notifications.requestIfNeeded()
+    }
+
     CompositionLocalProvider(
         LocalAppNavigator provides navigator,
         LocalSnackbarHost provides snackbarHost,
         LocalBottomChromePadding provides chromePadding,
+        LocalNotificationPermission provides notifications,
     ) {
         Box(Modifier.fillMaxSize().background(MusicTheme.colors.background)) {
             MusicAppNavGraph(navController = navController)

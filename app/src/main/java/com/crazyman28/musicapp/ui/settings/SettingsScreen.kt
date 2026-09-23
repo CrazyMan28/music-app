@@ -1,5 +1,8 @@
 package com.crazyman28.musicapp.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.time.LocalDate
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -34,7 +37,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
@@ -55,6 +62,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,7 +83,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.components.AppTextField
+import com.crazyman28.musicapp.ui.components.ProgressRing
 import com.crazyman28.musicapp.ui.components.GradientButton
 import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.LargeHeader
@@ -104,6 +114,21 @@ fun SettingsScreen(
     val colors = MusicTheme.colors
 
     fun toast(text: String) = scope.launch { snackbar.showSnackbar(text) }
+
+    val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
+    val notifications = LocalNotificationPermission.current
+    LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+
+    // Backup goes wherever the user picks (Downloads, Drive...) via the system file picker.
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportLibrary(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            notifications?.requestIfNeeded()
+            viewModel.importLibrary(uri)
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -207,6 +232,52 @@ fun SettingsScreen(
         }
 
         // ---- Playback ------------------------------------------------------------------------
+        // ---- Backup ----------------------------------------------------------------------------
+        item(key = "backup") {
+            SettingsSection(title = "Library backup") {
+                SettingsRow(
+                    icon = Icons.Rounded.FileDownload,
+                    title = "Export library",
+                    subtitle = "Save your songs, playlists and likes to a file you can keep or move to another phone",
+                    onClick = { if (!backupBusy) exportLauncher.launch("music-library-${LocalDate.now()}.json") },
+                    trailing = if (backupBusy) {
+                        { ProgressRing(progress = null, size = 22.dp, strokeWidth = 2.dp) }
+                    } else {
+                        null
+                    },
+                )
+                Hairline()
+                SettingsRow(
+                    icon = Icons.Rounded.FileUpload,
+                    title = "Import library",
+                    subtitle = "Restore playlists from a backup file - missing songs download automatically",
+                    onClick = { if (!backupBusy) importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                )
+            }
+        }
+
+        // ---- Notifications -----------------------------------------------------------------------
+        if (notifications != null) {
+            item(key = "notifications") {
+                SettingsSection(title = "Notifications") {
+                    SettingsRow(
+                        icon = if (notifications.granted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                        title = "Download notifications",
+                        subtitle = if (notifications.granted) "On - progress shows while songs download"
+                        else "Off - turn on to see download progress",
+                        onClick = if (notifications.granted) null else ({ notifications.fix() }),
+                        trailing = {
+                            if (notifications.granted) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Allowed", tint = colors.success)
+                            } else {
+                                Text("Turn on", style = MaterialTheme.typography.labelLarge, color = colors.accentSecondary)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
         item(key = "playback") {
             SettingsSection(title = "Playback") {
                 SettingsRow(

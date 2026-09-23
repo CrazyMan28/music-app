@@ -127,6 +127,9 @@ class PlaylistRepository @Inject constructor(
         return !liked
     }
 
+    /** The "Liked Songs" playlist id, creating the playlist if needed (used by backup import). */
+    suspend fun likedPlaylistIdOrCreate(): Long = ensureLikedPlaylist()
+
     private suspend fun ensureLikedPlaylist(): Long {
         likedPlaylistId.value?.let { id -> if (playlistDao.findById(id) != null) return id }
         val id = createPlaylist(LIKED_SONGS_NAME)

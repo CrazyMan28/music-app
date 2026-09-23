@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,7 @@ import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.data.model.PlaylistSummary
 import com.crazyman28.musicapp.data.settings.LibrarySort
+import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.common.SongActionsHost
 import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.components.ActionSheet
@@ -73,6 +76,7 @@ import com.crazyman28.musicapp.ui.components.songCountLabel
 import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
+import com.crazyman28.musicapp.ui.shell.LocalSnackbarHost
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Sizes
@@ -101,9 +105,21 @@ fun LibraryScreen(
     val pickSpotifyFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importSpotifyFile(uri)
     }
+    val notifications = LocalNotificationPermission.current
+    val snackbar = LocalSnackbarHost.current
+    LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+
     fun startSpotifyImport() {
+        notifications?.requestIfNeeded()
         viewModel.dismissUploadError()
         pickSpotifyFile.launch(arrayOf("*/*"))
+    }
+
+    val pickBackupFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            notifications?.requestIfNeeded()
+            viewModel.importBackup(uri)
+        }
     }
 
     var showCreateMenu by remember { mutableStateOf(false) }
@@ -295,6 +311,9 @@ fun LibraryScreen(
                 SheetAction("Discover songs with AI", Icons.Rounded.AutoAwesome) { navigator.openAi() },
                 SheetAction("Search for a song", Icons.Rounded.Search) { navigator.openSearch() },
                 SheetAction("Import from Spotify (ZIP or CSV)", Icons.Rounded.FileUpload) { startSpotifyImport() },
+                SheetAction("Import library backup", Icons.Rounded.Restore) {
+                    pickBackupFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                },
             ),
             onDismiss = { showCreateMenu = false },
         )
