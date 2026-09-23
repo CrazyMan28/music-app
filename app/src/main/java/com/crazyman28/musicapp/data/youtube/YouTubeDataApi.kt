@@ -14,6 +14,7 @@ interface YouTubeDataApi {
         @Query("type") type: String = "video",
         @Query("videoCategoryId") videoCategoryId: String = "10", // Music
         @Query("maxResults") maxResults: Int = 15,
+        @Query("pageToken") pageToken: String? = null,
     ): Response<YouTubeSearchResponse>
 
     /** 1-quota-unit lookup used to verify a key works (search costs 100 units). */

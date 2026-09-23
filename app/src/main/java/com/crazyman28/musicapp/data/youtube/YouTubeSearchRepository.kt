@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed class YouTubeSearchOutcome {
-    data class Results(val candidates: List<SongCandidate>) : YouTubeSearchOutcome()
+    data class Results(val candidates: List<SongCandidate>, val nextPageToken: String? = null) : YouTubeSearchOutcome()
     data object QuotaExceeded : YouTubeSearchOutcome()
     data object NoApiKey : YouTubeSearchOutcome()
     data class OtherError(val message: String) : YouTubeSearchOutcome()
@@ -21,15 +21,15 @@ class YouTubeSearchRepository @Inject constructor(
 ) {
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    suspend fun search(query: String): YouTubeSearchOutcome {
+    suspend fun search(query: String, pageToken: String? = null): YouTubeSearchOutcome {
         val apiKey = securePrefs.youtubeApiKey ?: return YouTubeSearchOutcome.NoApiKey
 
         return try {
-            val response = api.search(query = query, apiKey = apiKey)
+            val response = api.search(query = query, apiKey = apiKey, pageToken = pageToken)
             if (response.isSuccessful) {
                 val items = response.body()?.items.orEmpty()
                 val candidates = items.mapNotNull { it.toCandidate() }
-                YouTubeSearchOutcome.Results(candidates)
+                YouTubeSearchOutcome.Results(candidates, response.body()?.nextPageToken)
             } else {
                 val errorBody = response.errorBody()?.string().orEmpty()
                 if (isQuotaError(response.code(), errorBody)) {

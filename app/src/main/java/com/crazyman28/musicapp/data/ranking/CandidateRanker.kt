@@ -13,7 +13,9 @@ object CandidateRanker {
     private val BAD_WORDS = listOf(
         "reaction", "tutorial", "how to", "interview", "podcast", "lyrics video",
         "lyric video", "1 hour", "10 hours", "full album", "playlist", "type beat",
+        "compilation", "megamix", "nonstop", "songs 20",
     )
+    private const val COMPILATION_PENALTY = -3.0
     private const val COVER_PENALTY = -0.5
     private const val BAD_WORD_PENALTY = -2.0
     private const val GOOD_PHRASE_BONUS = 0.5
@@ -62,6 +64,11 @@ object CandidateRanker {
             if (titleLower.contains(bad)) {
                 score += BAD_WORD_PENALTY
             }
+        }
+
+        // Compilations are never "the song" the user wanted, even when every word matches.
+        if (JunkFilter.isLikelyCompilation(candidate)) {
+            score += COMPILATION_PENALTY
         }
 
         return score

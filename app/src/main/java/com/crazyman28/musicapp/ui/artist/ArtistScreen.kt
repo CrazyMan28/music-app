@@ -45,10 +45,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import com.crazyman28.musicapp.ui.common.SongActionsHost
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.DetailTopBar
 import com.crazyman28.musicapp.ui.components.EmptyState
@@ -106,6 +108,7 @@ fun ArtistScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ArtistViewModel = hiltViewModel(),
+    songActionsViewModel: SongActionsViewModel = hiltViewModel(),
 ) {
     val navigator = LocalAppNavigator.current
     val songs by viewModel.songs.collectAsStateWithLifecycle()
@@ -181,7 +184,7 @@ fun ArtistScreen(
                     item(key = "songs-header") { SectionHeader(title = "Songs") }
                     items(list, key = { it.id }) { song ->
                         SongRow(
-                            title = song.title,
+                            title = song.displayTitle,
                             subtitle = song.artist.ifBlank { "Unknown artist" },
                             artworkUrl = song.thumbnailUrl,
                             meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
@@ -201,13 +204,17 @@ fun ArtistScreen(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    SuggestionPill(label = "Search $name", icon = Icons.Rounded.Search, onClick = { navigator.openSearch(name) }, modifier = Modifier.weight(1f))
-                    SuggestionPill(label = "Artists like $name", icon = Icons.Rounded.AutoAwesome, onClick = { navigator.openAi("Songs by artists similar to $name") }, modifier = Modifier.weight(1f))
+                    SuggestionPill(label = "More by artist", icon = Icons.Rounded.Search, onClick = { navigator.openSearch(name) }, modifier = Modifier.weight(1f))
+                    SuggestionPill(label = "Similar artists", icon = Icons.Rounded.AutoAwesome, onClick = { navigator.openAi("Songs by artists similar to $name") }, modifier = Modifier.weight(1f))
                 }
             }
         }
         DetailTopBar(title = name, collapsedFraction = collapsed, onBack = onBack)
     }
 
-    SongActionsHost(song = actionSong, onDismiss = { actionSong = null })
+    SongActionsHost(
+        viewModel = songActionsViewModel,
+        song = actionSong,
+        onDismiss = { actionSong = null },
+    )
 }

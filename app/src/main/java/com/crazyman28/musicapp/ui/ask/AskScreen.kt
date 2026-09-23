@@ -2,6 +2,7 @@ package com.crazyman28.musicapp.ui.ask
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -78,6 +79,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
@@ -179,7 +181,8 @@ fun AskScreen(
         contentPadding = PaddingValues(bottom = LocalBottomChromePadding.current + Spacing.xl),
     ) {
         item(key = "hero") {
-            AiHero()
+            // Full hero while idle; a compact header once there's something to look at.
+            AiHero(compact = uiState.isLoading || recs != null)
         }
         if (uiState.missingMistralKey) {
             item(key = "key") {
@@ -369,13 +372,14 @@ fun AskScreen(
 }
 
 @Composable
-private fun AiHero() {
+private fun AiHero(compact: Boolean) {
     val colors = MusicTheme.colors
     Box(
         Modifier
             .fillMaxWidth()
             .accentGlow(colors.accentGlow.copy(alpha = 0.45f), centerFraction = Offset(0.85f, 0.1f), radiusFraction = 0.9f)
-            .accentGlow(colors.accentSecondary.copy(alpha = 0.18f), centerFraction = Offset(0.1f, 0.6f), radiusFraction = 0.7f),
+            .accentGlow(colors.accentSecondary.copy(alpha = 0.18f), centerFraction = Offset(0.1f, 0.6f), radiusFraction = 0.7f)
+            .animateContentSize(),
     ) {
         Column(
             Modifier
@@ -391,13 +395,22 @@ private fun AiHero() {
                 Text("AI DISCOVERY", style = EyebrowStyle, color = colors.accentSecondary)
             }
             Spacer(Modifier.height(Spacing.sm))
-            Text("What do you want\nto hear?", style = MaterialTheme.typography.displaySmall, color = colors.textHigh)
-            Spacer(Modifier.height(Spacing.xs))
-            Text(
-                "Describe a mood, a moment, or a song you love - get real tracks with the why.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMedium,
-            )
+            if (compact) {
+                Text("Ask AI", style = MaterialTheme.typography.displaySmall, color = colors.textHigh, modifier = Modifier.semantics { heading() })
+            } else {
+                Text(
+                    "What do you want\nto hear?",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.textHigh,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(Spacing.xs))
+                Text(
+                    "Describe a mood, a moment, or a song you love - get real tracks and why they fit.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMedium,
+                )
+            }
         }
     }
 }
@@ -598,7 +611,7 @@ private fun RecommendationCard(
             Modifier
                 .fillMaxWidth()
                 .pressable(onClick = onMore, onLongClick = onMore, pressedScale = 0.985f, onClickLabel = "Options")
-                .padding(start = Spacing.gutter, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm),
+                .padding(start = Spacing.gutter, end = Spacing.md, top = Spacing.sm, bottom = Spacing.sm),
             verticalAlignment = Alignment.Top,
         ) {
             Box(Modifier.size(64.dp)) {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,13 +44,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.data.model.PlaylistSummary
 import com.crazyman28.musicapp.data.settings.LibrarySort
 import com.crazyman28.musicapp.ui.common.SongActionsHost
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.components.ActionSheet
 import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.EmptyState
@@ -66,6 +70,7 @@ import com.crazyman28.musicapp.ui.components.SongRow
 import com.crazyman28.musicapp.ui.components.TonalButton
 import com.crazyman28.musicapp.ui.components.formatDuration
 import com.crazyman28.musicapp.ui.components.songCountLabel
+import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
 import com.crazyman28.musicapp.ui.theme.MusicTheme
@@ -77,6 +82,7 @@ import com.crazyman28.musicapp.ui.theme.Spacing
 fun LibraryScreen(
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
+    songActionsViewModel: SongActionsViewModel = hiltViewModel(),
 ) {
     val navigator = LocalAppNavigator.current
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -225,14 +231,11 @@ fun LibraryScreen(
                     actionLabel = "Discover with AI",
                     actionIcon = Icons.Rounded.AutoAwesome,
                     onAction = { navigator.openAi() },
+                    secondaryActions = {
+                        TonalButton(text = "Search", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() })
+                        TonalButton(text = "Import Spotify", icon = Icons.Rounded.FileUpload, onClick = ::startSpotifyImport)
+                    },
                 )
-                Row(
-                    Modifier.fillMaxWidth().padding(top = Spacing.sm, start = Spacing.gutter, end = Spacing.gutter),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
-                ) {
-                    TonalButton(text = "Search", icon = Icons.Rounded.Search, onClick = { navigator.openSearch() })
-                    TonalButton(text = "Import from Spotify", icon = Icons.Rounded.FileUpload, onClick = ::startSpotifyImport)
-                }
             }
             else -> when (view) {
                 LibraryView.ALL -> allView(
@@ -251,12 +254,16 @@ fun LibraryScreen(
                     onSongActions = { actionSong = it },
                     onDiscover = { navigator.openAi() },
                 )
-                LibraryView.PLAYLISTS -> playlistGrid(
+                LibraryView.PLAYLISTS -> {
+                    item(key = "grid-header") { SectionHeader(title = "Playlists", subtitle = "${playlists.size} playlists") }
+                    playlistGrid(
                     playlists = playlists,
                     onOpenPlaylist = navigator::openPlaylist,
-                    onNewPlaylist = { showNewPlaylist = true },
-                )
+                        onNewPlaylist = { showNewPlaylist = true },
+                    )
+                }
                 LibraryView.ARTISTS -> {
+                    item(key = "artists-header") { SectionHeader(title = "Artists", subtitle = if (artists.isEmpty()) null else "${artists.size} artists") }
                     if (artists.isEmpty()) {
                         item(key = "artists-empty") {
                             EmptyState(
@@ -305,7 +312,11 @@ fun LibraryScreen(
         )
     }
 
-    SongActionsHost(song = actionSong, onDismiss = { actionSong = null })
+    SongActionsHost(
+        viewModel = songActionsViewModel,
+        song = actionSong,
+        onDismiss = { actionSong = null },
+    )
 }
 
 private fun LazyListScope.allView(
@@ -383,7 +394,7 @@ private fun LazyListScope.allView(
         }
         items(songs, key = { "song-${it.id}" }) { song ->
             SongRow(
-                title = song.title,
+                title = song.displayTitle,
                 subtitle = song.artist.ifBlank { "Unknown artist" },
                 artworkUrl = song.thumbnailUrl,
                 meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
@@ -431,7 +442,17 @@ private fun SortMenu(sort: LibrarySort, onSort: (LibrarySort) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val colors = MusicTheme.colors
     androidx.compose.foundation.layout.Box {
-        PillChip(label = sort.label, selected = false, onClick = { expanded = true }, icon = Icons.AutoMirrored.Rounded.Sort)
+        Row(
+            Modifier
+                .clip(Shapes.pill)
+                .pressable(onClick = { expanded = true }, onClickLabel = "Change sort order")
+                .padding(horizontal = Spacing.md, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, tint = colors.textMedium, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(sort.label, style = MaterialTheme.typography.labelLarge, color = colors.textMedium)
+        }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },

@@ -7,6 +7,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 /**
@@ -25,6 +26,24 @@ class NewPipeSearchSource @Inject constructor() {
         val items = extractor.initialPage.items
 
         items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toCandidate() }
+    }
+
+    /**
+     * One page of results plus an opaque handle for the next page (null when there are no more).
+     * [page] null fetches the first page.
+     */
+    suspend fun searchPage(query: String, page: Page?): Pair<List<SongCandidate>, Page?> = withContext(Dispatchers.IO) {
+        NewPipeInit.ensureInitialized()
+        val service = NewPipe.getService(YOUTUBE_SERVICE_NAME)
+        val extractor = service.getSearchExtractor(query)
+        val result = if (page == null) {
+            extractor.fetchPage()
+            extractor.initialPage
+        } else {
+            extractor.getPage(page)
+        }
+        val next = result.nextPage?.takeIf { result.hasNextPage() }
+        result.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toCandidate() } to next
     }
 
     private fun StreamInfoItem.toCandidate(): SongCandidate? {

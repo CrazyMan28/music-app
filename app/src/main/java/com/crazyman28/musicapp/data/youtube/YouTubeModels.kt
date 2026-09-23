@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class YouTubeSearchResponse(
     val items: List<Item> = emptyList(),
+    val nextPageToken: String? = null,
 ) {
     @Serializable
     data class Item(

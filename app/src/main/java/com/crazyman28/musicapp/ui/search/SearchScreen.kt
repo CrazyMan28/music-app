@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Piano
 import androidx.compose.material.icons.rounded.Search
@@ -52,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,9 +74,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.data.model.SongCandidate
+import com.crazyman28.musicapp.data.ranking.JunkFilter
 import com.crazyman28.musicapp.ui.common.DownloadActionButton
 import com.crazyman28.musicapp.ui.common.SongActionsHost
+import com.crazyman28.musicapp.ui.common.SongTitles
+import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.common.availabilityOf
 import com.crazyman28.musicapp.ui.components.ActionSheet
 import com.crazyman28.musicapp.ui.components.Artwork
@@ -82,11 +88,14 @@ import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.EmptyState
 import com.crazyman28.musicapp.ui.components.ErrorState
 import com.crazyman28.musicapp.ui.components.PlaylistPickerSheet
+import com.crazyman28.musicapp.ui.components.ProgressRing
+import com.crazyman28.musicapp.ui.components.TonalButton
 import com.crazyman28.musicapp.ui.components.SearchField
 import com.crazyman28.musicapp.ui.components.SectionHeader
 import com.crazyman28.musicapp.ui.components.SheetAction
 import com.crazyman28.musicapp.ui.components.SkeletonList
 import com.crazyman28.musicapp.ui.components.SongRow
+import com.crazyman28.musicapp.ui.components.StatusBadge
 import com.crazyman28.musicapp.ui.components.accentGlow
 import com.crazyman28.musicapp.ui.components.formatDuration
 import com.crazyman28.musicapp.ui.components.pressable
@@ -95,20 +104,22 @@ import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
+import kotlinx.coroutines.flow.distinctUntilChanged
 
+// Queries target single tracks: a bare genre ("phonk") mostly returns long compilations.
 private data class Genre(val label: String, val query: String, val icon: ImageVector, val from: Color, val to: Color)
 
 private val Genres = listOf(
-    Genre("Phonk", "phonk", Icons.Rounded.DirectionsCar, Color(0xFF4C1D95), Color(0xFFDB2777)),
-    Genre("Hip-Hop", "hip hop hits", Icons.Rounded.Mic, Color(0xFF7C2D12), Color(0xFFF59E0B)),
-    Genre("Pop hits", "pop hits", Icons.Rounded.Whatshot, Color(0xFFBE185D), Color(0xFFFB7185)),
-    Genre("Workout", "workout music", Icons.Rounded.FitnessCenter, Color(0xFF991B1B), Color(0xFFF97316)),
-    Genre("Lo-fi", "lofi hip hop", Icons.Rounded.Headphones, Color(0xFF1E3A8A), Color(0xFF8B5CF6)),
-    Genre("Chill", "chill vibes", Icons.Rounded.Spa, Color(0xFF065F46), Color(0xFF14B8A6)),
-    Genre("EDM", "edm festival", Icons.Rounded.Bolt, Color(0xFF3730A3), Color(0xFF06B6D4)),
-    Genre("Sleep", "calm sleep music", Icons.Rounded.Bedtime, Color(0xFF1E1B4B), Color(0xFF6366F1)),
-    Genre("Classical", "classical piano", Icons.Rounded.Piano, Color(0xFF44403C), Color(0xFFA8A29E)),
-    Genre("Trending", "trending songs this week", Icons.AutoMirrored.Rounded.TrendingUp, Color(0xFF581C87), Color(0xFFC084FC)),
+    Genre("Phonk", "phonk official audio", Icons.Rounded.DirectionsCar, Color(0xFF4C1D95), Color(0xFFDB2777)),
+    Genre("Hip-Hop", "hip hop official audio", Icons.Rounded.Mic, Color(0xFF7C2D12), Color(0xFFF59E0B)),
+    Genre("Pop hits", "pop official audio", Icons.Rounded.Whatshot, Color(0xFFBE185D), Color(0xFFFB7185)),
+    Genre("Workout", "workout song official audio", Icons.Rounded.FitnessCenter, Color(0xFF991B1B), Color(0xFFF97316)),
+    Genre("Lo-fi", "lofi song", Icons.Rounded.Headphones, Color(0xFF1E3A8A), Color(0xFF8B5CF6)),
+    Genre("Chill", "chill song official audio", Icons.Rounded.Spa, Color(0xFF065F46), Color(0xFF14B8A6)),
+    Genre("EDM", "edm official audio", Icons.Rounded.Bolt, Color(0xFF3730A3), Color(0xFF06B6D4)),
+    Genre("Sleep", "calm piano song", Icons.Rounded.Bedtime, Color(0xFF1E1B4B), Color(0xFF6366F1)),
+    Genre("Classical", "classical piano piece", Icons.Rounded.Piano, Color(0xFF44403C), Color(0xFFA8A29E)),
+    Genre("Trending", "trending song official audio", Icons.AutoMirrored.Rounded.TrendingUp, Color(0xFF581C87), Color(0xFFC084FC)),
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -116,6 +127,7 @@ private val Genres = listOf(
 fun SearchScreen(
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = hiltViewModel(),
+    songActionsViewModel: SongActionsViewModel = hiltViewModel(),
 ) {
     val navigator = LocalAppNavigator.current
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -148,6 +160,19 @@ fun SearchScreen(
         if (listState.isScrollInProgress) {
             keyboard?.hide()
             focusManager.clearFocus()
+        }
+    }
+
+    LaunchedEffect(listState) {
+        // Re-evaluated whenever the list or the results change, so paging can't stall when a new
+        // page still fits on screen.
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val nearEnd = info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+            Triple(nearEnd, info.totalItemsCount, results)
+        }.distinctUntilChanged().collect { (nearEnd, _, r) ->
+            if (nearEnd && r is SearchResultsState.Results && r.canLoadMore && !r.loadingMore && !r.loadMoreError) viewModel.loadMore()
         }
     }
 
@@ -236,26 +261,43 @@ fun SearchScreen(
             state is SearchResultsState.Results -> {
                 libraryMatchesSection(libraryMatches, onPlay = viewModel::play, onMore = { songActions = it })
                 item(key = "results-header") {
-                    SectionHeader(title = "Songs", subtitle = "${state.candidates.size} results for “${state.query}”")
+                    SectionHeader(title = "Songs", subtitle = "Results for “${state.query}”")
                 }
                 itemsIndexed(state.candidates, key = { _, c -> "r-${c.videoId}" }) { index, candidate ->
                     val availability = availabilityOf(candidate.videoId, songsByVideo, downloadsByVideo)
                     AppearOnce(index = index) {
-                        ResultRow(
-                            candidate = candidate,
-                            trailing = {
-                                DownloadActionButton(
-                                    availability = availability,
-                                    title = candidate.title,
-                                    onDownload = { viewModel.download(candidate) },
-                                    onPlay = viewModel::play,
-                                    onCancel = viewModel::cancel,
-                                )
-                            },
+                        val artist = SearchViewModel.cleanArtist(candidate.channelName)
+                        SongRow(
+                            title = SongTitles.clean(candidate.title, artist),
+                            subtitle = artist.ifBlank { "Unknown artist" },
+                            artworkUrl = candidate.thumbnailUrl,
+                            meta = candidate.durationSec?.let { formatDuration(it * 1000) },
                             onClick = { menuFor = candidate },
-                            onMore = { menuFor = candidate },
-                        )
+                            onLongClick = { menuFor = candidate },
+                            onClickLabel = "More options",
+                        ) {
+                            if (JunkFilter.isLikelyCompilation(candidate)) {
+                                // Honest labelling: this downloads as one long track, not separate songs.
+                                StatusBadge("Mix", colors.warning)
+                                Spacer(Modifier.width(Spacing.xs))
+                            }
+                            DownloadActionButton(
+                                availability = availability,
+                                title = candidate.title,
+                                onDownload = { viewModel.download(candidate) },
+                                onPlay = viewModel::play,
+                                onCancel = viewModel::cancel,
+                            )
+                        }
                     }
+                }
+                item(key = "results-footer") {
+                    LoadMoreFooter(
+                        loading = state.loadingMore,
+                        failed = state.loadMoreError,
+                        canLoadMore = state.canLoadMore,
+                        onRetry = viewModel::loadMore,
+                    )
                 }
                 item(key = "results-ai") {
                     AskAiCard(query = state.query, onClick = { navigator.openAi(state.query) }, modifier = Modifier.padding(top = Spacing.xl))
@@ -293,7 +335,11 @@ fun SearchScreen(
             onDismiss = { playlistPickerFor = null },
         )
     }
-    SongActionsHost(song = songActions, onDismiss = { songActions = null })
+    SongActionsHost(
+        viewModel = songActionsViewModel,
+        song = songActions,
+        onDismiss = { songActions = null },
+    )
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.libraryMatchesSection(
@@ -305,7 +351,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.libraryMatchesSection
     item(key = "lib-header") { SectionHeader(title = "In your library", modifier = Modifier.animateItem()) }
     items(matches, key = { "lib-${it.id}" }) { song ->
         SongRow(
-            title = song.title,
+            title = song.displayTitle,
             subtitle = song.artist.ifBlank { "Unknown artist" },
             artworkUrl = song.thumbnailUrl,
             onClick = { onPlay(song) },
@@ -328,36 +374,21 @@ private fun AppearOnce(index: Int, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** End-of-results row: spinner while paging, retry on failure, a quiet note when exhausted. */
 @Composable
-private fun ResultRow(
-    candidate: SongCandidate,
-    trailing: @Composable () -> Unit,
-    onClick: () -> Unit,
-    onMore: () -> Unit,
-) {
+private fun LoadMoreFooter(loading: Boolean, failed: Boolean, canLoadMore: Boolean, onRetry: () -> Unit) {
     val colors = MusicTheme.colors
-    val artist = SearchViewModel.cleanArtist(candidate.channelName)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .pressable(onClick = onClick, onLongClick = onMore, pressedScale = 0.985f, onClickLabel = "More options")
-            .padding(start = Spacing.gutter, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Artwork(url = candidate.thumbnailUrl, seed = candidate.title, size = 56.dp)
-        Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f)) {
-            Text(candidate.title, style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(artist.ifBlank { null }, candidate.durationSec?.let { formatDuration(it * 1000) }).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Spacing.gutter), contentAlignment = Alignment.Center) {
+        when {
+            loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                ProgressRing(progress = null, size = 20.dp, strokeWidth = 2.dp)
+                Spacer(Modifier.width(Spacing.md))
+                Text("Loading more songs…", style = MaterialTheme.typography.bodyMedium, color = colors.textMedium)
+            }
+            failed -> TonalButton(text = "Couldn't load more · Retry", icon = Icons.Rounded.Refresh, onClick = onRetry)
+            !canLoadMore -> Text("That's everything for this search", style = MaterialTheme.typography.bodySmall, color = colors.textLow)
+            else -> Spacer(Modifier.height(1.dp))
         }
-        Spacer(Modifier.width(Spacing.sm))
-        trailing()
     }
 }
 

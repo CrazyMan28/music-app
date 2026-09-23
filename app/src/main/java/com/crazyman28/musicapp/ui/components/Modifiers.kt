@@ -18,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -102,3 +105,22 @@ fun Modifier.accentGlow(
         drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), center = center, radius = ry), radius = ry, center = center)
     }
 }
+
+/**
+ * Fades the left/right edges of the content (for scrolling marquee text) so it dissolves at the
+ * bounds instead of being hard-clipped mid-letter.
+ */
+fun Modifier.fadingEdges(edge: Float = 0.06f): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                edge to Color.Black,
+                1f - edge to Color.Black,
+                1f to Color.Transparent,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }

@@ -45,8 +45,8 @@ object Shapes {
 object Sizes {
     val minTouch = 48.dp
     val rowArtwork = 52.dp
-    val miniPlayerArtwork = 44.dp
-    val miniPlayerHeight = 64.dp
+    val miniPlayerArtwork = 48.dp
+    val miniPlayerHeight = 68.dp
     val navBarHeight = 64.dp
     val playlistTile = 148.dp
     val downloadCardWidth = 280.dp
