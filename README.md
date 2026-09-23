@@ -54,6 +54,15 @@ never baked into the APK, never sent anywhere except directly to Mistral/Google'
 ./gradlew assembleDebug
 ```
 
+The Windows desktop target is built in GitHub Actions and published as MSI and EXE artifacts:
+
+```
+./gradlew :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe
+```
+
+The desktop target is isolated from the Android module and uses JetBrains Compose Multiplatform,
+so it can run natively on Windows without AndroidX Compose platform stubs.
+
 Every push also builds automatically via GitHub Actions and publishes the debug APK as a
 [Release](../../releases) - open this repo in the GitHub mobile app, go to Releases, and download
 the latest APK to sideload and test.
