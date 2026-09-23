@@ -17,7 +17,7 @@ class SongSearchRepository @Inject constructor(
     private val newPipeSearchSource: NewPipeSearchSource,
 ) {
     /** Tries the primary query, then broadens through [SongQuery.fallbackQueries] if empty. */
-    suspend fun search(query: SongQuery): NetworkResult<List<SongCandidate>> {
+    suspend fun search(query: SongQuery, maxResults: Int = MAX_RESULTS): NetworkResult<List<SongCandidate>> {
         val queriesToTry = listOf(query.searchQuery) + query.fallbackQueries()
 
         for (searchText in queriesToTry) {
@@ -28,7 +28,7 @@ class SongSearchRepository @Inject constructor(
             if (candidates.isNotEmpty()) {
                 val filtered = JunkFilter.dropObviousJunk(candidates)
                 val ranked = CandidateRanker.rank(filtered.ifEmpty { candidates }, query)
-                return NetworkResult.Success(ranked.take(MAX_RESULTS))
+                return NetworkResult.Success(ranked.take(maxResults))
             }
         }
         return NetworkResult.Success(emptyList())
@@ -52,7 +52,7 @@ class SongSearchRepository @Inject constructor(
         }
     }
 
-    private companion object {
+    companion object {
         const val MAX_RESULTS = 6
     }
 }

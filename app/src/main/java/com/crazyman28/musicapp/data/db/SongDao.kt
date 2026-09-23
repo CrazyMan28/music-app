@@ -23,4 +23,7 @@ interface SongDao {
 
     @Query("SELECT * FROM songs WHERE sourceVideoId = :sourceVideoId LIMIT 1")
     suspend fun findBySourceVideoId(sourceVideoId: String): SongEntity?
+
+    @Query("UPDATE songs SET durationMs = :durationMs WHERE id = :id AND durationMs <= 0")
+    suspend fun updateDurationIfUnknown(id: Long, durationMs: Long)
 }

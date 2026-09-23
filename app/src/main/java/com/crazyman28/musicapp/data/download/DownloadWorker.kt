@@ -42,6 +42,7 @@ class DownloadWorker @AssistedInject constructor(
         val thumbnailUrl = inputData.getString(KEY_THUMBNAIL_URL)
 
         setForeground(buildForegroundInfo(0))
+        setProgress(workDataOf(KEY_STAGE to STAGE_RESOLVING))
 
         val existing = songDao.findBySourceVideoId(videoId)
         if (existing != null) {
@@ -58,8 +59,12 @@ class DownloadWorker @AssistedInject constructor(
         val outputDir = File(applicationContext.getExternalFilesDir(null), "music").apply { mkdirs() }
         val outputFile = File(outputDir, "$videoId.${stream.fileExtension}")
 
+        setProgress(workDataOf(KEY_STAGE to STAGE_DOWNLOADING, KEY_PROGRESS to 0))
         try {
-            downloadToFile(stream.url, outputFile) { percent -> setForeground(buildForegroundInfo(percent)) }
+            downloadToFile(stream.url, outputFile) { percent ->
+                setForeground(buildForegroundInfo(percent))
+                setProgress(workDataOf(KEY_STAGE to STAGE_DOWNLOADING, KEY_PROGRESS to percent))
+            }
         } catch (t: Throwable) {
             outputFile.delete()
             return@withContext Result.failure(workDataOf(KEY_RESULT_ERROR to "Download failed: ${t.message}"))
@@ -138,5 +143,11 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_THUMBNAIL_URL = "thumbnail_url"
         const val KEY_RESULT_SONG_ID = "result_song_id"
         const val KEY_RESULT_ERROR = "result_error"
+
+        // Progress reporting (read by DownloadRepository.observeDownloads for the Library UI).
+        const val KEY_STAGE = "stage"
+        const val KEY_PROGRESS = "progress"
+        const val STAGE_RESOLVING = "resolving"
+        const val STAGE_DOWNLOADING = "downloading"
     }
 }

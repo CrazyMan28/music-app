@@ -1,0 +1,99 @@
+package com.crazyman28.musicapp.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import com.crazyman28.musicapp.ui.theme.MusicTheme
+
+/**
+ * Clickable with a subtle spring "press-in" scale and a ripple. The standard press state for
+ * cards, tiles, and rows across the app.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.pressable(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    pressedScale: Float = 0.97f,
+    role: Role = Role.Button,
+    onClickLabel: String? = null,
+    showRipple: Boolean = true,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = tween(durationMillis = if (pressed) 90 else 220),
+        label = "pressScale",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = if (showRipple) ripple() else null,
+            enabled = enabled,
+            role = role,
+            onClickLabel = onClickLabel,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+}
+
+/** Animated shimmer used by loading skeletons. */
+fun Modifier.shimmer(shape: Shape): Modifier = composed {
+    val base = MusicTheme.colors.surfaceRaised
+    val highlight = MusicTheme.colors.surfaceHighest
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val progress by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
+        label = "shimmerProgress",
+    )
+    background(
+        brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(progress * 600f - 300f, 0f),
+            end = Offset(progress * 600f + 300f, 200f),
+        ),
+        shape = shape,
+    )
+}
+
+/**
+ * Soft radial accent glow painted behind content (hero headers, player backdrop). [centerFraction]
+ * positions the glow relative to the element; the radius scales with the element's width.
+ */
+fun Modifier.accentGlow(
+    color: Color,
+    centerFraction: Offset = Offset(0.5f, 0f),
+    radiusFraction: Float = 0.9f,
+): Modifier = drawBehind {
+    val center = Offset(size.width * centerFraction.x, size.height * centerFraction.y)
+    val radius = (size.width * radiusFraction).coerceAtLeast(1f)
+    drawRect(Brush.radialGradient(listOf(color, Color.Transparent), center = center, radius = radius))
+}

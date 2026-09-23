@@ -3,6 +3,8 @@ package com.crazyman28.musicapp.ui.candidates
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.db.PlaylistEntity
+import com.crazyman28.musicapp.data.db.SongEntity
+import com.crazyman28.musicapp.data.model.DownloadItem
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.data.model.SongQuery
 import com.crazyman28.musicapp.data.repository.DownloadRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -41,6 +44,35 @@ class CandidatePickerViewModel @Inject constructor(
 
     val playlists: StateFlow<List<PlaylistEntity>> = playlistRepository.allPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val songsByVideo: StateFlow<Map<String, SongEntity>> = playlistRepository.allSongs()
+        .map { list -> list.associateBy { it.sourceVideoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val downloadsByVideo: StateFlow<Map<String, DownloadItem>> = downloadRepository.observeDownloads()
+        .map { list -> list.associateBy { it.videoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * Playlist that downloads go into. Stored in SecurePrefs.defaultPlaylistId: a real id, or
+     * [NO_PLAYLIST] for "library only". Never chosen -> newest playlist (the original behavior).
+     */
+    fun initialTargetPlaylistId(playlists: List<PlaylistEntity>): Long? {
+        val saved = securePrefs.defaultPlaylistId
+        return when {
+            saved == NO_PLAYLIST -> null
+            saved != null && playlists.any { it.id == saved } -> saved
+            else -> playlists.firstOrNull()?.id
+        }
+    }
+
+    fun rememberTarget(playlistId: Long?) {
+        securePrefs.defaultPlaylistId = playlistId ?: NO_PLAYLIST
+    }
+
+    fun retry() {
+        _uiState.value.query?.let(::search)
+    }
 
     init {
         val query = pendingSongQueryHolder.take()
@@ -70,7 +102,7 @@ class CandidatePickerViewModel @Inject constructor(
 
     fun confirmDownload(candidate: SongCandidate, targetPlaylistId: Long?) {
         val artist = _uiState.value.query?.artist.orEmpty()
-        targetPlaylistId?.let { securePrefs.defaultPlaylistId = it }
+        rememberTarget(targetPlaylistId)
         downloadRepository.startDownload(candidate, artist, targetPlaylistId)
         _uiState.value = _uiState.value.copy(enqueuedVideoId = candidate.videoId)
     }
@@ -80,5 +112,10 @@ class CandidatePickerViewModel @Inject constructor(
             val id = playlistRepository.createPlaylist(name)
             onCreated(id)
         }
+    }
+
+    companion object {
+        /** Sentinel for "save to library only" (playlist ids start at 1). */
+        const val NO_PLAYLIST = 0L
     }
 }
