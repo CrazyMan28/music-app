@@ -78,6 +78,10 @@ jobs:
           echo "$sdkRoot\cmdline-tools\latest\bin" >> $env:GITHUB_PATH
           echo "$sdkRoot\platform-tools" >> $env:GITHUB_PATH
 
+      - name: List available platform packages
+        shell: pwsh
+        run: (& sdkmanager.bat --list) 2>&1 | Select-String -Pattern "platforms"
+
       - name: Install Android SDK platform 37
         shell: pwsh
         run: |
