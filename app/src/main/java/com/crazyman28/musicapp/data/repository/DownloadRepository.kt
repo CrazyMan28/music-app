@@ -31,7 +31,18 @@ class DownloadRepository @Inject constructor(
     private val _dismissedIds = MutableStateFlow(prefs.getStringSet(KEY_DISMISSED_IDS, emptySet()).orEmpty().toSet())
     val dismissedIds: StateFlow<Set<String>> = _dismissedIds.asStateFlow()
 
-    fun startDownload(candidate: SongCandidate, artist: String, targetPlaylistId: Long?): String {
+    /**
+     * [appendIfPending] queues this request behind an unfinished download of the same video
+     * instead of dropping it, so the song still lands in [targetPlaylistId] (the worker finds the
+     * already-downloaded song and just adds it). Used by imports, where one song can be in
+     * several playlists.
+     */
+    fun startDownload(
+        candidate: SongCandidate,
+        artist: String,
+        targetPlaylistId: Long?,
+        appendIfPending: Boolean = false,
+    ): String {
         val uniqueWorkName = "download_${candidate.videoId}"
         val inputData: Data = workDataOf(
             DownloadWorker.KEY_VIDEO_ID to candidate.videoId,
@@ -50,7 +61,8 @@ class DownloadRepository @Inject constructor(
             .addTag(DownloadTags.enqueuedAtTag(System.currentTimeMillis()))
             .build()
 
-        workManager.enqueueUniqueWork(uniqueWorkName, ExistingWorkPolicy.KEEP, request)
+        val policy = if (appendIfPending) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        workManager.enqueueUniqueWork(uniqueWorkName, policy, request)
         return uniqueWorkName
     }
 

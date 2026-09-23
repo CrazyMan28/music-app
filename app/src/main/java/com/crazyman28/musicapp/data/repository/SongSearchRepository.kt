@@ -16,13 +16,16 @@ class SongSearchRepository @Inject constructor(
     private val youTubeSearchRepository: YouTubeSearchRepository,
     private val newPipeSearchSource: NewPipeSearchSource,
 ) {
-    /** Tries the primary query, then broadens through [SongQuery.fallbackQueries] if empty. */
-    suspend fun search(query: SongQuery): NetworkResult<List<SongCandidate>> {
+    /**
+     * Tries the primary query, then broadens through [SongQuery.fallbackQueries] if empty.
+     * [onDeviceOnly] skips the YouTube Data API (bulk imports would burn its daily quota).
+     */
+    suspend fun search(query: SongQuery, onDeviceOnly: Boolean = false): NetworkResult<List<SongCandidate>> {
         val queriesToTry = listOf(query.searchQuery) + query.fallbackQueries()
 
         for (searchText in queriesToTry) {
             if (searchText.isBlank()) continue
-            val raw = searchOne(searchText)
+            val raw = if (onDeviceOnly) fallbackToNewPipe(searchText) else searchOne(searchText)
             if (raw is NetworkResult.Error) return raw
             val candidates = (raw as? NetworkResult.Success)?.data.orEmpty()
             if (candidates.isNotEmpty()) {

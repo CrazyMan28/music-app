@@ -23,6 +23,21 @@ be copyrighted; you're responsible for how you use it.
 5. **Library** - downloaded songs land in your library and, if you picked one, a playlist. Create,
    rename, and delete playlists; play songs back with lock-screen controls (Media3/ExoPlayer).
 
+## Import your Spotify playlists
+
+Spotify doesn't allow downloading its audio, but the app can rebuild your playlists: it reads the
+song list, finds each song the same way a normal search does, and downloads it into a playlist
+with the same name.
+
+1. On spotify.com go to **Account → Privacy settings → Download your data**, tick
+   **Account data**, and press **Request data**. Confirm the email Spotify sends you.
+2. A few days later Spotify emails a download link. Download the ZIP to your phone.
+3. In the app open **Library** and tap **Upload Spotify file**, then pick that ZIP.
+
+Your own playlists and Liked Songs are imported (playlists you only follow aren't in Spotify's
+export). A playlist CSV from [Exportify](https://exportify.net) or TuneMyMusic works too.
+Background: [docs/spotify-import-research.md](docs/spotify-import-research.md).
+
 ## Setup
 
 Open **Settings** in the app and enter:

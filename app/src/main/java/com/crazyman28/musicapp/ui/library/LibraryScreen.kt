@@ -1,6 +1,8 @@
 package com.crazyman28.musicapp.ui.library
 
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +21,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -58,6 +65,13 @@ fun LibraryScreen(
     val playlists by viewModel.playlists.collectAsState()
     val allSongs by viewModel.allSongs.collectAsState()
     val downloadStatuses by viewModel.downloadStatuses.collectAsState()
+    val importStatus by viewModel.importStatus.collectAsState()
+    val isReadingUpload by viewModel.isReadingUpload.collectAsState()
+    val uploadError by viewModel.uploadError.collectAsState()
+    // "*/*": file managers label the Spotify ZIP, JSON and CSV files inconsistently.
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::importSpotifyFile)
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -74,6 +88,20 @@ fun LibraryScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item {
+                SpotifyUploadCard(
+                    busy = isReadingUpload || importStatus?.isRunning == true,
+                    uploadError = uploadError,
+                    importStatus = importStatus,
+                    onUpload = {
+                        viewModel.dismissUploadError()
+                        pickFile.launch(arrayOf("*/*"))
+                    },
+                    onDismissError = viewModel::dismissUploadError,
+                    onDismissImport = { status -> viewModel.dismissImport(status) },
+                )
+            }
+
             if (downloadStatuses.isNotEmpty()) {
                 item {
                     Row(
@@ -185,6 +213,85 @@ fun LibraryScreen(
         )
     }
 }
+
+@Composable
+private fun SpotifyUploadCard(
+    busy: Boolean,
+    uploadError: String?,
+    importStatus: ImportStatus?,
+    onUpload: () -> Unit,
+    onDismissError: () -> Unit,
+    onDismissImport: (ImportStatus) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Button(
+                onClick = onUpload,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black),
+            ) {
+                Icon(Icons.Default.FileUpload, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Upload Spotify file")
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Pick the ZIP from Spotify's \"Download your data\" email. Your playlists get rebuilt here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (uploadError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                StatusLine(text = uploadError, isError = true, onDismiss = onDismissError)
+            } else if (importStatus != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                StatusLine(
+                    text = importStatus.message,
+                    isError = importStatus.isError,
+                    showSpinner = importStatus.isRunning,
+                    onDismiss = { onDismissImport(importStatus) }.takeUnless { importStatus.isRunning },
+                )
+                if (importStatus.notFound.isNotEmpty()) {
+                    Text(
+                        "Not found: " + importStatus.notFound.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(text: String, isError: Boolean, showSpinner: Boolean = false, onDismiss: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (showSpinner) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(modifier = Modifier.width(10.dp))
+        } else if (isError) {
+            Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.width(10.dp))
+        }
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        if (onDismiss != null) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Default.Close, contentDescription = "Dismiss")
+            }
+        }
+    }
+}
+
+private val SpotifyGreen = Color(0xFF1ED760)
 
 @Composable
 private fun DownloadStatusRow(status: DownloadStatus, onDismiss: () -> Unit) {

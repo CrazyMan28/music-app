@@ -70,6 +70,8 @@ but it is undocumented, breaks whenever Spotify changes its front end, and break
 Service. It's also the kind of automated access the 2026 changes were meant to stop. Keeping it
 working would take ongoing effort.
 
+> **Status:** implemented (options A and B): Library → "Upload Spotify file".
+
 ## Recommended plan
 
 1. **Import screen**: add "Import playlist" to the Library. It uses the Storage Access Framework

@@ -36,8 +36,19 @@ class DownloadNotifications @Inject constructor(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
+    fun buildImportNotification(matched: Int, total: Int): android.app.Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setContentTitle("Importing from Spotify")
+            .setContentText("Finding song $matched of $total")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setProgress(total.coerceAtLeast(1), matched, total <= 0)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
     companion object {
         const val CHANNEL_ID = "downloads"
         const val NOTIFICATION_ID = 4201
+        const val IMPORT_NOTIFICATION_ID = 4202
     }
 }
