@@ -21,6 +21,7 @@ import com.crazyman28.musicapp.ui.artist.ArtistScreen
 import com.crazyman28.musicapp.ui.ask.AskScreen
 import com.crazyman28.musicapp.ui.candidates.CandidatePickerScreen
 import com.crazyman28.musicapp.ui.library.LibraryScreen
+import com.crazyman28.musicapp.ui.models.ModelsScreen
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailScreen
 import com.crazyman28.musicapp.ui.search.SearchScreen
 import com.crazyman28.musicapp.ui.settings.SettingsScreen
@@ -97,6 +98,12 @@ fun MusicAppNavGraph(
         }
         composable(Destination.Settings.route) {
             SettingsScreen()
+        }
+        composable(
+            Destination.Models.route,
+            enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = popEnter, popExitTransition = popExit,
+        ) {
+            ModelsScreen(onBack = { navController.popBackStack() })
         }
     }
 }

@@ -9,6 +9,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class AiEngine(val label: String) {
+    CLOUD("Cloud · Mistral"),
+    ON_DEVICE("On-device"),
+    ;
+
+    companion object {
+        fun fromName(name: String?): AiEngine = entries.firstOrNull { it.name == name } ?: CLOUD
+    }
+}
+
 enum class LibrarySort(val label: String) {
     RECENT("Recently added"),
     TITLE("Title"),
@@ -42,6 +52,24 @@ class AppPreferences @Inject constructor(
 
     private val _artworkBackdrop = MutableStateFlow(prefs.getBoolean(KEY_ARTWORK_BACKDROP, true))
     val artworkBackdrop: StateFlow<Boolean> = _artworkBackdrop.asStateFlow()
+
+    private val _aiEngine = MutableStateFlow(AiEngine.fromName(prefs.getString(KEY_AI_ENGINE, null)))
+    /** Which AI powers Discover / Name that song: Mistral in the cloud, or a model on this phone. */
+    val aiEngine: StateFlow<AiEngine> = _aiEngine.asStateFlow()
+
+    fun setAiEngine(engine: AiEngine) {
+        prefs.edit().putString(KEY_AI_ENGINE, engine.name).apply()
+        _aiEngine.value = engine
+    }
+
+    private val _activeLocalModel = MutableStateFlow(prefs.getString(KEY_ACTIVE_LOCAL_MODEL, null))
+    /** Id of the on-device model to use (a catalog id or an imported model's id). */
+    val activeLocalModel: StateFlow<String?> = _activeLocalModel.asStateFlow()
+
+    fun setActiveLocalModel(id: String?) {
+        prefs.edit().putString(KEY_ACTIVE_LOCAL_MODEL, id).apply()
+        _activeLocalModel.value = id
+    }
 
     var likedPlaylistId: Long?
         get() = prefs.getLong(KEY_LIKED_PLAYLIST, -1L).takeIf { it > 0L }
@@ -102,5 +130,7 @@ class AppPreferences @Inject constructor(
         const val KEY_ARTWORK_BACKDROP = "artwork_backdrop"
         const val KEY_LIKED_PLAYLIST = "liked_playlist_id"
         const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
+        const val KEY_AI_ENGINE = "ai_engine"
+        const val KEY_ACTIVE_LOCAL_MODEL = "active_local_model"
     }
 }

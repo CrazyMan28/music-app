@@ -31,7 +31,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -91,6 +94,8 @@ import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.LargeHeader
 import com.crazyman28.musicapp.ui.components.TonalButton
 import com.crazyman28.musicapp.ui.components.pressable
+import com.crazyman28.musicapp.data.settings.AiEngine
+import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
 import com.crazyman28.musicapp.ui.shell.LocalSnackbarHost
 import com.crazyman28.musicapp.ui.theme.AccentOption
@@ -108,6 +113,9 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accent by viewModel.accent.collectAsStateWithLifecycle()
     val backdrop by viewModel.artworkBackdrop.collectAsStateWithLifecycle()
+    val aiEngine by viewModel.aiEngine.collectAsStateWithLifecycle()
+    val localModel by viewModel.activeLocalModel.collectAsStateWithLifecycle()
+    val navigator = LocalAppNavigator.current
     val snackbar = LocalSnackbarHost.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -144,13 +152,40 @@ fun SettingsScreen(
             )
         }
 
+        // ---- AI engine -----------------------------------------------------------------------
+        item(key = "engine") {
+            SettingsSection(title = "AI engine") {
+                AiEngine.entries.forEachIndexed { i, option ->
+                    if (i > 0) Hairline()
+                    SettingsRow(
+                        icon = if (option == AiEngine.CLOUD) Icons.Rounded.Cloud else Icons.Rounded.WifiOff,
+                        title = option.label,
+                        subtitle = when (option) {
+                            AiEngine.CLOUD -> "Best answers · needs internet and the API key below"
+                            AiEngine.ON_DEVICE -> localModel?.let { "Offline on your phone · ${it.name}" } ?: "Offline on your phone · no model yet"
+                        },
+                        onClick = { viewModel.setAiEngine(option) },
+                        trailing = { EngineRadio(selected = aiEngine == option) },
+                    )
+                }
+                Hairline()
+                SettingsRow(
+                    icon = Icons.Rounded.Memory,
+                    title = "On-device models",
+                    subtitle = localModel?.let { "Using ${it.name}" } ?: "Download a model to use AI offline",
+                    onClick = { navigator.openModels() },
+                    trailing = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = colors.textLow) },
+                )
+            }
+        }
+
         // ---- AI provider ---------------------------------------------------------------------
         item(key = "ai") {
             SettingsSection(title = "AI provider") {
                 ProviderHeader(
                     icon = Icons.Rounded.AutoAwesome,
                     name = "Mistral AI",
-                    description = "Powers AI discovery and “Name that song”. Required for AI features.",
+                    description = "Powers AI discovery and “Name that song” when the engine is set to Cloud.",
                     configured = uiState.savedMistralKey.isNotBlank(),
                     configuredLabel = "Connected",
                     missingLabel = "Not set up",
@@ -378,6 +413,20 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
             Modifier.fillMaxWidth().clip(Shapes.card).background(colors.surface),
             content = content,
         )
+    }
+}
+
+@Composable
+private fun EngineRadio(selected: Boolean) {
+    val colors = MusicTheme.colors
+    Box(
+        Modifier
+            .size(22.dp)
+            .clip(Shapes.pill)
+            .then(if (selected) Modifier.background(colors.accent) else Modifier.border(2.dp, colors.textLow, Shapes.pill)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
     }
 }
 
