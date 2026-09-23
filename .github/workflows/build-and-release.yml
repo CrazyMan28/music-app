@@ -83,6 +83,19 @@ jobs:
       - name: Package Windows desktop app
         run: .\gradlew.bat :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe --stacktrace
 
+      - name: Create portable Windows app archive
+        shell: pwsh
+        run: |
+          $appImage = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/compose/binaries/main-release/app/MusicApp'
+          if (-not (Test-Path -LiteralPath $appImage -PathType Container)) {
+            throw "Expected Compose application image was not created: $appImage"
+          }
+
+          $portableDirectory = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/portable'
+          New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
+          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.0-windows-x64.zip'
+          Compress-Archive -Path (Join-Path $appImage '*') -DestinationPath $portableArchive -CompressionLevel Optimal
+
       - name: Upload Windows installers
         uses: actions/upload-artifact@v4
         with:
@@ -90,6 +103,7 @@ jobs:
           path: |
             desktopApp/build/compose/binaries/main-release/msi/*.msi
             desktopApp/build/compose/binaries/main-release/exe/*.exe
+            desktopApp/build/portable/*.zip
 
       - name: Add Windows installers to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -100,4 +114,5 @@ jobs:
           files: |
             desktopApp/build/compose/binaries/main-release/msi/*.msi
             desktopApp/build/compose/binaries/main-release/exe/*.exe
+            desktopApp/build/portable/*.zip
           fail_on_unmatched_files: true
