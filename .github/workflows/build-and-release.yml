@@ -78,15 +78,18 @@ jobs:
           echo "$sdkRoot\cmdline-tools\latest\bin" >> $env:GITHUB_PATH
           echo "$sdkRoot\platform-tools" >> $env:GITHUB_PATH
 
-      - name: List available platform packages
-        shell: pwsh
-        run: (& sdkmanager.bat --list) 2>&1 | Select-String -Pattern "platforms"
-
       - name: Install Android SDK platform 37
         shell: pwsh
         run: |
-          $licenseAnswers = "y`ny`ny`ny`ny`ny`ny`ny`ny`ny`n"
-          $licenseAnswers | & sdkmanager.bat platforms/android-37 build-tools/37.0.0
+          $licenseAnswers = "y`ny`ny`ny`ny`ny`ny`ny`ny`ny`ny`ny`n"
+          $licenseAnswers | & sdkmanager.bat platforms/android-37.0 build-tools/37.0.0
+          if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-37.0\android.jar")) {
+            throw "platforms/android-37.0 did not actually install"
+          }
+          if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-37")) {
+            Copy-Item "$env:ANDROID_HOME\platforms\android-37.0" "$env:ANDROID_HOME\platforms\android-37" -Recurse
+          }
+          $global:LASTEXITCODE = 0
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
