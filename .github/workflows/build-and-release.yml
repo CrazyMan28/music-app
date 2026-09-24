@@ -95,11 +95,11 @@ jobs:
           }
 
           $launcherConfig = Join-Path $appImage.FullName 'app/MusicApp.cfg'
-          $launcherEntries = Get-Content -LiteralPath $launcherConfig
-          if ($launcherEntries -match 'navigation-compose-jvmstubs') {
+          $launcherConfigText = Get-Content -LiteralPath $launcherConfig -Raw
+          if ($launcherConfigText -match 'navigation-compose-jvmstubs') {
             throw "The Windows package contains the Android/common navigation stub: $launcherConfig"
           }
-          if ($launcherEntries -notmatch 'kotlinx-coroutines-swing') {
+          if ($launcherConfigText -notmatch 'kotlinx-coroutines-swing') {
             throw "The Windows package is missing the desktop coroutine Main dispatcher: $launcherConfig"
           }
 
