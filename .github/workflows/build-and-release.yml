@@ -84,8 +84,15 @@ jobs:
           $vlcZip = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion-win64.zip"
           $vlcExtract = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion"
           $vlcUrl = "https://get.videolan.org/vlc/$vlcVersion/win64/vlc-$vlcVersion-win64.zip"
-          $expectedSha256 = '9DED63730278823E5F0D6142E2027DFE594687166DECD97B3950FFD3345C0C18'
-          Invoke-WebRequest -Uri $vlcUrl -OutFile $vlcZip
+          $expectedSha256 = '3A75C0A4E8EE3A04F409B8953C572CEA725492CBED27F93D1CE6E29F9CFB59B9'
+          & curl.exe --fail --location --retry 3 --retry-delay 2 --output $vlcZip $vlcUrl
+          if ($LASTEXITCODE -ne 0) {
+            throw "VLC archive download failed with exit code $LASTEXITCODE."
+          }
+          $archiveBytes = (Get-Item -LiteralPath $vlcZip).Length
+          if ($archiveBytes -lt 70000000) {
+            throw "VLC archive is unexpectedly small: $archiveBytes bytes"
+          }
           $actualSha256 = (Get-FileHash -LiteralPath $vlcZip -Algorithm SHA256).Hash
           if ($actualSha256 -ne $expectedSha256) {
             throw "VLC archive checksum mismatch. Expected $expectedSha256, got $actualSha256"
