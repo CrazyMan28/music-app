@@ -94,9 +94,18 @@ jobs:
             throw "Expected Compose application image was not created under: $appRoot"
           }
 
+          $launcherConfig = Join-Path $appImage.FullName 'app/MusicApp.cfg'
+          $launcherEntries = Get-Content -LiteralPath $launcherConfig
+          if ($launcherEntries -match 'navigation-compose-jvmstubs') {
+            throw "The Windows package contains the Android/common navigation stub: $launcherConfig"
+          }
+          if ($launcherEntries -notmatch 'kotlinx-coroutines-swing') {
+            throw "The Windows package is missing the desktop coroutine Main dispatcher: $launcherConfig"
+          }
+
           $portableDirectory = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/portable'
           New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
-          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.0-windows-x64.zip'
+          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.1-windows-x64.zip'
           Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
 
       - name: Upload Windows installers

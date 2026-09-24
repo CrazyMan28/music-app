@@ -23,7 +23,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MusicApp"
-            packageVersion = "0.1.0"
+            packageVersion = "0.1.1"
             windows {
                 menuGroup = "MusicApp"
                 shortcut = true
