@@ -12,6 +12,7 @@
 /app/release
 /shared/build
 /desktopApp/build
+/desktopApp/app-resources
 .idea/
 !.idea/codeStyles/
 !.idea/runConfigurations/
