@@ -105,7 +105,10 @@ jobs:
           if ($null -eq $vlcDirectory) {
             throw "The VLC archive did not contain an extracted directory."
           }
-          $appResources = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/vlc'
+          # Compose's native distribution resource root expects OS-independent
+          # files under the `common` subdirectory. Those files are copied into
+          # the packaged app's resources directory without the `common` level.
+          $appResources = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/common/vlc'
           New-Item -ItemType Directory -Force -Path $appResources | Out-Null
           Copy-Item -Path (Join-Path $vlcDirectory.FullName '*') -Destination $appResources -Recurse -Force
           if (!(Test-Path (Join-Path $appResources 'libvlc.dll')) -or !(Test-Path (Join-Path $appResources 'plugins'))) {
