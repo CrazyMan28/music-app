@@ -81,23 +81,26 @@ jobs:
         shell: pwsh
         run: |
           $vlcVersion = '3.0.22'
-          $vlcZip = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion-win64.zip"
+          $vlcArchive = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion-win64.7z"
           $vlcExtract = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion"
-          $vlcUrl = "https://get.videolan.org/vlc/$vlcVersion/win64/vlc-$vlcVersion-win64.zip"
-          $expectedSha256 = '3A75C0A4E8EE3A04F409B8953C572CEA725492CBED27F93D1CE6E29F9CFB59B9'
-          & curl.exe --fail --location --retry 3 --retry-delay 2 --output $vlcZip $vlcUrl
+          $vlcUrl = "https://get.videolan.org/vlc/$vlcVersion/win64/vlc-$vlcVersion-win64.7z"
+          $expectedSha256 = '929700052690C4DB7818DBC7603D465203C1457B8DB825993AA5241E1D3DBD3A'
+          & curl.exe --fail --location --retry 3 --retry-delay 2 --output $vlcArchive $vlcUrl
           if ($LASTEXITCODE -ne 0) {
             throw "VLC archive download failed with exit code $LASTEXITCODE."
           }
-          $archiveBytes = (Get-Item -LiteralPath $vlcZip).Length
-          if ($archiveBytes -lt 70000000) {
+          $archiveBytes = (Get-Item -LiteralPath $vlcArchive).Length
+          if ($archiveBytes -lt 30000000) {
             throw "VLC archive is unexpectedly small: $archiveBytes bytes"
           }
-          $actualSha256 = (Get-FileHash -LiteralPath $vlcZip -Algorithm SHA256).Hash
+          $actualSha256 = (Get-FileHash -LiteralPath $vlcArchive -Algorithm SHA256).Hash
           if ($actualSha256 -ne $expectedSha256) {
             throw "VLC archive checksum mismatch. Expected $expectedSha256, got $actualSha256"
           }
-          Expand-Archive -LiteralPath $vlcZip -DestinationPath $vlcExtract -Force
+          & 7z.exe x "-o$vlcExtract" -y $vlcArchive
+          if ($LASTEXITCODE -ne 0) {
+            throw "VLC archive extraction failed with exit code $LASTEXITCODE."
+          }
           $vlcDirectory = Get-ChildItem -LiteralPath $vlcExtract -Directory | Select-Object -First 1
           if ($null -eq $vlcDirectory) {
             throw "The VLC archive did not contain an extracted directory."

@@ -88,7 +88,7 @@ class DesktopPlaybackManager(
             errorMessage = if (playerInitializationError == null) {
                 "Desktop playback is unavailable. Reinstall the latest MusicApp release."
             } else {
-                "Desktop playback is unavailable because its media runtime could not start.",
+                "Desktop playback is unavailable because its media runtime could not start."
             },
         )
         null
