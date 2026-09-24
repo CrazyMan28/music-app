@@ -23,13 +23,14 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MusicApp"
-            packageVersion = "0.1.1"
+            packageVersion = "0.1.2"
             windows {
                 menuGroup = "MusicApp"
                 shortcut = true
                 perUserInstall = true
                 upgradeUuid = "8f2b6b2e-6c1a-4e7a-9c3a-2a1e6f7d9b10"
             }
+            appResourcesRootDir.set(layout.buildDirectory.dir("app-resources"))
         }
 
         // The full shared desktop dependency graph contains Compose and JVM libraries whose

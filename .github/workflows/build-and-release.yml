@@ -77,6 +77,31 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Download bundled VLC runtime
+        shell: pwsh
+        run: |
+          $vlcVersion = '3.0.22'
+          $vlcZip = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion-win64.zip"
+          $vlcExtract = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion"
+          $vlcUrl = "https://get.videolan.org/vlc/$vlcVersion/win64/vlc-$vlcVersion-win64.zip"
+          $expectedSha256 = '9DED63730278823E5F0D6142E2027DFE594687166DECD97B3950FFD3345C0C18'
+          Invoke-WebRequest -Uri $vlcUrl -OutFile $vlcZip
+          $actualSha256 = (Get-FileHash -LiteralPath $vlcZip -Algorithm SHA256).Hash
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "VLC archive checksum mismatch. Expected $expectedSha256, got $actualSha256"
+          }
+          Expand-Archive -LiteralPath $vlcZip -DestinationPath $vlcExtract -Force
+          $vlcDirectory = Get-ChildItem -LiteralPath $vlcExtract -Directory | Select-Object -First 1
+          if ($null -eq $vlcDirectory) {
+            throw "The VLC archive did not contain an extracted directory."
+          }
+          $appResources = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/app-resources/vlc'
+          New-Item -ItemType Directory -Force -Path $appResources | Out-Null
+          Copy-Item -Path (Join-Path $vlcDirectory.FullName '*') -Destination $appResources -Recurse -Force
+          if (!(Test-Path (Join-Path $appResources 'libvlc.dll')) -or !(Test-Path (Join-Path $appResources 'plugins'))) {
+            throw "The bundled VLC runtime is incomplete."
+          }
+
       - name: Run Windows desktop unit tests
         run: .\gradlew.bat :desktopApp:test --stacktrace
 
@@ -105,7 +130,7 @@ jobs:
 
           $portableDirectory = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/portable'
           New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
-          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.1-windows-x64.zip'
+          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.2-windows-x64.zip'
           Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
 
       - name: Upload Windows installers

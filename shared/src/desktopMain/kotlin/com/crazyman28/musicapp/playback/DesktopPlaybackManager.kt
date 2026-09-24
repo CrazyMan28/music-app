@@ -2,6 +2,8 @@ package com.crazyman28.musicapp.playback
 
 import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
+import java.io.File
+import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.player.base.MediaPlayer
@@ -25,14 +28,18 @@ class DesktopPlaybackManager(
     private val playlistRepository: PlaylistRepository,
 ) : PlaybackManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var playerInitializationError: Throwable? = null
+
     /**
      * VLCJ loads the native libVLC runtime while constructing the factory. Do not make app
      * startup depend on a machine-wide VLC installation; initialize it only when playback is
      * requested and surface a useful UI error when the optional backend is unavailable.
      */
     private val player: MediaPlayer? by lazy(LazyThreadSafetyMode.NONE) {
+        DesktopPlaybackSupport.configureBundledVlcRuntime()
         runCatching { MediaPlayerFactory().mediaPlayers().newMediaPlayer() }
             .onSuccess(::registerListeners)
+            .onFailure { playerInitializationError = it }
             .getOrNull()
     }
 
@@ -78,18 +85,41 @@ class DesktopPlaybackManager(
         _state.value = _state.value.copy(
             isPlaying = false,
             isBuffering = false,
-            errorMessage = "Desktop playback requires VLC 3.x to be installed.",
+            errorMessage = if (playerInitializationError == null) {
+                "Desktop playback is unavailable. Reinstall the latest MusicApp release."
+            } else {
+                "Desktop playback is unavailable because its media runtime could not start.",
+            },
         )
         null
+    }
+
+    private fun reportPlaybackFailure(cause: Throwable? = null) {
+        cause?.let { System.err.println("MusicApp desktop playback failed: ${it.message ?: it::class.simpleName}") }
+        positionTicker?.cancel()
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            isBuffering = false,
+            errorMessage = when {
+                cause == null -> "Couldn't play this song."
+                cause.message?.contains("libvlc", ignoreCase = true) == true ->
+                    "Desktop playback is unavailable because its media runtime could not start."
+                else -> "Couldn't play this song: ${cause.message ?: "the media file could not be opened"}"
+            },
+        )
     }
 
     private fun startPositionTicker() {
         val mediaPlayer = player ?: return
         positionTicker?.cancel()
         positionTicker = scope.launch {
-            while (true) {
-                val positionMs = mediaPlayer.status().time().coerceAtLeast(0L)
-                val durationMs = mediaPlayer.status().length().coerceAtLeast(0L)
+            while (isActive) {
+                val status = runCatching { mediaPlayer.status() }.getOrElse {
+                    reportPlaybackFailure(it)
+                    return@launch
+                }
+                val positionMs = status.time().coerceAtLeast(0L)
+                val durationMs = status.length().coerceAtLeast(0L)
                 _state.value = _state.value.copy(positionMs = positionMs, durationMs = durationMs)
                 persistDurationIfUnknown(_state.value.songId, durationMs)
                 delay(500)
@@ -148,6 +178,7 @@ class DesktopPlaybackManager(
 
     private fun playCurrent() {
         val song = queueSongs.getOrNull(currentIndex) ?: return
+        positionTicker?.cancel()
         _state.value = _state.value.copy(
             songId = song.id,
             title = song.title,
@@ -157,7 +188,16 @@ class DesktopPlaybackManager(
             currentIndex = currentIndex,
             errorMessage = null,
         )
-        playerOrReportUnavailable()?.media()?.play(song.localUri)
+        val mediaPlayer = playerOrReportUnavailable() ?: return
+        val mediaMrl = DesktopPlaybackSupport.resolveMediaMrl(song.localUri).getOrElse {
+            reportPlaybackFailure(it)
+            return
+        }
+        val started = runCatching { mediaPlayer.media().play(mediaMrl) }.getOrElse {
+            reportPlaybackFailure(it)
+            return
+        }
+        if (!started) reportPlaybackFailure()
     }
 
     override fun playNext(song: SongEntity) {
@@ -203,12 +243,16 @@ class DesktopPlaybackManager(
 
     override fun togglePlayPause() {
         val mediaPlayer = playerOrReportUnavailable() ?: return
-        if (mediaPlayer.status().isPlaying) mediaPlayer.controls().pause() else mediaPlayer.controls().play()
+        runCatching {
+            if (mediaPlayer.status().isPlaying) mediaPlayer.controls().pause() else mediaPlayer.controls().play()
+        }.onFailure(::reportPlaybackFailure)
     }
 
     override fun seekTo(positionMs: Long) {
-        playerOrReportUnavailable()?.controls()?.setTime(positionMs)
-        _state.value = _state.value.copy(positionMs = positionMs)
+        val mediaPlayer = playerOrReportUnavailable() ?: return
+        runCatching { mediaPlayer.controls().setTime(positionMs) }
+            .onSuccess { _state.value = _state.value.copy(positionMs = positionMs) }
+            .onFailure(::reportPlaybackFailure)
     }
 
     override fun skipNext() {
@@ -242,7 +286,7 @@ class DesktopPlaybackManager(
     }
 
     override fun stop() {
-        player?.controls()?.stop()
+        runCatching { player?.controls()?.stop() }.onFailure(::reportPlaybackFailure)
         queueSongs = emptyList()
         playOrder = emptyList()
         _state.value = _state.value.copy(
@@ -252,6 +296,43 @@ class DesktopPlaybackManager(
             positionMs = 0L,
             durationMs = 0L,
             errorMessage = null,
+        )
+    }
+}
+
+internal object DesktopPlaybackSupport {
+    fun resolveMediaMrl(localUri: String): Result<String> = runCatching {
+        val parsed = URI(localUri)
+        val file = if (parsed.scheme.equals("file", ignoreCase = true)) {
+            File(parsed)
+        } else {
+            null
+        }
+        if (file != null) {
+            check(file.isFile) { "Downloaded audio file is missing." }
+            file.absolutePath
+        } else {
+            localUri
+        }
+    }
+
+    internal fun configureBundledVlcRuntime() {
+        val resourcesDir = System.getProperty("compose.application.resources.dir")?.let(::File)
+        val bundledVlc = listOfNotNull(
+            resourcesDir?.resolve("vlc"),
+            resourcesDir,
+            File(System.getProperty("user.dir"), "vlc"),
+        ).firstOrNull { directory ->
+            directory.resolve("libvlc.dll").isFile && directory.resolve("libvlccore.dll").isFile
+        } ?: return
+
+        val existing = System.getProperty("jna.library.path")
+            ?.split(File.pathSeparator)
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        System.setProperty(
+            "jna.library.path",
+            (listOf(bundledVlc.absolutePath) + existing).distinct().joinToString(File.pathSeparator),
         )
     }
 }
