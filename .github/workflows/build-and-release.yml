@@ -132,7 +132,7 @@ jobs:
             throw "Expected Compose application image was not created under: $appRoot"
           }
 
-          $bundledVlc = Join-Path $appImage.FullName 'resources/vlc'
+          $bundledVlc = Join-Path $appImage.FullName 'app/resources/vlc'
           if (!(Test-Path (Join-Path $bundledVlc 'libvlc.dll')) -or !(Test-Path (Join-Path $bundledVlc 'plugins'))) {
             throw "The final Windows app image is missing the bundled VLC runtime: $bundledVlc"
           }
