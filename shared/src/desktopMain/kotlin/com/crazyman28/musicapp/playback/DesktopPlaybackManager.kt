@@ -15,14 +15,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 
 /**
- * Desktop's PlaybackManager actual, backed by VLCJ (libVLC). VLCJ talks to a system-installed
- * VLC via native bindings rather than bundling its own decoder, which gives it broad format
- * coverage (M4A/AAC, WebM/Opus, etc.) when VLC is available. The optional backend is initialized
- * lazily so a missing VLC installation cannot prevent the desktop UI from opening.
+ * Desktop's PlaybackManager actual, backed by VLCJ (libVLC).
+ *
+ * The packaged Windows build ships a bundled VLC runtime under the Compose application
+ * resources directory. VLCJ objects wrap native resources and **must** be retained as hard
+ * references for as long as playback is used — letting [MediaPlayerFactory] become eligible for
+ * GC is a classic VLCJ failure mode where media may prepare but never actually play (and where
+ * finished/playing events stop reaching Java).
  */
 class DesktopPlaybackManager(
     private val playlistRepository: PlaylistRepository,
@@ -31,14 +35,22 @@ class DesktopPlaybackManager(
     private var playerInitializationError: Throwable? = null
 
     /**
+     * Hard reference required by VLCJ. Do not make this a local/temporary in the player lazy
+     * initializer — GC of the factory breaks native event delivery and playback.
+     */
+    private var mediaPlayerFactory: MediaPlayerFactory? = null
+
+    /**
      * VLCJ loads the native libVLC runtime while constructing the factory. Do not make app
      * startup depend on a machine-wide VLC installation; initialize it only when playback is
      * requested and surface a useful UI error when the optional backend is unavailable.
      */
     private val player: MediaPlayer? by lazy(LazyThreadSafetyMode.NONE) {
-        DesktopPlaybackSupport.configureBundledVlcRuntime()
-        runCatching { MediaPlayerFactory().mediaPlayers().newMediaPlayer() }
-            .onSuccess(::registerListeners)
+        runCatching {
+            val created = DesktopPlaybackSupport.createMediaPlayer()
+            mediaPlayerFactory = created.factory
+            created.mediaPlayer.also(::registerListeners)
+        }
             .onFailure { playerInitializationError = it }
             .getOrNull()
     }
@@ -68,7 +80,13 @@ class DesktopPlaybackManager(
             }
 
             override fun finished(mediaPlayer: MediaPlayer) {
-                scope.launch { advanceAfterFinish() }
+                // VLCJ registers internal ResetMediaEventHandler + RepeatPlayEventHandler that
+                // stop() (and optionally play() again when controls().setRepeat(true)) on the
+                // media-player task executor. Calling back into LibVLC from this native thread
+                // is forbidden; also avoid racing stop() via Dispatchers.Main — submit onto the
+                // same serial executor so queue/OFF advance runs after the reset stop.
+                if (_state.value.repeatMode == RepeatMode.ONE) return
+                mediaPlayer.submit { advanceAfterFinish() }
             }
 
             override fun error(mediaPlayer: MediaPlayer) {
@@ -134,16 +152,23 @@ class DesktopPlaybackManager(
         scope.launch { playlistRepository.updateSongDuration(songId, durationMs) }
     }
 
-    private suspend fun advanceAfterFinish() {
+    /**
+     * Advances after end-of-track for ALL / OFF. RepeatMode.ONE is handled by VLCJ's built-in
+     * [uk.co.caprica.vlcj.player.base.ControlsApi.setRepeat] path.
+     */
+    private fun advanceAfterFinish() {
         when (_state.value.repeatMode) {
-            RepeatMode.ONE -> playCurrent()
+            RepeatMode.ONE -> Unit
             RepeatMode.ALL -> {
-                currentIndex = (currentIndex + 1) % queueSongs.size.coerceAtLeast(1)
+                if (playOrder.isEmpty()) return
+                orderPosition = (orderPosition + 1) % playOrder.size
+                currentIndex = playOrder[orderPosition]
                 playCurrent()
             }
             RepeatMode.OFF -> {
-                if (currentIndex < queueSongs.lastIndex) {
-                    currentIndex++
+                if (orderPosition < playOrder.lastIndex) {
+                    orderPosition++
+                    currentIndex = playOrder[orderPosition]
                     playCurrent()
                 } else {
                     _state.value = _state.value.copy(isPlaying = false)
@@ -193,6 +218,8 @@ class DesktopPlaybackManager(
             reportPlaybackFailure(it)
             return
         }
+        // Keep VLCJ's single-track repeat flag in sync whenever we (re)start media.
+        runCatching { mediaPlayer.controls().setRepeat(_state.value.repeatMode == RepeatMode.ONE) }
         val started = runCatching { mediaPlayer.media().play(mediaMrl) }.getOrElse {
             reportPlaybackFailure(it)
             return
@@ -226,6 +253,7 @@ class DesktopPlaybackManager(
         queueSongs = queueSongs.toMutableList().apply { removeAt(index) }
         playOrder = queueSongs.indices.toList()
         if (currentIndex > index) currentIndex--
+        orderPosition = playOrder.indexOf(currentIndex).coerceAtLeast(0)
         _state.value = _state.value.copy(queue = queueSongs, currentIndex = currentIndex)
     }
 
@@ -283,6 +311,10 @@ class DesktopPlaybackManager(
             RepeatMode.ALL -> RepeatMode.OFF
         }
         _state.value = _state.value.copy(repeatMode = next)
+        // Prefer VLCJ's built-in single-track repeat so finished → stop → play stays on the
+        // native-safe executor and does not race our queue-advance path.
+        runCatching { player?.controls()?.setRepeat(next == RepeatMode.ONE) }
+            .onFailure(::reportPlaybackFailure)
     }
 
     override fun stop() {
@@ -300,7 +332,19 @@ class DesktopPlaybackManager(
     }
 }
 
+internal data class CreatedMediaPlayer(
+    val factory: MediaPlayerFactory,
+    val mediaPlayer: MediaPlayer,
+)
+
 internal object DesktopPlaybackSupport {
+    /**
+     * VLCJ's [uk.co.caprica.vlcj.player.base.MediaApi.play] treats strings matching `.+://.*` as
+     * locations and everything else as filesystem paths (`libvlc_media_new_path`). On Windows that
+     * means a native absolute path (`C:\...`) is correct; a `file:///` URI also works as a
+     * location. We validate the file exists, then pass the absolute path so local downloads open
+     * via the path API.
+     */
     fun resolveMediaMrl(localUri: String): Result<String> = runCatching {
         val parsed = URI(localUri)
         val file = if (parsed.scheme.equals("file", ignoreCase = true)) {
@@ -316,16 +360,48 @@ internal object DesktopPlaybackSupport {
         }
     }
 
-    internal fun configureBundledVlcRuntime() {
+    fun createMediaPlayer(): CreatedMediaPlayer {
+        val bundledVlc = findBundledVlcDirectory()
+        val args = factoryArguments(bundledVlc)
+        val factory = if (bundledVlc != null) {
+            configureBundledVlcRuntime(bundledVlc)
+            // Skip default discovery so a mismatched system VLC install cannot win over the
+            // runtime we ship in the Windows package. JNA loads libvlc from jna.library.path.
+            MediaPlayerFactory(null as NativeDiscovery?, *args)
+        } else {
+            MediaPlayerFactory(*args)
+        }
+        return CreatedMediaPlayer(factory, factory.mediaPlayers().newMediaPlayer())
+    }
+
+    internal fun factoryArguments(bundledVlc: File?): Array<String> {
+        val args = mutableListOf(
+            "--intf=dummy",
+            "--no-video-title-show",
+            "--quiet",
+        )
+        val plugins = bundledVlc?.resolve("plugins")
+        if (plugins != null && plugins.isDirectory) {
+            // libVLC needs an explicit plugin path when loaded from a non-standard directory;
+            // without it demux/codec plugins never load and downloaded audio won't play.
+            args += "--plugin-path=${plugins.absolutePath}"
+        }
+        return args.toTypedArray()
+    }
+
+    internal fun findBundledVlcDirectory(): File? {
         val resourcesDir = System.getProperty("compose.application.resources.dir")?.let(::File)
-        val bundledVlc = listOfNotNull(
+        return listOfNotNull(
             resourcesDir?.resolve("vlc"),
             resourcesDir,
             File(System.getProperty("user.dir"), "vlc"),
         ).firstOrNull { directory ->
             directory.resolve("libvlc.dll").isFile && directory.resolve("libvlccore.dll").isFile
-        } ?: return
+        }
+    }
 
+    internal fun configureBundledVlcRuntime(bundledVlc: File? = findBundledVlcDirectory()) {
+        if (bundledVlc == null) return
         val existing = System.getProperty("jna.library.path")
             ?.split(File.pathSeparator)
             ?.filter { it.isNotBlank() }

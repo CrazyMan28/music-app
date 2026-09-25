@@ -157,6 +157,8 @@ class AndroidPlaybackManager(
             artworkUrl = metadata.artworkUri?.toString() ?: artworkFor(id),
             isPlaying = c.isPlaying,
             currentIndex = c.currentMediaItemIndex,
+            shuffleEnabled = c.shuffleModeEnabled,
+            repeatMode = c.repeatMode.toRepeatMode(),
         )
         refreshPosition()
         if (c.isPlaying) startPositionTicker()
@@ -292,11 +294,19 @@ class AndroidPlaybackManager(
 
     override fun cycleRepeatMode() {
         val c = controller ?: return
-        c.repeatMode = when (c.repeatMode) {
+        if (!c.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)) {
+            Log.w(TAG, "Repeat mode command unavailable on media controller")
+            return
+        }
+        val next = when (c.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
             Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
             else -> Player.REPEAT_MODE_OFF
         }
+        c.repeatMode = next
+        // Optimistic UI update: MediaController applies setRepeatMode asynchronously over the
+        // session connection, and onRepeatModeChanged can lag or be dropped on some devices.
+        _state.value = _state.value.copy(repeatMode = next.toRepeatMode())
     }
 
     override fun stop() {
