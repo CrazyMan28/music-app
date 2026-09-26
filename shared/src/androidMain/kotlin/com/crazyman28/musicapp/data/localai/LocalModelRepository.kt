@@ -165,7 +165,9 @@ class LocalModelRepository(
             .addTag(ModelDownloadWorker.TAG)
             .addTag(ID_TAG_PREFIX + id)
             .build()
-        workManager.enqueueUniqueWork(uniqueName(id), ExistingWorkPolicy.KEEP, request)
+        // REPLACE so tapping Download/Retry after a stuck or failed model job actually runs.
+        // KEEP made the Models screen look broken the same way Search song downloads did.
+        workManager.enqueueUniqueWork(uniqueName(id), ExistingWorkPolicy.REPLACE, request)
     }
 
     /** Stops a download and throws away the partial file. */
