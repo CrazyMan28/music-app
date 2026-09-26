@@ -13,5 +13,6 @@ fun createDatabaseBuilder(): RoomDatabase.Builder<AppDatabase> {
 fun buildAppDatabase(): AppDatabase =
     createDatabaseBuilder()
         .setDriver(androidx.sqlite.driver.bundled.BundledSQLiteDriver())
-        .setQueryCoroutineContext(kotlinx.coroutines.Dispatchers.IO)
+        .setQueryCoroutineContext(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1))
+        .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         .build()
