@@ -38,7 +38,7 @@ class MistralClientImpl(
                 ChatMessage(role = "system", content = SONG_QUERY_SYSTEM_PROMPT.trim()),
                 ChatMessage(role = "user", content = userText),
             ),
-            responseFormat = ResponseFormat(),
+            responseFormat = ResponseFormat(type = "json_object"),
         )
 
         return try {
@@ -78,7 +78,7 @@ class MistralClientImpl(
                 ChatMessage(role = "user", content = userText),
             ),
             temperature = 0.7,
-            responseFormat = ResponseFormat(),
+            responseFormat = ResponseFormat(type = "json_object"),
         )
 
         return try {

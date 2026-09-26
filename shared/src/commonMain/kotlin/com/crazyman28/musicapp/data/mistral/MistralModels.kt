@@ -17,7 +17,8 @@ data class ChatMessage(
 @Serializable
 data class ToolCall(
     val id: String,
-    val type: String = "function",
+    /** Required by the API — do not give this a Kotlin default or encodeDefaults=false will omit it. */
+    val type: String,
     val function: ToolFunctionCall,
 )
 
@@ -29,7 +30,8 @@ data class ToolFunctionCall(
 
 @Serializable
 data class ChatTool(
-    val type: String = "function",
+    /** Required by the API — do not give this a Kotlin default or encodeDefaults=false will omit it. */
+    val type: String,
     val function: ChatToolFunction,
 )
 
@@ -40,9 +42,13 @@ data class ChatToolFunction(
     val parameters: JsonObject,
 )
 
+/**
+ * Mistral JSON-mode wrapper. [type] has no Kotlin default on purpose: with Ktor's
+ * `encodeDefaults = false`, a defaulted property would serialize as `{}` and break cloud AI.
+ */
 @Serializable
 data class ResponseFormat(
-    val type: String = "json_object",
+    val type: String,
 )
 
 @Serializable
@@ -106,3 +112,6 @@ fun booleanProp(description: String): JsonObject = JsonObject(
         "description" to kotlinx.serialization.json.JsonPrimitive(description),
     ),
 )
+
+fun functionTool(name: String, description: String, parameters: JsonObject): ChatTool =
+    ChatTool(type = "function", function = ChatToolFunction(name = name, description = description, parameters = parameters))

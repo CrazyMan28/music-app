@@ -1,8 +1,8 @@
 package com.crazyman28.musicapp.data.aichat
 
 import com.crazyman28.musicapp.data.mistral.ChatTool
-import com.crazyman28.musicapp.data.mistral.ChatToolFunction
 import com.crazyman28.musicapp.data.mistral.booleanProp
+import com.crazyman28.musicapp.data.mistral.functionTool
 import com.crazyman28.musicapp.data.mistral.integerProp
 import com.crazyman28.musicapp.data.mistral.stringProp
 import com.crazyman28.musicapp.data.mistral.toolParams
@@ -186,5 +186,5 @@ Rules:
     )
 
     private fun tool(name: String, description: String, parameters: kotlinx.serialization.json.JsonObject) =
-        ChatTool(function = ChatToolFunction(name = name, description = description, parameters = parameters))
+        functionTool(name = name, description = description, parameters = parameters)
 }
