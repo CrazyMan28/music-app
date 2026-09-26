@@ -1,5 +1,6 @@
 package com.crazyman28.musicapp.data.newpipe
 
+import com.crazyman28.musicapp.util.describe
 import com.crazyman28.musicapp.util.logError
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,9 +39,10 @@ class NewPipeStreamResolver() {
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             // Usually YouTube-side: bot checks, age/region restrictions, or signature cipher
-            // changes that need a newer NewPipeExtractor. The class name says which.
+            // changes that need a newer NewPipeExtractor. On desktop, NoClassDefFoundError
+            // often means the packaged JRE is missing a JDK module Rhino needs (jdk.dynalink).
             logError(TAG, "Couldn't resolve audio stream for $videoId", t)
-            StreamResolveResult.Failed("Couldn't resolve an audio stream: ${t.javaClass.simpleName}: ${t.message ?: "no message"}")
+            StreamResolveResult.Failed("Couldn't resolve an audio stream: ${t.describe()}")
         }
     }
 
