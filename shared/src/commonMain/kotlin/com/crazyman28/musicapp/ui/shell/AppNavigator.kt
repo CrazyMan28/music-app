@@ -13,6 +13,8 @@ interface AppNavigator {
     fun openArtist(name: String)
     fun openSearch(query: String? = null)
     fun openAi(prompt: String? = null)
+    fun openAiChat(chatId: Long, prompt: String? = null)
+    fun openAiDiscover(prompt: String? = null)
     fun openCandidatePicker()
     fun openSettings()
     fun openModels()

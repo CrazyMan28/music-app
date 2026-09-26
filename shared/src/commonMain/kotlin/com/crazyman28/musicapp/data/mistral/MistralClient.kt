@@ -44,6 +44,15 @@ interface MistralClient {
     suspend fun recommendSongs(userText: String): NetworkResult<AiRecommendations>
 
     /**
+     * Multi-turn chat with optional tools. Returns the assistant message (may include tool_calls).
+     * [responseFormat] is omitted so the model can return plain text or tool calls.
+     */
+    suspend fun chat(
+        messages: List<ChatMessage>,
+        tools: List<ChatTool>? = null,
+    ): NetworkResult<ChatMessage>
+
+    /**
      * Verifies [apiKey] (which may be unsaved) by listing models. Returns the chat-capable model
      * ids on success so Settings can offer them in the model picker.
      */
