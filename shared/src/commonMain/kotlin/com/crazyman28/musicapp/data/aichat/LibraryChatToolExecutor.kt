@@ -45,10 +45,7 @@ class LibraryChatToolExecutor(
                     args.long("playlist_id") ?: return missing("playlist_id"),
                     args.string("name").orEmpty(),
                 )
-                "delete_playlist" -> deletePlaylist(
-                    args.long("playlist_id") ?: return missing("playlist_id"),
-                    args.boolean("confirm") == true,
-                )
+                "delete_playlist" -> deletePlaylist(args.long("playlist_id") ?: return missing("playlist_id"))
                 "add_to_playlist" -> addToPlaylist(
                     args.long("playlist_id") ?: return missing("playlist_id"),
                     args.long("song_id") ?: return missing("song_id"),
@@ -57,10 +54,7 @@ class LibraryChatToolExecutor(
                     args.long("playlist_id") ?: return missing("playlist_id"),
                     args.long("song_id") ?: return missing("song_id"),
                 )
-                "delete_song" -> deleteSong(
-                    args.long("song_id") ?: return missing("song_id"),
-                    args.boolean("confirm") == true,
-                )
+                "delete_song" -> deleteSong(args.long("song_id") ?: return missing("song_id"))
                 "toggle_liked" -> toggleLiked(args.long("song_id") ?: return missing("song_id"))
                 "list_labels" -> listLabels()
                 "label_song" -> labelSong(
@@ -171,24 +165,20 @@ class LibraryChatToolExecutor(
         }.toString()
     }
 
-    private suspend fun deletePlaylist(id: Long, confirm: Boolean): String {
+    private suspend fun deletePlaylist(id: Long): String {
         val playlist = playlistRepository.playlist(id).first()
             ?: return errorJson("Playlist $id not found.")
         if (playlistRepository.isLikedPlaylist(id)) {
             return errorJson("Cannot delete the Liked Songs playlist.")
         }
-        if (!confirm) {
-            return buildJsonObject {
-                put("ok", false)
-                put("needs_confirm", true)
-                put("message", "Confirm deleting playlist \"${playlist.name}\" (id=$id) by calling again with confirm=true.")
-            }.toString()
-        }
-        playlistRepository.deletePlaylist(id)
+        // Never delete from a tool call alone — the chat UI must collect an explicit tap.
         return buildJsonObject {
-            put("ok", true)
-            put("deleted_playlist_id", id)
-            put("name", playlist.name)
+            put("ok", false)
+            put("needs_user_confirm", true)
+            put("action", "delete_playlist")
+            put("target_id", id)
+            put("label", playlist.name)
+            put("message", "Waiting for you to tap Confirm in the app to delete playlist \"${playlist.name}\".")
         }.toString()
     }
 
@@ -213,21 +203,16 @@ class LibraryChatToolExecutor(
         }.toString()
     }
 
-    private suspend fun deleteSong(songId: Long, confirm: Boolean): String {
+    private suspend fun deleteSong(songId: Long): String {
         val song = findSong(songId) ?: return errorJson("Song $songId not found.")
-        if (!confirm) {
-            return buildJsonObject {
-                put("ok", false)
-                put("needs_confirm", true)
-                put("message", "Confirm deleting \"${song.title}\" by ${song.artist} (id=$songId) with confirm=true.")
-            }.toString()
-        }
-        playlistRepository.deleteSongAndFile(song)
+        // Never delete from a tool call alone — the chat UI must collect an explicit tap.
         return buildJsonObject {
-            put("ok", true)
-            put("deleted_song_id", songId)
-            put("title", song.title)
-            put("artist", song.artist)
+            put("ok", false)
+            put("needs_user_confirm", true)
+            put("action", "delete_song")
+            put("target_id", songId)
+            put("label", "${song.title} · ${song.artist}")
+            put("message", "Waiting for you to tap Confirm in the app to delete \"${song.title}\" by ${song.artist}.")
         }.toString()
     }
 

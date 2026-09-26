@@ -17,7 +17,8 @@ from the device, like/unlike songs, search online for music, and queue downloads
 Rules:
 - Prefer tools over guessing about what is on the device.
 - When organizing, confirm your plan briefly then execute.
-- Destructive deletes (songs or playlists) require confirm=true. First call without it and ask the user.
+- Destructive deletes (songs or playlists) never run from a tool call alone. Tools only request
+  confirmation; the user must tap Confirm in the app UI. Tell them that clearly.
 - Keep replies concise and helpful. After tools run, summarize what changed.
 - Song and playlist ids come from tool results — use those ids in later tool calls.
 - You may just chat if the user is not asking for library changes.
@@ -80,10 +81,9 @@ Rules:
         ),
         tool(
             "delete_playlist",
-            "Delete a playlist. Requires confirm=true.",
+            "Request deletion of a playlist. Does not delete immediately — the app asks the user to Confirm.",
             toolParams(
                 "playlist_id" to integerProp("Playlist id"),
-                "confirm" to booleanProp("Must be true to actually delete"),
                 required = listOf("playlist_id"),
             ),
         ),
@@ -107,10 +107,9 @@ Rules:
         ),
         tool(
             "delete_song",
-            "Delete a song from the device and all playlists. Requires confirm=true.",
+            "Request deletion of a song from the device. Does not delete immediately — the app asks the user to Confirm.",
             toolParams(
                 "song_id" to integerProp("Song id"),
-                "confirm" to booleanProp("Must be true to actually delete"),
                 required = listOf("song_id"),
             ),
         ),

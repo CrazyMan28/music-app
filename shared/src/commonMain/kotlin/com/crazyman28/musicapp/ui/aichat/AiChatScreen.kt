@@ -68,9 +68,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.ai.AiReadiness
+import com.crazyman28.musicapp.data.aichat.PendingLibraryConfirm
 import com.crazyman28.musicapp.ui.common.PlatformBackHandler
 import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.EmptyState
+import com.crazyman28.musicapp.ui.components.GradientButton
 import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.SuggestionPill
 import com.crazyman28.musicapp.ui.components.TonalButton
@@ -158,6 +160,34 @@ fun AiChatScreen(
                 icon = Icons.Rounded.AutoAwesome,
                 tint = colors.danger,
                 modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
+            )
+        }
+
+        ui.pendingConfirm?.let { pending ->
+            val title = when (pending) {
+                is PendingLibraryConfirm.DeleteSong -> "Delete song?"
+                is PendingLibraryConfirm.DeletePlaylist -> "Delete playlist?"
+            }
+            InfoBanner(
+                title = title,
+                text = pending.label,
+                icon = Icons.Rounded.AutoAwesome,
+                tint = colors.warning,
+                modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        TonalButton(
+                            text = "Cancel",
+                            onClick = viewModel::dismissPendingConfirm,
+                            contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
+                        )
+                        GradientButton(
+                            text = "Confirm",
+                            onClick = viewModel::confirmPendingDelete,
+                            contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
+                        )
+                    }
+                },
             )
         }
 

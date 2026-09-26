@@ -61,6 +61,12 @@ class ChatRepository(
         return id
     }
 
+    suspend fun deleteMessage(id: Long) = messageDao.deleteById(id)
+
+    /** Drops a failed/incomplete turn starting at [fromMessageId] (inclusive). */
+    suspend fun deleteFromMessage(sessionId: Long, fromMessageId: Long) =
+        messageDao.deleteFromId(sessionId, fromMessageId)
+
     suspend fun listMessages(sessionId: Long): List<ChatMessageEntity> = messageDao.listForSession(sessionId)
 
     suspend fun findSession(id: Long): ChatSessionEntity? = sessionDao.findById(id)

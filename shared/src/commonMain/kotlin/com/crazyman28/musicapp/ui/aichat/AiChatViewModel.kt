@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.crazyman28.musicapp.data.ai.AiReadiness
 import com.crazyman28.musicapp.data.ai.SongAi
 import com.crazyman28.musicapp.data.aichat.LibraryChatAssistant
+import com.crazyman28.musicapp.data.aichat.PendingLibraryConfirm
 import com.crazyman28.musicapp.data.db.ChatMessageEntity
 import com.crazyman28.musicapp.data.db.ChatSessionEntity
 import com.crazyman28.musicapp.data.repository.ChatRepository
+import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.SecurePrefs
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -28,6 +31,7 @@ data class AiChatUiState(
     val error: String? = null,
     val readiness: AiReadiness = AiReadiness.MissingKey,
     val canSend: Boolean = false,
+    val pendingConfirm: PendingLibraryConfirm? = null,
 )
 
 class AiChatViewModel(
@@ -37,6 +41,7 @@ class AiChatViewModel(
     private val songAi: SongAi,
     private val securePrefs: SecurePrefs,
     private val appPreferences: AppPreferences,
+    private val playlistRepository: PlaylistRepository,
 ) : ViewModel() {
     val sessionId: Long = checkNotNull(savedStateHandle[Destination.AiChat.ARG_CHAT_ID])
 
@@ -54,7 +59,6 @@ class AiChatViewModel(
         viewModelScope.launch {
             songAi.readinessUpdates().collect { refreshReadiness() }
         }
-        // Deep-link prompt from Search / Library "open AI" can arrive as an initial draft.
         savedStateHandle.get<String>(Destination.AiChat.ARG_PROMPT)
             ?.takeIf { it.isNotBlank() }
             ?.let { draft ->
@@ -70,7 +74,6 @@ class AiChatViewModel(
 
     fun refreshReadiness() {
         val readiness = when (appPreferences.aiEngine.value) {
-            // Library chat needs Mistral tool calling; on-device models don't support tools yet.
             AiEngine.ON_DEVICE -> if (securePrefs.mistralApiKey == null) AiReadiness.MissingKey else AiReadiness.Ready(AiEngine.CLOUD, null)
             AiEngine.CLOUD -> songAi.readiness()
         }
@@ -88,10 +91,13 @@ class AiChatViewModel(
             return
         }
         viewModelScope.launch {
-            _ui.update { it.copy(sending = true, error = null, input = "", canSend = false) }
+            _ui.update { it.copy(sending = true, error = null, input = "", canSend = false, pendingConfirm = null) }
             when (val result = assistant.sendUserMessage(sessionId, text)) {
-                is NetworkResult.Success -> _ui.update { it.copy(sending = false) }
+                is NetworkResult.Success -> _ui.update {
+                    it.copy(sending = false, pendingConfirm = result.data.pendingConfirm)
+                }
                 is NetworkResult.Error -> _ui.update {
+                    // User row was rolled back on first-call failure, so restore the draft.
                     it.copy(sending = false, error = result.message, input = text)
                 }
                 is NetworkResult.Loading -> _ui.update { it.copy(sending = false) }
@@ -100,9 +106,36 @@ class AiChatViewModel(
         }
     }
 
+    fun dismissPendingConfirm() = _ui.update { it.copy(pendingConfirm = null) }
+
+    /** Explicit user tap — the only path that actually deletes. */
+    fun confirmPendingDelete() {
+        val pending = _ui.value.pendingConfirm ?: return
+        viewModelScope.launch {
+            val summary = try {
+                when (pending) {
+                    is PendingLibraryConfirm.DeleteSong -> {
+                        val song = playlistRepository.allSongs().first().firstOrNull { it.id == pending.targetId }
+                            ?: error("Song not found.")
+                        playlistRepository.deleteSongAndFile(song)
+                        "Deleted “${song.title}” from this device."
+                    }
+                    is PendingLibraryConfirm.DeletePlaylist -> {
+                        playlistRepository.deletePlaylist(pending.targetId)
+                        "Deleted playlist “${pending.label}”."
+                    }
+                }
+            } catch (t: Throwable) {
+                _ui.update { it.copy(error = t.message ?: "Couldn't delete.", pendingConfirm = null) }
+                return@launch
+            }
+            chatRepository.appendMessage(sessionId, role = "assistant", content = summary)
+            _ui.update { it.copy(pendingConfirm = null) }
+        }
+    }
+
     fun clearError() = _ui.update { it.copy(error = null) }
 
-    /** Visible chat bubbles: hide raw tool payloads; surface a short tool chip instead. */
     fun visibleMessages(all: List<ChatMessageEntity>): List<VisibleChatMessage> {
         val out = ArrayList<VisibleChatMessage>(all.size)
         for (msg in all) {

@@ -83,7 +83,7 @@ val desktopModule = module {
 
     viewModel { ArtistViewModel(get(), get(), get()) }
     viewModel { AiChatListViewModel(get()) }
-    viewModel { AiChatViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { AiChatViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { AskViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { CandidatePickerViewModel(get(), get(), get(), get(), get()) }
     viewModel { SongActionsViewModel(get(), get()) }
