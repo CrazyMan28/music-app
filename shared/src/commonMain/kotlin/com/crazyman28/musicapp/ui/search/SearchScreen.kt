@@ -289,6 +289,7 @@ fun SearchScreen(
                                 onDownload = { notifications?.requestIfNeeded(); viewModel.download(candidate) },
                                 onPlay = viewModel::play,
                                 onCancel = viewModel::cancel,
+                                onRetry = { notifications?.requestIfNeeded(); viewModel.retryDownload(it) },
                             )
                         }
                     }

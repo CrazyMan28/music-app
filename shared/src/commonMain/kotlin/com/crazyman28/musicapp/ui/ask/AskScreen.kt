@@ -338,6 +338,7 @@ fun AskScreen(
                                     onDownload = { notifications?.requestIfNeeded(); viewModel.download(rec) },
                                     onPlay = viewModel::play,
                                     onCancel = viewModel::cancel,
+                                    onRetry = { notifications?.requestIfNeeded(); viewModel.retryDownload(it) },
                                 )
                             }
                         },

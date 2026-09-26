@@ -12,6 +12,7 @@ import com.crazyman28.musicapp.data.model.CandidateSource
 import com.crazyman28.musicapp.data.model.DownloadItem
 import com.crazyman28.musicapp.data.model.DownloadState
 import com.crazyman28.musicapp.data.model.SongCandidate
+import com.crazyman28.musicapp.data.model.bestPerVideoId
 import com.crazyman28.musicapp.data.settings.KeyValueStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +56,11 @@ class AndroidDownloadRepository(
             .apply { targetPlaylistId?.let { addTag(DownloadTags.playlistTag(it)) } }
             .build()
 
-        val policy = if (appendIfPending) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        // KEEP silently drops a new request whenever unfinished unique work still exists.
+        // That makes Search/Ask "Download" / Failed→Retry look dead after a stuck ENQUEUED
+        // job or when an older FAILED WorkInfo is still tagged. REPLACE matches what users
+        // expect from an explicit tap; batch importers pass appendIfPending=true instead.
+        val policy = if (appendIfPending) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
         workManager.enqueueUniqueWork(uniqueWorkName, policy, request)
         return uniqueWorkName
     }
@@ -67,6 +72,7 @@ class AndroidDownloadRepository(
         observeAllDownloads().map { infos ->
             infos.sortedByDescending { DownloadTags.enqueuedAtFrom(it.tags) ?: Long.MIN_VALUE }
                 .mapNotNull { it.toDownloadItem() }
+                .bestPerVideoId()
         }
 
     override fun cancel(videoId: String) {
@@ -75,6 +81,8 @@ class AndroidDownloadRepository(
 
     override fun retry(item: DownloadItem) {
         dismiss(item.workId)
+        // Cancel first so REPLACE isn't racing a still-running attempt the UI no longer shows.
+        cancel(item.videoId)
         startDownload(
             candidate = SongCandidate(
                 videoId = item.videoId,

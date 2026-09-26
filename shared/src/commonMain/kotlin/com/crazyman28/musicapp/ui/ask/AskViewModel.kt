@@ -239,6 +239,8 @@ class AskViewModel(
 
     fun cancel(item: DownloadItem) = downloadRepository.cancel(item.videoId)
 
+    fun retryDownload(item: DownloadItem) = downloadRepository.retry(item)
+
     fun play(song: SongEntity) = playbackManager.playSong(listOf(song), 0)
 
     /** Sends one suggestion to the classic "pick the right version" screen. */

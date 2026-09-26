@@ -62,6 +62,7 @@ fun DownloadActionButton(
     onCancel: (DownloadItem) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onRetry: ((DownloadItem) -> Unit)? = null,
 ) {
     val colors = MusicTheme.colors
     AnimatedContent(
@@ -97,7 +98,9 @@ fun DownloadActionButton(
             is Availability.Failed -> CircleIconButton(
                 icon = Icons.Rounded.Refresh,
                 contentDescription = "Retry download of $title",
-                onClick = onDownload,
+                // Prefer onRetry so callers can cancelUniqueWork + REPLACE; falling back to
+                // onDownload still works now that startDownload uses REPLACE by default.
+                onClick = { onRetry?.invoke(state.item) ?: onDownload() },
                 filled = true,
                 container = colors.danger.copy(alpha = 0.15f),
                 tint = colors.danger,
