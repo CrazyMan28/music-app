@@ -14,6 +14,16 @@ sealed class Destination(val route: String) {
         const val BASE = "ask"
         fun routeFor(prompt: String? = null) = if (prompt.isNullOrBlank()) BASE else "ask?prompt=${percentEncode(prompt)}"
     }
+    /** Chat list (AI tab). */
+    data object AiChatList : Destination("aichat")
+    /** Single chat conversation. Optional [prompt] seeds the composer. */
+    data object AiChat : Destination("aichat/{chatId}?prompt={prompt}") {
+        const val ARG_CHAT_ID = "chatId"
+        const val ARG_PROMPT = "prompt"
+        fun routeFor(chatId: Long, prompt: String? = null): String =
+            if (prompt.isNullOrBlank()) "aichat/$chatId"
+            else "aichat/$chatId?prompt=${percentEncode(prompt)}"
+    }
     data object CandidatePicker : Destination("candidates")
     data object Library : Destination("library")
     data object Search : Destination("search?query={query}") {

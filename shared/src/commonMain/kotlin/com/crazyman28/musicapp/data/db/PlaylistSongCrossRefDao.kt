@@ -26,6 +26,16 @@ interface PlaylistSongCrossRefDao {
 
     @Query(
         """
+        SELECT songs.* FROM songs
+        INNER JOIN playlist_song_cross_ref ON songs.id = playlist_song_cross_ref.songId
+        WHERE playlist_song_cross_ref.playlistId = :playlistId
+        ORDER BY playlist_song_cross_ref.position ASC
+        """,
+    )
+    suspend fun getSongsForPlaylistOnce(playlistId: Long): List<SongEntity>
+
+    @Query(
+        """
         SELECT playlists.* FROM playlists
         INNER JOIN playlist_song_cross_ref ON playlists.id = playlist_song_cross_ref.playlistId
         WHERE playlist_song_cross_ref.songId = :songId

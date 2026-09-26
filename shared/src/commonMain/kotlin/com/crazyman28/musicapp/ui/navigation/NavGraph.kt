@@ -17,6 +17,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.crazyman28.musicapp.ui.aichat.AiChatListScreen
+import com.crazyman28.musicapp.ui.aichat.AiChatScreen
 import com.crazyman28.musicapp.ui.artist.ArtistScreen
 import com.crazyman28.musicapp.ui.ask.AskScreen
 import com.crazyman28.musicapp.ui.candidates.CandidatePickerScreen
@@ -61,12 +63,27 @@ fun MusicAppNavGraph(
         ) {
             SearchScreen()
         }
+        composable(Destination.AiChatList.route) {
+            AiChatListScreen()
+        }
+        composable(
+            route = Destination.AiChat.route,
+            arguments = listOf(
+                navArgument(Destination.AiChat.ARG_CHAT_ID) { type = NavType.LongType },
+                navArgument(Destination.AiChat.ARG_PROMPT) { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+            enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = popEnter, popExitTransition = popExit,
+        ) {
+            AiChatScreen(onBack = { navController.popBackStack() })
+        }
         composable(
             route = Destination.Ask.route,
             arguments = listOf(navArgument(Destination.Ask.ARG_PROMPT) { type = NavType.StringType; nullable = true; defaultValue = null }),
+            enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = popEnter, popExitTransition = popExit,
         ) {
             AskScreen(
                 onCandidatesReady = { navController.navigate(Destination.CandidatePicker.route) },
+                onBack = { navController.popBackStack() },
             )
         }
         composable(

@@ -5,6 +5,8 @@ import com.crazyman28.musicapp.data.db.buildAppDatabase
 import com.crazyman28.musicapp.data.ai.AndroidOnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.OnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.SongAi
+import com.crazyman28.musicapp.data.aichat.LibraryChatAssistant
+import com.crazyman28.musicapp.data.aichat.LibraryChatToolExecutor
 import com.crazyman28.musicapp.data.backup.BackupRepository
 import com.crazyman28.musicapp.data.db.AppDatabase
 import com.crazyman28.musicapp.data.download.DownloadNotifications
@@ -18,8 +20,10 @@ import com.crazyman28.musicapp.data.network.AppHttpClient
 import com.crazyman28.musicapp.data.newpipe.NewPipeSearchSource
 import com.crazyman28.musicapp.data.newpipe.NewPipeStreamResolver
 import com.crazyman28.musicapp.data.repository.AndroidDownloadRepository
+import com.crazyman28.musicapp.data.repository.ChatRepository
 import com.crazyman28.musicapp.data.repository.DownloadRepository
 import androidx.work.WorkManager
+import com.crazyman28.musicapp.data.repository.LabelRepository
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.repository.SongSearchRepository
 import com.crazyman28.musicapp.data.repository.SongSearchRepositoryImpl
@@ -35,6 +39,8 @@ import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
 import com.crazyman28.musicapp.playback.AndroidPlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackManager
+import com.crazyman28.musicapp.ui.aichat.AiChatListViewModel
+import com.crazyman28.musicapp.ui.aichat.AiChatViewModel
 import com.crazyman28.musicapp.ui.ask.AskViewModel
 import com.crazyman28.musicapp.ui.artist.ArtistViewModel
 import com.crazyman28.musicapp.ui.candidates.CandidatePickerViewModel
@@ -58,6 +64,9 @@ val appModule = module {
     single { get<AppDatabase>().songDao() }
     single { get<AppDatabase>().playlistDao() }
     single { get<AppDatabase>().playlistSongCrossRefDao() }
+    single { get<AppDatabase>().chatSessionDao() }
+    single { get<AppDatabase>().chatMessageDao() }
+    single { get<AppDatabase>().labelDao() }
 
     single<OkHttpClient> { AppHttpClient.instance }
 
@@ -71,6 +80,10 @@ val appModule = module {
     single<YouTubeSearchRepository> { YouTubeSearchRepositoryImpl(get()) }
     single<SongSearchRepository> { SongSearchRepositoryImpl(get(), get()) }
     single { PlaylistRepository(get(), get(), get(), get()) }
+    single { ChatRepository(get(), get()) }
+    single { LabelRepository(get(), get()) }
+    single { LibraryChatToolExecutor(get(), get(), get(), get()) }
+    single { LibraryChatAssistant(get(), get(), get()) }
     single { WorkManager.getInstance(get()) }
     single<DownloadRepository> { AndroidDownloadRepository(get(), get()) }
     single<SpotifyImportRepository> { AndroidSpotifyImportRepository(get()) }
@@ -87,6 +100,8 @@ val appModule = module {
     worker { params -> SpotifyImportWorker(params.get(), params.get(), get(), get(), get(), get(), get()) }
 
     viewModel { ArtistViewModel(get(), get(), get()) }
+    viewModel { AiChatListViewModel(get()) }
+    viewModel { AiChatViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { AskViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { CandidatePickerViewModel(get(), get(), get(), get(), get()) }
     viewModel { SongActionsViewModel(get(), get()) }

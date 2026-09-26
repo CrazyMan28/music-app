@@ -175,12 +175,15 @@ private class ShellNavigator(
         }
     }
     override fun openAi(prompt: String?) {
-        if (prompt.isNullOrBlank()) navController.navigateToTab(Destination.Ask.BASE)
-        else navController.navigate(Destination.Ask.routeFor(prompt)) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = false }
+        // Discovery / identify still lives on Ask; the AI tab is the resumable library chat.
+        navController.navigate(Destination.Ask.routeFor(prompt)) {
             launchSingleTop = true
         }
     }
+    override fun openAiChat(chatId: Long, prompt: String?) {
+        navController.navigate(Destination.AiChat.routeFor(chatId, prompt))
+    }
+    override fun openAiDiscover(prompt: String?) = openAi(prompt)
     override fun openCandidatePicker() = navController.navigate(Destination.CandidatePicker.route)
     override fun openSettings() = navController.navigateToTab(Destination.Settings.route)
     override fun openModels() = navController.navigate(Destination.Models.route)

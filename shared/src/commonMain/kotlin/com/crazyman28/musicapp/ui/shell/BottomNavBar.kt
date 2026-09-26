@@ -59,7 +59,7 @@ data class TopLevelTab(
 val TopLevelTabs = listOf(
     TopLevelTab(Destination.Library.route, Destination.Library.route, "Library", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
     TopLevelTab(Destination.Search.route, Destination.Search.BASE, "Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    TopLevelTab(Destination.Ask.route, Destination.Ask.BASE, "AI", Icons.Outlined.AutoAwesome, Icons.Rounded.AutoAwesome),
+    TopLevelTab(Destination.AiChatList.route, Destination.AiChatList.route, "AI", Icons.Outlined.AutoAwesome, Icons.Rounded.AutoAwesome),
     TopLevelTab(Destination.Settings.route, Destination.Settings.route, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
 

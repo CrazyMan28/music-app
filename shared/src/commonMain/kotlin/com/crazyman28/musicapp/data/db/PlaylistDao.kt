@@ -19,6 +19,19 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun getAllPlaylists(): Flow<List<PlaylistEntity>>
 
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    suspend fun getAllOnce(): List<PlaylistEntity>
+
+    @Query(
+        """
+        SELECT * FROM playlists
+        WHERE name LIKE '%' || :query || '%' COLLATE NOCASE
+        ORDER BY createdAt DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun search(query: String, limit: Int = 40): List<PlaylistEntity>
+
     @Query("SELECT * FROM playlists WHERE name = :name ORDER BY createdAt ASC LIMIT 1")
     suspend fun findByName(name: String): PlaylistEntity?
 

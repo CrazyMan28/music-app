@@ -14,7 +14,7 @@ object AppKtorClient {
             engine { preconfigured = AppHttpClient.instance }
             expectSuccess = false
             install(ContentNegotiation) {
-                json(Json { ignoreUnknownKeys = true; isLenient = true })
+                json(Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = false; explicitNulls = false })
             }
         }
     }

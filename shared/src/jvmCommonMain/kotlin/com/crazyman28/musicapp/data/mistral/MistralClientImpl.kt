@@ -38,6 +38,7 @@ class MistralClientImpl(
                 ChatMessage(role = "system", content = SONG_QUERY_SYSTEM_PROMPT.trim()),
                 ChatMessage(role = "user", content = userText),
             ),
+            responseFormat = ResponseFormat(),
         )
 
         return try {
@@ -77,6 +78,7 @@ class MistralClientImpl(
                 ChatMessage(role = "user", content = userText),
             ),
             temperature = 0.7,
+            responseFormat = ResponseFormat(),
         )
 
         return try {
@@ -93,6 +95,46 @@ class MistralClientImpl(
             val parsed = MistralRecommendationParser.parse(content)
                 ?: return NetworkResult.Error("Couldn't understand Mistral's response. Try rephrasing.")
             NetworkResult.Success(parsed)
+        } catch (t: Throwable) {
+            NetworkResult.Error("Network error talking to Mistral: ${t.message}", t)
+        }
+    }
+
+    override suspend fun chat(
+        messages: List<ChatMessage>,
+        tools: List<ChatTool>?,
+    ): NetworkResult<ChatMessage> {
+        val apiKey = securePrefs.mistralApiKey
+            ?: return NetworkResult.Error("Set your Mistral API key in Settings first.")
+
+        val request = ChatCompletionRequest(
+            model = securePrefs.mistralModel,
+            messages = messages,
+            temperature = 0.4,
+            responseFormat = null,
+            tools = tools,
+            toolChoice = if (tools.isNullOrEmpty()) null else "auto",
+        )
+
+        return try {
+            val response = client.post("${MISTRAL_BASE_URL}v1/chat/completions") {
+                header("Authorization", "Bearer $apiKey")
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+            if (!response.status.isSuccess()) {
+                val body = response.bodyAsText()
+                return NetworkResult.Error(
+                    if (response.status.value == 429) {
+                        describeHttpError(429)
+                    } else {
+                        "Mistral request failed (HTTP ${response.status.value}): $body"
+                    },
+                )
+            }
+            val message = response.body<ChatCompletionResponse>().choices.firstOrNull()?.message
+                ?: return NetworkResult.Error("Mistral returned no content.")
+            NetworkResult.Success(message)
         } catch (t: Throwable) {
             NetworkResult.Error("Network error talking to Mistral: ${t.message}", t)
         }

@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -151,6 +152,7 @@ private val ThinkingLines = listOf("Reading the vibe…", "Digging through crate
 @Composable
 fun AskScreen(
     onCandidatesReady: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: AskViewModel = koinViewModel(),
 ) {
@@ -173,6 +175,9 @@ fun AskScreen(
     var showSaveAll by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.refreshKeyState() }
+    if (onBack != null) {
+        com.crazyman28.musicapp.ui.common.PlatformBackHandler(onBack = onBack)
+    }
 
     fun send() {
         keyboard?.hide()
@@ -194,6 +199,7 @@ fun AskScreen(
                 engineLabel = (uiState.readiness as? AiReadiness.Ready)?.let { r -> if (r.engine == AiEngine.ON_DEVICE) r.modelName ?: "On-device" else "Mistral" },
                 onDevice = uiState.onDevice,
                 onEngineClick = { if (uiState.onDevice) navigator.openModels() else navigator.openSettings() },
+                onBack = onBack,
             )
         }
         when (uiState.readiness) {
@@ -397,7 +403,13 @@ fun AskScreen(
 }
 
 @Composable
-private fun AiHero(compact: Boolean, engineLabel: String?, onDevice: Boolean, onEngineClick: () -> Unit) {
+private fun AiHero(
+    compact: Boolean,
+    engineLabel: String?,
+    onDevice: Boolean,
+    onEngineClick: () -> Unit,
+    onBack: (() -> Unit)? = null,
+) {
     val colors = MusicTheme.colors
     Box(
         Modifier
@@ -413,6 +425,14 @@ private fun AiHero(compact: Boolean, engineLabel: String?, onDevice: Boolean, on
                 .padding(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.lg, bottom = Spacing.sm),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    CircleIconButton(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        "Back",
+                        onClick = onBack,
+                        modifier = Modifier.padding(end = Spacing.xs),
+                    )
+                }
                 Box(Modifier.size(28.dp).clip(Shapes.pill).background(colors.accentGradient), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                 }

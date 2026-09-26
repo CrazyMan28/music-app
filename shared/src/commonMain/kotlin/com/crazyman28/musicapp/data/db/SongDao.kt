@@ -21,6 +21,20 @@ interface SongDao {
     @Query("SELECT * FROM songs ORDER BY addedAt DESC")
     fun getAll(): Flow<List<SongEntity>>
 
+    @Query("SELECT * FROM songs ORDER BY addedAt DESC")
+    suspend fun getAllOnce(): List<SongEntity>
+
+    @Query(
+        """
+        SELECT * FROM songs
+        WHERE title LIKE '%' || :query || '%' COLLATE NOCASE
+           OR artist LIKE '%' || :query || '%' COLLATE NOCASE
+        ORDER BY addedAt DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun search(query: String, limit: Int = 40): List<SongEntity>
+
     @Query("SELECT * FROM songs WHERE sourceVideoId = :sourceVideoId LIMIT 1")
     suspend fun findBySourceVideoId(sourceVideoId: String): SongEntity?
 
