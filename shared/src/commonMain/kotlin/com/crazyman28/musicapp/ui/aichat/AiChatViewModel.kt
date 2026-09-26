@@ -73,9 +73,11 @@ class AiChatViewModel(
     }
 
     fun refreshReadiness() {
-        val readiness = when (appPreferences.aiEngine.value) {
-            AiEngine.ON_DEVICE -> if (securePrefs.mistralApiKey == null) AiReadiness.MissingKey else AiReadiness.Ready(AiEngine.CLOUD, null)
-            AiEngine.CLOUD -> songAi.readiness()
+        // Library chat needs Mistral tool calling. On-device models still work via Discover songs.
+        val readiness = if (securePrefs.mistralApiKey == null) {
+            AiReadiness.MissingKey
+        } else {
+            AiReadiness.Ready(AiEngine.CLOUD, null)
         }
         val canSend = readiness is AiReadiness.Ready &&
             _ui.value.input.isNotBlank() &&

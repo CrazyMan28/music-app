@@ -138,16 +138,23 @@ fun AiChatScreen(
         when (ui.readiness) {
             AiReadiness.MissingKey -> InfoBanner(
                 title = "Connect Mistral",
-                text = "Library chat needs a Mistral API key for tool calling.",
+                text = "Library chat needs a Mistral API key. On-device models still work in Discover songs.",
                 icon = Icons.Rounded.Key,
                 tint = colors.warning,
                 modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
                 trailing = {
-                    TonalButton(
-                        text = "Settings",
-                        onClick = { navigator.openSettings() },
-                        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        TonalButton(
+                            text = "Discover",
+                            onClick = { navigator.openAiDiscover() },
+                            contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        )
+                        TonalButton(
+                            text = "Settings",
+                            onClick = { navigator.openSettings() },
+                            contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        )
+                    }
                 },
             )
             AiReadiness.MissingModel -> Unit
