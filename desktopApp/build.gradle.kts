@@ -6,6 +6,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+kotlin {
+    // Keep the jvmMain/jvmTest layout used by the Windows port while using the Kotlin JVM plugin
+    // (which defaults to src/main and src/test only).
+    sourceSets {
+        named("main") {
+            kotlin.srcDir("src/jvmMain/kotlin")
+        }
+        named("test") {
+            kotlin.srcDir("src/jvmTest/kotlin")
+        }
+    }
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
@@ -14,6 +27,10 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.okhttp.core)
+
+    testImplementation(kotlin("test"))
+    // shared keeps NewPipeExtractor as implementation; tests that exercise JS decryption need it.
+    testImplementation(libs.newpipe.extractor)
 }
 
 compose.desktop {
@@ -23,7 +40,21 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MusicApp"
-            packageVersion = "0.1.2"
+            packageVersion = "0.1.3"
+            // jlink only ships modules it can prove are needed. NewPipeExtractor runs YouTube
+            // signature/nsig decryption through Mozilla Rhino, which needs jdk.dynalink at
+            // runtime - without it, some songs fail with NoClassDefFoundError while others
+            // (no cipher) still download. Keep this list in sync with:
+            //   ./gradlew :desktopApp:suggestRuntimeModules
+            modules(
+                "java.instrument",
+                "java.management",
+                "java.net.http",
+                "java.prefs",
+                "java.scripting",
+                "jdk.dynalink",
+                "jdk.unsupported",
+            )
             windows {
                 menuGroup = "MusicApp"
                 shortcut = true

@@ -17,6 +17,9 @@ import org.koin.core.context.startKoin
 
 fun main() {
     val koin = startKoin { modules(desktopModule) }.koin
+    // Must run before any search/download: NewPipeExtractor (and Rhino JS decryption) needs
+    // a one-time init. Packaged Windows builds also need jdk.dynalink in the jlink image -
+    // see desktopApp nativeDistributions.modules.
     NewPipeInit.ensureInitialized()
     val appPreferences = koin.get<AppPreferences>()
 

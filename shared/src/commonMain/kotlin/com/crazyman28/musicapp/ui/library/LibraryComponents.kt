@@ -217,6 +217,14 @@ fun DownloadCard(
 /** Keep error copy short on a card; the full message is still announced via stateDescription. */
 private fun friendlyError(message: String): String = when {
     message.contains("HTTP", ignoreCase = true) -> "Couldn't download - tap retry"
+    // Keep the missing class name visible - truncating after "NoClassDefFoundError:" hides the cause.
+    message.contains("NoClassDefFoundError", ignoreCase = true) ->
+        message.substringAfter("NoClassDefFoundError:")
+            .trim()
+            .removePrefix(":")
+            .trim()
+            .ifBlank { message }
+            .let { detail -> "Missing runtime class: ${detail.take(48)}${if (detail.length > 48) "…" else ""}" }
     message.length > 60 -> message.take(57) + "…"
     else -> message
 }
