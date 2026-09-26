@@ -158,6 +158,8 @@ class SearchViewModel(
 
     fun cancel(item: DownloadItem) = downloadRepository.cancel(item.videoId)
 
+    fun retryDownload(item: DownloadItem) = downloadRepository.retry(item)
+
     fun play(song: SongEntity) = playbackManager.playSong(listOf(song), 0)
 
     /** Hands a result to the classic ranked "pick the right version" screen. */

@@ -22,3 +22,6 @@
 *.jks
 key.properties
 local.env
+
+local.properties
+.android-sdk/

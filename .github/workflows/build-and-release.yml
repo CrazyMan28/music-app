@@ -1,6 +1,7 @@
-name: Build and release APK
+name: CI
 
 on:
+  pull_request:
   push:
     branches:
       - main
@@ -12,11 +13,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-and-release-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Runs on every PR and push — the checks that show up on the PR page.
+  test:
+    name: Unit tests & debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -40,17 +43,54 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      # App JVM unit tests (download tags, import status, local model helpers).
+      - name: App unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      # Shared KMP tests: ranking, Mistral JSON encoding, download dedupe, backup codecs.
+      # commonTest is executed via the desktop JVM target (android host tests are not enabled).
+      - name: Shared desktop unit tests
+        run: ./gradlew :shared:desktopTest --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+  # Full release packaging only on mainline pushes (not on every PR).
+  release-android:
+    name: Release Android APK
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Install Android SDK platform 37
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Create GitHub Release with APK
         uses: softprops/action-gh-release@v2
@@ -62,7 +102,9 @@ jobs:
           files: app/build/outputs/apk/debug/*.apk
 
   build-windows:
-    needs: build
+    name: Windows package
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: test
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -105,9 +147,6 @@ jobs:
           if ($null -eq $vlcDirectory) {
             throw "The VLC archive did not contain an extracted directory."
           }
-          # Compose's native distribution resource root expects OS-independent
-          # files under the `common` subdirectory. Those files are copied into
-          # the packaged app's resources directory without the `common` level.
           $appResources = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/common/vlc'
           New-Item -ItemType Directory -Force -Path $appResources | Out-Null
           Copy-Item -Path (Join-Path $vlcDirectory.FullName '*') -Destination $appResources -Recurse -Force
