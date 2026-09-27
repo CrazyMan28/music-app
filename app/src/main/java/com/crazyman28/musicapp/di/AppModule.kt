@@ -53,6 +53,7 @@ import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
 import okhttp3.OkHttpClient
+import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.worker
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -95,9 +96,13 @@ val appModule = module {
     single<OnDeviceAiEngine> { AndroidOnDeviceAiEngine(get(), get()) }
     single { SongAi(get(), get(), get(), get()) }
 
-    worker { params -> DownloadWorker(params.get(), params.get(), get(), get(), get(), get()) }
-    worker { params -> ModelDownloadWorker(params.get(), params.get(), get(), get(), get()) }
-    worker { params -> SpotifyImportWorker(params.get(), params.get(), get(), get(), get(), get(), get()) }
+    // KoinWorkerFactory only passes parametersOf(workerParameters) - the Context is NOT in params.
+    // Asking params for it throws, WorkManager can't build the worker, and every song/model
+    // download fails before doWork() runs ("The download never started"). Take the Context
+    // from Koin instead; WorkerModuleTest guards this.
+    worker { params -> DownloadWorker(androidContext(), params.get(), get(), get(), get(), get()) }
+    worker { params -> ModelDownloadWorker(androidContext(), params.get(), get(), get(), get()) }
+    worker { params -> SpotifyImportWorker(androidContext(), params.get(), get(), get(), get(), get(), get()) }
 
     viewModel { ArtistViewModel(get(), get(), get()) }
     viewModel { AiChatListViewModel(get()) }
