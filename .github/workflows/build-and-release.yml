@@ -56,10 +56,14 @@ jobs:
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Upload APK build artifact
+        # Convenience copy only (releases attach the APK themselves) - don't fail CI when the
+        # account's artifact storage quota is full.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3
 
   # Full release packaging only on mainline pushes (not on every PR).
   release-android:
@@ -191,9 +195,11 @@ jobs:
           Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
 
       - name: Upload Windows installers
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: music-app-windows
+          retention-days: 3
           path: |
             desktopApp/build/compose/binaries/main-release/msi/*.msi
             desktopApp/build/compose/binaries/main-release/exe/*.exe
