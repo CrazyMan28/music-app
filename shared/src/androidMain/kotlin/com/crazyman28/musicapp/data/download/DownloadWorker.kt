@@ -59,7 +59,7 @@ class DownloadWorker(
                 return@withContext Result.success(workDataOf(KEY_TITLE to displayTitle, KEY_RESULT_SONG_ID to existing.id))
             }
 
-            val resolved = streamResolver.resolveAudioStream(videoId)
+            val resolved = streamResolver.resolveAudioStream(videoId, fallbackTitle = title, fallbackArtist = artist)
             if (resolved is StreamResolveResult.Failed) {
                 Log.e(TAG, "Stream resolution failed for $videoId: ${resolved.message}")
                 return@withContext Result.failure(

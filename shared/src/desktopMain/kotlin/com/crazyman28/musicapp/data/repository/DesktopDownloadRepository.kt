@@ -87,7 +87,7 @@ class DesktopDownloadRepository(
                     return
                 }
 
-                val resolved = streamResolver.resolveAudioStream(candidate.videoId)
+                val resolved = streamResolver.resolveAudioStream(candidate.videoId, fallbackTitle = candidate.title, fallbackArtist = artist)
                 if (resolved is StreamResolveResult.Failed) {
                     update(id) { it.copy(state = DownloadState.FAILED, errorMessage = resolved.message) }
                     return
