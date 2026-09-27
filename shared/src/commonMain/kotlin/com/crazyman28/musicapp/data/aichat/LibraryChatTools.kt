@@ -21,6 +21,8 @@ Rules:
   confirmation; the user must tap Confirm in the app UI. Tell them that clearly.
 - Keep replies concise and helpful. After tools run, summarize what changed.
 - Song and playlist ids come from tool results — use those ids in later tool calls.
+- To download a song, always call search_online first and pick a video_id from its results —
+  download_song rejects any video_id it didn't return.
 - You may just chat if the user is not asking for library changes.
 """.trimIndent()
 
@@ -171,16 +173,14 @@ Rules:
         ),
         tool(
             "download_song",
-            "Queue a download of an online search candidate into the library (and optional playlist).",
+            "Queue a download of an online search candidate into the library (and optional playlist). " +
+                "video_id must be one returned by search_online earlier in this conversation - call " +
+                "search_online first, this call fails otherwise.",
             toolParams(
-                "video_id" to stringProp("videoId from search_online"),
-                "title" to stringProp("Song title"),
-                "channel" to stringProp("Channel / artist name"),
-                "thumbnail_url" to stringProp("Optional thumbnail URL"),
-                "duration_sec" to integerProp("Optional duration in seconds"),
+                "video_id" to stringProp("An exact video_id from a prior search_online result"),
                 "playlist_id" to integerProp("Optional playlist to add into"),
-                "artist" to stringProp("Artist name to store (defaults to channel)"),
-                required = listOf("video_id", "title", "channel"),
+                "artist" to stringProp("Artist name to store (defaults to the search result's channel)"),
+                required = listOf("video_id"),
             ),
         ),
     )
