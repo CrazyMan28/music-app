@@ -21,9 +21,41 @@ sealed class StreamResolveResult {
 }
 
 /** Resolves an actual downloadable audio stream URL for a YouTube video ID via NewPipeExtractor. */
-class NewPipeStreamResolver() {
+class NewPipeStreamResolver(
+    private val searchSource: NewPipeSearchSource = NewPipeSearchSource(),
+) {
 
-    suspend fun resolveAudioStream(videoId: String): StreamResolveResult = withContext(Dispatchers.IO) {
+    /**
+     * Resolves [videoId]; if YouTube won't serve that upload (label/VEVO videos often come back
+     * UNPLAYABLE "This video is not available" to non-official clients) and a [fallbackTitle] is
+     * given, tries other uploads of the same song from a search instead of failing the download.
+     */
+    suspend fun resolveAudioStream(
+        videoId: String,
+        fallbackTitle: String? = null,
+        fallbackArtist: String? = null,
+    ): StreamResolveResult {
+        val primary = resolveSingle(videoId)
+        if (primary is StreamResolveResult.Resolved || fallbackTitle.isNullOrBlank()) return primary
+
+        val query = listOfNotNull(fallbackArtist?.takeIf { it.isNotBlank() }, fallbackTitle).joinToString(" ")
+        val alternates = try {
+            searchSource.search(query)
+                .filter { it.videoId != videoId && isSameSong(fallbackTitle, it.title) }
+                .take(MAX_ALTERNATES)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            logError(TAG, "Fallback search for '$query' failed", t)
+            emptyList()
+        }
+        for (candidate in alternates) {
+            val alt = resolveSingle(candidate.videoId)
+            if (alt is StreamResolveResult.Resolved) return alt
+        }
+        return primary
+    }
+
+    private suspend fun resolveSingle(videoId: String): StreamResolveResult = withContext(Dispatchers.IO) {
         NewPipeInit.ensureInitialized()
         try {
             val service = NewPipe.getService(YOUTUBE_SERVICE_NAME)
@@ -69,8 +101,21 @@ class NewPipeStreamResolver() {
         )
     }
 
-    private companion object {
-        const val YOUTUBE_SERVICE_NAME = "YouTube"
-        const val TAG = "NewPipeStreamResolver"
+    internal companion object {
+        private const val YOUTUBE_SERVICE_NAME = "YouTube"
+        private const val TAG = "NewPipeStreamResolver"
+        private const val MAX_ALTERNATES = 4
+
+        /** True when [candidateTitle] contains the core of [wantedTitle] ("(Official Video)" etc. ignored). */
+        fun isSameSong(wantedTitle: String, candidateTitle: String): Boolean {
+            val wanted = normalize(wantedTitle)
+            return wanted.isNotEmpty() && normalize(candidateTitle).contains(wanted)
+        }
+
+        private fun normalize(title: String): String =
+            title.lowercase()
+                .replace(Regex("[(\\[][^)\\]]*[)\\]]"), " ")
+                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                .trim()
     }
 }
