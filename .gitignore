@@ -25,3 +25,4 @@ local.env
 
 local.properties
 .android-sdk/
+.kotlin/
