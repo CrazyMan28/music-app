@@ -1,7 +1,6 @@
 package com.crazyman28.musicapp.data.aichat
 
 import com.crazyman28.musicapp.data.db.SongEntity
-import com.crazyman28.musicapp.data.model.CandidateSource
 import com.crazyman28.musicapp.data.model.SongCandidate
 import com.crazyman28.musicapp.data.model.SongQuery
 import com.crazyman28.musicapp.data.repository.DownloadRepository
@@ -10,6 +9,8 @@ import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.repository.SongSearchRepository
 import com.crazyman28.musicapp.util.NetworkResult
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,6 +30,14 @@ class LibraryChatToolExecutor(
     private val downloadRepository: DownloadRepository,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    // video_id -> the real search_online result it came from. download_song only trusts a video_id
+    // found here instead of whatever title/channel the model passes: without this, a hallucinated
+    // or misremembered video_id queues a WorkManager job that can never resolve a stream, so the
+    // download silently fails - unlike the Ask screen's button, which only ever downloads a
+    // candidate it already resolved via search.
+    private val searchResultsMutex = Mutex()
+    private val recentSearchResults = LinkedHashMap<String, SongCandidate>()
 
     suspend fun execute(name: String, argumentsJson: String): String {
         val args = runCatching { json.parseToJsonElement(argumentsJson) as? JsonObject }.getOrNull()
@@ -315,45 +324,56 @@ class LibraryChatToolExecutor(
             SongQuery(title = query, artist = "", alternates = emptyList(), searchQuery = query),
             maxResults = limit,
         )) {
-            is NetworkResult.Success -> okJson(
-                "candidates",
-                result.data.map { c ->
-                    buildJsonObject {
-                        put("video_id", c.videoId)
-                        put("title", c.title)
-                        put("channel", c.channelName)
-                        c.durationSec?.let { put("duration_sec", it) }
-                        c.thumbnailUrl?.let { put("thumbnail_url", it) }
-                        put("score", c.score)
-                    }
-                },
-            )
+            is NetworkResult.Success -> {
+                rememberSearchResults(result.data)
+                okJson(
+                    "candidates",
+                    result.data.map { c ->
+                        buildJsonObject {
+                            put("video_id", c.videoId)
+                            put("title", c.title)
+                            put("channel", c.channelName)
+                            c.durationSec?.let { put("duration_sec", it) }
+                            c.thumbnailUrl?.let { put("thumbnail_url", it) }
+                            put("score", c.score)
+                        }
+                    },
+                )
+            }
             is NetworkResult.Error -> errorJson(result.message)
             is NetworkResult.Loading -> errorJson("Search still loading.")
         }
     }
 
-    private fun downloadSong(args: JsonObject): String {
+    private suspend fun rememberSearchResults(candidates: List<SongCandidate>) {
+        searchResultsMutex.withLock {
+            candidates.forEach { candidate ->
+                recentSearchResults.remove(candidate.videoId)
+                recentSearchResults[candidate.videoId] = candidate
+            }
+            while (recentSearchResults.size > MAX_REMEMBERED_CANDIDATES) {
+                val oldest = recentSearchResults.keys.firstOrNull() ?: break
+                recentSearchResults.remove(oldest)
+            }
+        }
+    }
+
+    private suspend fun downloadSong(args: JsonObject): String {
         val videoId = args.string("video_id") ?: return missing("video_id")
-        val title = args.string("title") ?: return missing("title")
-        val channel = args.string("channel") ?: return missing("channel")
-        val candidate = SongCandidate(
-            videoId = videoId,
-            title = title,
-            channelName = channel,
-            durationSec = args.long("duration_sec"),
-            thumbnailUrl = args.string("thumbnail_url"),
-            source = CandidateSource.NEWPIPE,
-        )
-        val artist = args.string("artist")?.ifBlank { null } ?: channel
+        val candidate = searchResultsMutex.withLock { recentSearchResults[videoId] }
+            ?: return errorJson(
+                "video_id \"$videoId\" wasn't returned by search_online in this conversation. " +
+                    "Call search_online first and pass one of its exact video_id values.",
+            )
+        val artist = args.string("artist")?.ifBlank { null } ?: candidate.channelName
         val playlistId = args.long("playlist_id")
         val workId = downloadRepository.startDownload(candidate, artist, playlistId)
         return buildJsonObject {
             put("ok", true)
             put("queued", true)
             put("work_id", workId)
-            put("video_id", videoId)
-            put("title", title)
+            put("video_id", candidate.videoId)
+            put("title", candidate.title)
             put("artist", artist)
             if (playlistId != null) put("playlist_id", playlistId)
         }.toString()
@@ -393,4 +413,8 @@ class LibraryChatToolExecutor(
 
     private fun JsonObject.boolean(key: String): Boolean? =
         this[key]?.jsonPrimitive?.booleanOrNull
+
+    private companion object {
+        const val MAX_REMEMBERED_CANDIDATES = 50
+    }
 }
