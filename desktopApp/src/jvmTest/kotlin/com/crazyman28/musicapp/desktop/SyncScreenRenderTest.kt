@@ -150,7 +150,7 @@ class SyncScreenRenderTest {
                 PairedDevice("a", "Fedora desktop", "linux", System.currentTimeMillis(), isThisComputer = true),
                 PairedDevice("b", "Pixel 8", "android", System.currentTimeMillis() - 60_000, isThisComputer = false),
             ),
-            offer = PairingOffer(link, QrCode.encode(link), System.currentTimeMillis() + 9 * 60_000),
+            offer = PairingOffer(link, QrCode.encode(link), System.currentTimeMillis() + 9 * 60_000, token = "t"),
         )
         render("sync-host-code", height = 1700) {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {

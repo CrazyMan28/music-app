@@ -19,15 +19,25 @@ sudo musicapp-relay pair          # QR code + link for a new device
 `sha256sum`, Java 17+ and `jq` or `python3`. It checks the download against the release's SHA-256,
 creates an unprivileged `musicapp-relay` user, unpacks into `/opt/musicapp-relay/releases/<build>`
 (`current` points at the active one; the last three builds are kept for rolling back), installs a
-hardened systemd service, opens the port in firewalld or ufw if one is active, and starts it.
+hardened systemd service, opens the port in firewalld or ufw if one is active, starts it, and checks that the relay answers (it reports a failure if another program holds the port).
 
 ```
 sudo bash install.sh --tag build-123    # a specific build (also how you roll back)
+sudo bash install.sh --branch any       # the newest build of any branch (the default is main)
 sudo bash install.sh uninstall          # remove the program, keep the library
 sudo bash install.sh uninstall --purge  # also delete the library, settings and user
 ```
 
-A private repository needs `GITHUB_TOKEN` (a token that can read it) in the environment of `install.sh`.
+Every push is built and released, so by default only builds of `main` count as "newest"; other
+branches are opt-in with `--branch`.
+
+A private repository needs a token that can read it. Export it and use `sudo -E`, so it never shows up
+on a command line (visible to other users via `ps`):
+
+```
+read -rs GITHUB_TOKEN; export GITHUB_TOKEN
+sudo -E bash install.sh
+```
 
 | Path | What |
 |---|---|

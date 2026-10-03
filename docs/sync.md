@@ -26,8 +26,9 @@ with **one** host. Pairing is a one-time step: scan a QR code or paste a link.
 
 A synced song shows up on another device once its audio has arrived there, so you never see a song
 you cannot play. Songs still on their way are counted on the Sync screen ("12 songs are waiting to
-download"). **Audio downloads only on Wi-Fi by default** (Settings → Sync → *Download songs on Wi-Fi
-only*); playlists, likes and everything else sync on any connection.
+download"). **On Android, audio downloads only on Wi-Fi by default** (Settings → Sync → *Download songs on Wi-Fi
+only*); playlists, likes and everything else sync on any connection. Computers cannot tell a
+tethered connection from any other, so they always download and the switch is not shown.
 
 ### When two devices disagree
 
@@ -54,6 +55,8 @@ Nothing is deleted by pairing.
    link into *Pairing link* and press **Connect**.
 
 The first sync starts by itself. The paired devices are listed under the code, each with **Remove**.
+**Hide code** (or showing a new one) withdraws the code at once, not just its picture, so a code someone
+photographed stops working; so does switching hosting off or closing the app.
 
 Things to know:
 
@@ -85,15 +88,24 @@ and audio in one directory. See [relay/README.md](../relay/README.md) for all co
 # Fedora; on Debian/Ubuntu: sudo apt-get install openjdk-17-jre-headless
 sudo dnf install java-17-openjdk-headless
 
-# Get the installer from any recent build release (a private repository needs `gh auth login` first)
-gh release list --repo CrazyMan28/music-app --limit 3
+# Get the installer from a recent build release (a private repository needs `gh auth login` first)
+gh release list --repo CrazyMan28/music-app --limit 5
 gh release download build-123 --repo CrazyMan28/music-app --pattern install.sh   # use a number from the list
-sudo GITHUB_TOKEN="$(gh auth token)" bash install.sh                              # the token is only needed for a private repository
+
+# A private repository also needs a token for the installer's downloads. Export it and use `sudo -E`
+# so it never appears on a command line, where other users on the machine could read it.
+export GITHUB_TOKEN="$(gh auth token)"
+sudo -E bash install.shsitory
 ```
 
 The installer verifies the download's SHA-256, creates an unprivileged `musicapp-relay` user, installs a
-hardened systemd service, opens the port in firewalld (or ufw) and starts it. Run it again at any time
-to upgrade; the previous builds are kept for rolling back and your library is never touched.
+hardened systemd service, opens the port in firewalld (or ufw), starts it and waits until the relay
+answers. Run it again at any time to upgrade; the previous builds are kept for rolling back and your
+library is never touched.
+
+By default it installs the newest build **of the `main` branch**. Every push to the repository is built
+and released, so experimental branches have builds too; take one on purpose with `--branch <name>`
+(or `--branch any`), or pin an exact build with `--tag build-123`.
 
 Then show a pairing code:
 
@@ -195,7 +207,7 @@ encrypted on the way, not end-to-end). Run it where you trust the machine and wh
 | *Needs attention / Can't reach … right now* | The host is off or away. It retries by itself; **Sync now** tries immediately. |
 | *This device was removed* | It was removed on the host. **Disconnect**, then connect again with a new code. |
 | *This device's clock is off* | Turn on automatic date and time. Until then this device's edits can lose to older ones. |
-| *N songs are waiting to download* | Audio waits for Wi-Fi. Connect to Wi-Fi, or turn off *Download songs on Wi-Fi only* and press **Sync now**. |
+| *N songs are waiting to download* | On Android, audio waits for Wi-Fi: connect to it, or turn off *Download songs on Wi-Fi only* and press **Sync now**. Otherwise the host was unreachable part-way; they come over on the next sync. |
 | A song is missing on one device | It appears once its audio has arrived; check the waiting count. If the audio is gone from every device it cannot be copied; re-download it from the song search. |
 
 **Restoring a device.** Reinstall the app (or the new phone), pair it with the host as a new device, and

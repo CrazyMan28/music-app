@@ -3,6 +3,9 @@ package com.crazyman28.musicapp.data.settings
 import com.crazyman28.musicapp.util.ensureOwnerOnlyDirectory
 import com.crazyman28.musicapp.util.writeOwnerOnly
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Properties
@@ -47,7 +50,13 @@ class DesktopSecurePrefs(
         get() = props.getProperty(KEY_SYNC_CURSOR)?.takeIf { it.isNotBlank() }
         set(value) = set(KEY_SYNC_CURSOR, value)
 
-    private fun set(key: String, value: String?) {
+    /**
+     * Several threads write here: the UI saves API keys while sync saves its cursor from a background thread. One
+     * lock makes every change-and-save one step, so no two saves interleave and none is lost.
+     */
+    private val writeLock = Any()
+
+    private fun set(key: String, value: String?) = synchronized(writeLock) {
         if (value.isNullOrBlank()) props.remove(key) else props.setProperty(key, value)
         save()
     }
@@ -64,7 +73,15 @@ class DesktopSecurePrefs(
         storageDir.ensureOwnerOnlyDirectory()
         val out = java.io.ByteArrayOutputStream()
         props.store(out, null)
-        file.writeOwnerOnly(encrypt(out.toByteArray()))
+        // Write beside it and swap: a crash or kill part-way leaves the previous complete file, never a
+        // half-written one that would fail to decrypt and silently drop every key and the sync credentials.
+        val temp = File(storageDir, "secure_prefs.enc.tmp")
+        temp.writeOwnerOnly(encrypt(out.toByteArray()))
+        try {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun encrypt(plain: ByteArray): ByteArray {

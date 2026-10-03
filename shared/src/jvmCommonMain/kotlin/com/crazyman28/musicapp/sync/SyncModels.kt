@@ -70,8 +70,17 @@ data class SyncPolicy(
 fun interface NetworkPolicy {
     fun isMetered(): Boolean
 
+    /**
+     * False where the platform cannot tell a metered connection from any other (desktop computers), so the
+     * "Wi-Fi only" setting would do nothing and the screen should not offer it.
+     */
+    val detectsMeteredNetworks: Boolean get() = true
+
     companion object {
-        val Unmetered = NetworkPolicy { false }
+        val Unmetered: NetworkPolicy = object : NetworkPolicy {
+            override fun isMetered() = false
+            override val detectsMeteredNetworks = false
+        }
     }
 }
 

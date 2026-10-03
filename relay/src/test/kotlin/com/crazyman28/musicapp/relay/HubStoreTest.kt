@@ -291,6 +291,39 @@ class HubStoreDevicesTest {
     }
 
     @Test
+    fun `a withdrawn pairing code no longer works, and withdrawing is not an error twice`() = withStore { f ->
+        val shown = f.store.createPairingToken()
+        val other = f.store.createPairingToken()
+
+        assertTrue(f.store.cancelPairingToken(shown), "a live code can be withdrawn")
+        assertFalse(f.store.cancelPairingToken(shown), "withdrawing it again changes nothing")
+        assertNull(f.store.redeemPairingToken(shown, "Photographer", "android"), "a withdrawn code must not pair anyone")
+        assertNotNull(f.store.redeemPairingToken(other, "Phone", "android"), "other codes are untouched")
+        assertFalse(f.store.cancelPairingToken(other), "a used code is already spent")
+        assertEquals(listOf("Phone"), f.store.devices().map { it.name })
+    }
+
+    @Test
+    fun `withdrawing all codes leaves none usable, expired or not`() = withStore { f ->
+        val a = f.store.createPairingToken()
+        val b = f.store.createPairingToken()
+        val expired = f.store.createPairingToken(ttlMs = 1_000)
+        f.clock += 5_000
+
+        assertEquals(2, f.store.cancelAllPairingTokens(), "only the two live codes were withdrawn")
+        assertNull(f.store.redeemPairingToken(a, "x", "x"))
+        assertNull(f.store.redeemPairingToken(b, "x", "x"))
+        assertNull(f.store.redeemPairingToken(expired, "x", "x"))
+        assertTrue(f.store.devices().isEmpty())
+    }
+
+    @Test
+    fun `closing the store twice is harmless`() = withStore { f ->
+        f.store.close()
+        f.store.close()
+    }
+
+    @Test
     fun `two devices racing with the same code cannot both win`() = withStore { f ->
         val code = f.store.createPairingToken()
         val winners = AtomicInteger()

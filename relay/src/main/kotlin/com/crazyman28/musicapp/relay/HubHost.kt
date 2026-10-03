@@ -82,6 +82,12 @@ class HubHost(val config: HubConfig, now: () -> Long = System::currentTimeMillis
         )
     }
 
+    /** Withdraws one pairing code before it is used or expires (the host's "Hide code"). */
+    fun cancelPairingCode(token: String): Boolean = store.cancelPairingToken(token)
+
+    /** Withdraws every unused pairing code. */
+    fun cancelAllPairingCodes(): Int = store.cancelAllPairingTokens()
+
     /** Pairs the computer hosting the hub with itself, so it syncs through the same code path as every other device. */
     fun registerLocalDevice(name: String): PairResponse = store.registerLocalDevice(name)
 

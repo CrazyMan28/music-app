@@ -44,8 +44,11 @@ private class MemoryStore : KeyValueStore {
 
 private class MemoryConnections(var current: HubConnection? = null) : SyncConnectionManager {
     var adopted = 0
+    /** Makes saving the connection fail, as a full disk or an unwritable secrets folder would. */
+    var failOnAdopt: Exception? = null
     override fun connection() = current
     override suspend fun adopt(connection: HubConnection) {
+        failOnAdopt?.let { throw it }
         adopted++
         current = connection
     }
@@ -152,6 +155,60 @@ class SyncHostControllerTest {
         assertNull(paired.offer, "a used code must not stay on screen")
         assertEquals(setOf("Test PC", "Pixel"), paired.devices.map { it.name }.toSet())
         assertNull(hubs.last().store.redeemPairingToken(link.token, "Thief", "android"), "the code works once")
+    }
+
+    @Test
+    fun hidingTheCodeWithdrawsItForGood() = runBlocking {
+        val host = controller()
+        host.setEnabled(true)
+        host.await("the hub to run") { it.running }
+        host.showPairingCode()
+        val offer = assertNotNull(host.await("a pairing code") { it.offer != null }.offer)
+
+        host.hidePairingCode()
+        host.await("the code to go") { it.offer == null }
+
+        // Someone who photographed the QR code before it was hidden gets nowhere.
+        assertNull(hubs.last().store.redeemPairingToken(offer.token, "Photographer", "android"))
+        assertEquals(setOf("Test PC"), host.state.value.devices.map { it.name }.toSet())
+    }
+
+    @Test
+    fun showingANewCodeWithdrawsTheOldOne() = runBlocking {
+        val host = controller()
+        host.setEnabled(true)
+        host.await("the hub to run") { it.running }
+        host.showPairingCode()
+        val first = assertNotNull(host.await("the first code") { it.offer != null }.offer)
+
+        host.showPairingCode()
+        val second = assertNotNull(host.await("a second code") { it.offer != null && it.offer!!.token != first.token }.offer)
+
+        assertNull(hubs.last().store.redeemPairingToken(first.token, "Old", "android"), "only one code is live at a time")
+        assertNotNull(hubs.last().store.redeemPairingToken(second.token, "New", "android"))
+        Unit // JUnit 4 needs a Unit-returning test method
+    }
+
+    @Test
+    fun aFailureAfterTheHubOpenedDoesNotLeaveItRunning() = runBlocking {
+        val port = freePort()
+        connections.failOnAdopt = java.io.IOException("disk full")
+        val host = controller(port = port)
+        host.setEnabled(true)
+        val failed = host.await("an error") { it.error != null }
+        assertFalse(failed.running)
+        assertTrue("disk full" in failed.error!!, failed.error)
+        assertFalse("already using" in failed.error!!, "the app's own leaked hub must not be blamed on another program")
+        assertFalse(failed.busy)
+        // The port is free again, so nothing is left bound or open.
+        ServerSocket(port).close()
+
+        // Fixing the problem and trying again just works.
+        connections.failOnAdopt = null
+        host.setEnabled(false)
+        host.await("it to be off") { !it.enabled }
+        host.setEnabled(true)
+        assertTrue(host.await("the hub to run") { it.running && it.error == null }.running)
     }
 
     @Test

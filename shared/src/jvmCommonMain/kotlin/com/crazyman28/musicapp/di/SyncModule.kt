@@ -3,6 +3,7 @@ package com.crazyman28.musicapp.di
 import com.crazyman28.musicapp.data.db.AppDatabase
 import com.crazyman28.musicapp.data.sync.SyncController
 import com.crazyman28.musicapp.sync.DefaultSyncController
+import com.crazyman28.musicapp.sync.NetworkPolicy
 import com.crazyman28.musicapp.sync.SecurePrefsSyncCredentialStore
 import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.sync.SyncCredentialStore
@@ -51,6 +52,8 @@ fun syncModule(platform: String, deviceName: () -> String) = module {
             localChanges = SyncCoordinator.localChanges(get(), get()),
         )
     }
-    single<SyncController> { DefaultSyncController(get(), get(), get(SyncScope), deviceName, platform) }
+    single<SyncController> {
+        DefaultSyncController(get(), get(), get(SyncScope), deviceName, platform, supportsWifiOnly = get<NetworkPolicy>().detectsMeteredNetworks)
+    }
     viewModel { SyncViewModel(get(), get()) }
 }

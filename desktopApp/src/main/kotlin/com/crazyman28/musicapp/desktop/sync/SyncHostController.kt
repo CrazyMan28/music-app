@@ -16,6 +16,7 @@ import java.net.BindException
 import java.net.ServerSocket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A one-time pairing code on screen: the link (what a paste-only device needs) and its QR code. */
-class PairingOffer(val link: String, val qr: QrMatrix, val expiresAt: Long)
+class PairingOffer(val link: String, val qr: QrMatrix, val expiresAt: Long, val token: String)
 
 data class PairedDevice(
     val id: String,
@@ -99,6 +100,8 @@ class SyncHostController(
 
     /** Called when the app exits: stops serving but keeps the setting, so hosting resumes next launch. */
     fun shutdown() {
+        // A code that was on screen must not outlive the app: it could still be used when hosting resumes.
+        runCatching { host?.cancelAllPairingCodes() }
         runCatching { host?.close() }
         host = null
     }
@@ -107,16 +110,33 @@ class SyncHostController(
         scope.launch {
             mutex.withLock {
                 val running = host ?: return@withLock
-                val link = withContext(Dispatchers.IO) { running.createPairingLink() }.encode()
-                deviceIdsWhenOffered = withContext(Dispatchers.IO) { running.devices() }.filterNot { it.isRevoked }.map { it.id }.toSet()
+                val (link, knownDevices) = withContext(Dispatchers.IO) {
+                    // One live code at a time: showing a new one withdraws the one still on screen.
+                    _state.value.offer?.let { running.cancelPairingCode(it.token) }
+                    running.createPairingLink() to running.devices().filterNot { it.isRevoked }.map { it.id }.toSet()
+                }
+                deviceIdsWhenOffered = knownDevices
+                val text = link.encode()
                 _state.update {
-                    it.copy(offer = PairingOffer(link, QrCode.encode(link), now() + Protocol.PAIRING_TOKEN_TTL_MS), justPaired = null)
+                    it.copy(offer = PairingOffer(text, QrCode.encode(text), now() + Protocol.PAIRING_TOKEN_TTL_MS, link.token), justPaired = null)
                 }
             }
         }
     }
 
-    fun hidePairingCode() = _state.update { it.copy(offer = null) }
+    /**
+     * Withdraws the code on screen, not just the picture of it: someone who photographed the QR code must not
+     * be able to pair after the owner has pressed "Hide code".
+     */
+    fun hidePairingCode() {
+        scope.launch {
+            mutex.withLock {
+                val offer = _state.value.offer ?: return@withLock
+                withContext(Dispatchers.IO) { runCatching { host?.cancelPairingCode(offer.token) } }
+                _state.update { it.copy(offer = null) }
+            }
+        }
+    }
 
     fun revoke(deviceId: String) {
         scope.launch {
@@ -148,8 +168,9 @@ class SyncHostController(
             return
         }
         _state.update { it.copy(busy = true, error = null) }
+        var hosted: HubHost? = null
         try {
-            val hosted = withContext(Dispatchers.IO) { openHub() }
+            hosted = withContext(Dispatchers.IO) { openHub() }
             host = hosted
             adoptAsLocalClient(hosted)
             _state.update { it.copy(port = hosted.port, addresses = addressesFor(hosted.port)) }
@@ -159,7 +180,10 @@ class SyncHostController(
             coordinator.syncNow()
         } catch (e: Exception) {
             host = null
-            _state.update { it.copy(running = false, error = describeStartFailure(e)) }
+            // Anything that failed after the hub opened must not leave it bound to the port: a retry would
+            // then be refused by this very app.
+            hosted?.let { leaked -> withContext(NonCancellable) { runCatching { leaked.close() } } }
+            _state.update { it.copy(running = false, port = null, addresses = emptyList(), error = describeStartFailure(e)) }
         } finally {
             _state.update { it.copy(busy = false) }
         }
@@ -219,6 +243,7 @@ class SyncHostController(
         host = null
         if (running != null) {
             withContext(Dispatchers.IO) {
+                runCatching { running.cancelAllPairingCodes() }
                 if (forgetLocalDevice) connections.connection()?.takeIf { it.isThisComputer() }?.let { runCatching { running.revoke(it.deviceId) } }
                 runCatching { running.close() }
             }

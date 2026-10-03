@@ -118,6 +118,25 @@ class HubStore(
         if (claimed) newDevice(deviceName, platform) else null
     }
 
+    /**
+     * Withdraws a pairing code that has not been used yet, so "hide the code" on the host really ends its
+     * validity instead of only removing it from the screen. True if a live code was withdrawn.
+     */
+    fun cancelPairingToken(token: String): Boolean = lock.withLock {
+        connection.exec("UPDATE pairing_tokens SET used_at = ? WHERE hash = ? AND used_at IS NULL") {
+            it.bindLong(1, now())
+            it.bindText(2, sha256Hex(token.trim()))
+        } == 1
+    }
+
+    /** Withdraws every pairing code that has not been used (for example when the host stops hosting). */
+    fun cancelAllPairingTokens(): Int = lock.withLock {
+        connection.exec("UPDATE pairing_tokens SET used_at = ? WHERE used_at IS NULL AND expires_at > ?") {
+            it.bindLong(1, now())
+            it.bindLong(2, now())
+        }
+    }
+
     /** Pairs the computer that hosts the hub with itself, without a code. */
     fun registerLocalDevice(name: String, platform: String = "desktop"): PairResponse = lock.withLock { newDevice(name, platform) }
 
@@ -261,7 +280,15 @@ class HubStore(
         Unit
     }
 
-    override fun close() = lock.withLock { connection.close() }
+    private var closed = false
+
+    /** Safe to call twice: a shutdown hook and the normal path may both close the store. */
+    override fun close() = lock.withLock {
+        if (!closed) {
+            closed = true
+            connection.close()
+        }
+    }
 
     // ---- internals -----------------------------------------------------------------------------------------
 

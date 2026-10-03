@@ -23,6 +23,8 @@ trap cleanup EXIT
 fail() { echo "test-install FAILED: $*" >&2; exit 1; }
 pass() { echo "ok: $*"; }
 
+expected_version="$(basename "$tarball" | sed -n 's/^musicapp-relay-\(.*\)\.tar\.gz$/\1/p')"
+[ -n "$expected_version" ] || fail "cannot read the version from the tarball name: $tarball"
 cp "$tarball" "$work/relay.tar.gz"
 sha256sum "$work/relay.tar.gz" | awk '{print $1 "  musicapp-relay.tar.gz"}' > "$work/relay.sha256"
 echo ok > "$work/mode"
@@ -34,20 +36,23 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 here = os.path.dirname(os.path.abspath(__file__))
 TOKEN = "secret-token"
 
-def release(tag, assets):
-    return {"tag_name": tag, "prerelease": True, "assets": [{"id": i, "name": n} for i, n in assets]}
+def release(tag, assets, branch="main"):
+    number = tag.split("-")[1]
+    return {"tag_name": tag, "name": "Build %s (%s)" % (number, branch), "prerelease": True,
+            "assets": [{"id": i, "name": n} for i, n in assets]}
 
 def releases(mode):
     relay = [(101, "musicapp-relay-0.2.0.tar.gz")]
     if mode != "no-sum":
         relay.append((102, "musicapp-relay-0.2.0.tar.gz.sha256"))
     return [
-        release("build-9", [(900, "app-debug.apk")]),  # newest, but nothing for the relay yet
+        release("build-10", relay, branch="feature/experiment"),  # newest of all, but an experimental branch
+        release("build-9", [(900, "app-debug.apk")]),  # newest on main, but nothing for the relay yet
         release("build-8", relay),
         release("build-7", relay),
         release("build-6", relay),
         release("build-5", relay),
-        {"tag_name": "v1.0", "prerelease": False, "assets": [{"id": i, "name": n} for i, n in relay]},
+        {"tag_name": "v1.0", "name": "v1.0", "prerelease": False, "assets": [{"id": i, "name": n} for i, n in relay]},
     ]
 
 class Handler(BaseHTTPRequestHandler):
@@ -123,11 +128,22 @@ out="$(install)" || fail "install failed: $out"
 contains "Found build-8" "$out" || fail "expected build-8 (the newest with a relay tarball): $out"
 [ "$(readlink "$prefix/current")" = "$prefix/releases/build-8" ] || fail "current does not point at build-8"
 version_out="$("$prefix/current/bin/musicapp-relay" version 2>&1)" || fail "the installed relay does not run"
-contains "musicapp-relay 0.2.0" "$version_out" || fail "unexpected version output: $version_out"
+contains "musicapp-relay $expected_version" "$version_out" || fail "unexpected version output: $version_out"
 for file in musicapp-relay.service relay.conf musicapp-relay-admin.sh; do
   [ -f "$prefix/current/share/$file" ] || fail "share/$file is missing from the tarball"
 done
-pass "picks the newest build with a relay tarball, skipping one without, and the result runs"
+pass "picks the newest main build with a relay tarball, skipping another branch's build and one without a tarball, and the result runs"
+
+# Other branches are opt-in: every push is released, and a server must not upgrade to an experiment by default.
+out="$(install --branch feature/experiment)" || fail "--branch failed: $out"
+contains "Found build-10" "$out" || fail "--branch feature/experiment should find build-10: $out"
+out="$(install --branch any)" || fail "--branch any failed: $out"
+contains "Found build-10" "$out" || fail "--branch any should take the newest build of any branch: $out"
+out="$(install --branch no-such-branch || true)"
+contains "--branch" "$out" || fail "an unknown branch should explain how to pick another: $out"
+install > /dev/null || fail "reinstalling the default failed"
+[ "$(readlink "$prefix/current")" = "$prefix/releases/build-8" ] || fail "the default must be the newest main build again"
+pass "other branches need --branch, and 'any' takes the newest of all"
 
 # 2. A specific tag, then upgrading: the link flips and older builds stay for a rollback.
 out="$(install --tag build-7)" || fail "--tag build-7 failed: $out"
@@ -160,6 +176,8 @@ contains "GITHUB_TOKEN" "$out" || fail "no token: the message should mention GIT
 out="$(GITHUB_TOKEN=secret-token install)" || fail "the right token failed: $out"
 contains "Found build-8" "$out" || fail "the right token should work: $out"
 grep -q "assets/101 Bearer secret-token application/octet-stream" "$work/requests.log" || fail "the asset download did not use the token and octet-stream"
+out="$(GITHUB_TOKEN='bad token; rm -rf /' install || true)"
+contains "characters a GitHub token never has" "$out" || fail "a malformed token should be refused up front: $out"
 pass "a private repository works with GITHUB_TOKEN and is refused without it"
 echo ok > "$work/mode"
 

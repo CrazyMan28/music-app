@@ -29,6 +29,7 @@ class SyncViewModel(
 
     val connection: StateFlow<SyncConnectionInfo?> = controller.connection
     val status: StateFlow<SyncStatus> = controller.status
+    val supportsWifiOnly: Boolean = controller.supportsWifiOnly
     val wifiOnly: StateFlow<Boolean> = appPreferences.syncWifiOnly
     val autoSync: StateFlow<Boolean> = appPreferences.syncAuto
 

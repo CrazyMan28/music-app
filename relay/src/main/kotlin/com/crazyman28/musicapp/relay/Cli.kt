@@ -21,7 +21,7 @@ class Cli(
     private val version: String = Cli::class.java.`package`?.implementationVersion ?: "dev",
 ) {
     /** Runs [args] and returns the process exit code. [awaitShutdown] is what `serve` blocks on (tests replace it). */
-    fun run(args: List<String>, awaitShutdown: (HubHost) -> Unit = { blockUntilKilled() }): Int {
+    fun run(args: List<String>, awaitShutdown: (HubHost) -> Unit = { blockUntilKilled(it) }): Int {
         val command = args.firstOrNull()
         if (command == null || command in setOf("help", "--help", "-h")) {
             out.println(USAGE)
@@ -229,7 +229,13 @@ class Cli(
             address other devices reach it on.
         """.trimIndent()
 
-        private fun blockUntilKilled() {
+        /**
+         * Waits until the process is told to stop. A SIGTERM (systemctl stop, docker stop) ends the JVM without
+         * unwinding this thread, so the hub is closed from a shutdown hook: in-flight requests finish, and the
+         * database is closed cleanly instead of being left for SQLite to recover.
+         */
+        private fun blockUntilKilled(host: HubHost) {
+            Runtime.getRuntime().addShutdownHook(Thread({ runCatching { host.close() } }, "relay-shutdown"))
             Thread.currentThread().join()
         }
     }

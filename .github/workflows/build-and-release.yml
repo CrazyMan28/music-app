@@ -71,7 +71,9 @@ jobs:
       - name: Relay installer test
         run: |
           ./gradlew :relay:distTar --stacktrace
-          bash -n relay/install.sh relay/packaging/musicapp-relay-admin.sh relay/scripts/*.sh desktopApp/packaging/linux/*.sh
+          for script in relay/install.sh relay/packaging/*.sh relay/scripts/*.sh desktopApp/packaging/linux/*.sh; do
+            bash -n "$script" && echo "syntax ok: $script"
+          done
           sudo env "PATH=$PATH" bash relay/scripts/test-install.sh relay/build/distributions/musicapp-relay-*.tar.gz
 
       - name: Build debug APK

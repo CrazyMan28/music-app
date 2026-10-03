@@ -147,6 +147,15 @@ class SyncViewModelTest {
     }
 
     @Test
+    fun theWifiOnlyOptionIsOfferedOnlyWhereTheDeviceCanTellWifiFromMobileData() {
+        assertTrue(viewModel().supportsWifiOnly, "phones can tell")
+        val computer = object : SyncController by controller {
+            override val supportsWifiOnly = false
+        }
+        assertFalse(SyncViewModel(computer, preferences).supportsWifiOnly, "a computer cannot, so the switch would do nothing")
+    }
+
+    @Test
     fun theTogglesAreLocalPreferencesWithSafeDefaults() {
         val vm = viewModel()
         assertTrue(vm.autoSync.value, "automatic sync is on by default")

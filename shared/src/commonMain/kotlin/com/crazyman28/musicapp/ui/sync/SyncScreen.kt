@@ -144,14 +144,16 @@ fun SyncScreen(
                         onClick = { viewModel.setAutoSync(!autoSync) },
                         trailing = { SyncSwitch(checked = autoSync, onCheckedChange = viewModel::setAutoSync) },
                     )
-                    Hairline()
-                    SettingsRow(
-                        icon = Icons.Rounded.WifiOff,
-                        title = "Download songs on Wi-Fi only",
-                        subtitle = "Playlists and likes still sync on mobile data; audio waits for Wi-Fi",
-                        onClick = { viewModel.setWifiOnly(!wifiOnly) },
-                        trailing = { SyncSwitch(checked = wifiOnly, onCheckedChange = viewModel::setWifiOnly) },
-                    )
+                    if (viewModel.supportsWifiOnly) {
+                        Hairline()
+                        SettingsRow(
+                            icon = Icons.Rounded.WifiOff,
+                            title = "Download songs on Wi-Fi only",
+                            subtitle = "Playlists and likes still sync on mobile data; audio waits for Wi-Fi",
+                            onClick = { viewModel.setWifiOnly(!wifiOnly) },
+                            trailing = { SyncSwitch(checked = wifiOnly, onCheckedChange = viewModel::setWifiOnly) },
+                        )
+                    }
                 }
             }
         }
@@ -238,7 +240,7 @@ private fun StatusCard(
             if (status.waitingForAudio > 0) {
                 InfoBanner(
                     text = "${status.waitingForAudio} ${if (status.waitingForAudio == 1) "song is" else "songs are"} waiting to download. " +
-                        "That happens on Wi-Fi, or when you press Sync now on a connection that allows it.",
+                        "They come over once the host is reachable, and on Wi-Fi if \"Wi-Fi only\" is on.",
                     icon = Icons.Rounded.WifiOff,
                 )
             }

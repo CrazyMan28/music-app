@@ -62,6 +62,9 @@ interface SyncController {
 
     val status: StateFlow<SyncStatus>
 
+    /** Whether this device can tell Wi-Fi from mobile data, so "download songs on Wi-Fi only" means something. False on computers. */
+    val supportsWifiOnly: Boolean get() = true
+
     /** Pairs with the hub described by a pairing link (scanned from a QR code or pasted), then syncs. */
     suspend fun connect(linkText: String): ConnectResult
 

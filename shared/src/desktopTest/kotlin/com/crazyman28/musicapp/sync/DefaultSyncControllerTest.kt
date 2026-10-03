@@ -166,6 +166,24 @@ class DefaultSyncControllerTest {
     }
 
     @Test
+    fun theComputersNameIsLookedUpOffTheCallersThread() = withSync(listOf("A")) { hub, (device), _ ->
+        withScope { scope ->
+            var lookedUpOn: String? = null
+            val coordinator = SyncCoordinator(device.engine, scope, MutableStateFlow(false), emptyFlow(), startDelayMs = 3_600_000L)
+            val controller = DefaultSyncController(
+                device.engine, coordinator, scope,
+                deviceName = { lookedUpOn = Thread.currentThread().name; "Slow-to-resolve host" },
+                platform = "test",
+            )
+            // The caller is the test's own thread (standing in for the UI thread).
+            val caller = Thread.currentThread().name
+            assertIs<ConnectResult.Connected>(controller.connect(hub.link().encode()))
+            assertNotNull(lookedUpOn)
+            assertTrue(lookedUpOn != caller, "the name lookup ran on the caller's thread ($caller)")
+        }
+    }
+
+    @Test
     fun theHubConnectionNeverPrintsItsToken() {
         val connection = HubConnection("h", "pc", "n", "f", listOf("1.2.3.4:5"), "d", "super-secret-token")
         assertFalse("super-secret-token" in connection.toString())

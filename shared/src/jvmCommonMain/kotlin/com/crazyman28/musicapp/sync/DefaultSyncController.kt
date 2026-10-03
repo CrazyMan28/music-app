@@ -10,10 +10,12 @@ import com.crazyman28.musicapp.data.sync.SyncStatus
 import com.crazyman28.musicapp.sync.protocol.HubKind
 import com.crazyman28.musicapp.sync.protocol.PairingLink
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 
 /** Keeps the connection and cursor in the secure preferences, where API keys already live. */
 class SecurePrefsSyncCredentialStore(private val prefs: SecurePrefs) : SyncCredentialStore {
@@ -38,6 +40,7 @@ class DefaultSyncController(
     /** Shown on the hub's device list, so the owner can tell their devices apart. */
     private val deviceName: () -> String,
     private val platform: String,
+    override val supportsWifiOnly: Boolean = true,
 ) : SyncController {
 
     override val connection: StateFlow<SyncConnectionInfo?> =
@@ -60,7 +63,9 @@ class DefaultSyncController(
         } catch (e: PairingLink.InvalidLinkException) {
             return ConnectResult.Failed("That doesn't look like a MusicApp pairing link. Scan the QR code on the host again, or copy the whole link.")
         }
-        return when (val result = engine.pair(link, deviceName(), platform)) {
+        // Asking for the computer's name can block for seconds when its host name does not resolve; never do it on the UI thread.
+        val name = withContext(Dispatchers.IO) { deviceName() }
+        return when (val result = engine.pair(link, name, platform)) {
             is PairResult.Success -> {
                 coordinator.syncNow()
                 ConnectResult.Connected(result.connection.toInfo())
