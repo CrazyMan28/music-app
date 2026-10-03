@@ -48,9 +48,10 @@ data class ChangesResponse(
     val nextSeq: Long,
     val hasMore: Boolean,
     /**
-     * The device has been away longer than the hub keeps tombstones, so it can no longer learn about
-     * deletes from the change log. It must do a full pull (since=0) and treat the hub as the truth
-     * for anything it has not edited itself.
+     * Reserved: the hub is telling the device it can no longer trust its cursor (for example after
+     * the hub purged old tombstones) and must do a full pull (since=0), treating the hub as the
+     * truth for anything it has not edited itself. The current hub never purges, so never sets it,
+     * but clients must honour it so purging can be added later.
      */
     val resetRequired: Boolean = false,
 )

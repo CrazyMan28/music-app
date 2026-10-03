@@ -19,8 +19,5 @@ object Protocol {
     /** A pairing code stops working after this long. */
     const val PAIRING_TOKEN_TTL_MS: Long = 10L * 60 * 1000
 
-    /** Deleted records are remembered this long so offline devices still learn about the delete. */
-    const val TOMBSTONE_RETENTION_MS: Long = 180L * 24 * 60 * 60 * 1000
-
     const val MAX_PAIRING_ADDRESSES = 4
 }

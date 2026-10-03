@@ -56,6 +56,16 @@ jobs:
       - name: Desktop app unit tests
         run: ./gradlew :desktopApp:test --stacktrace
 
+      # The wire protocol and the sync hub. The hub tests run a real TLS server on a loopback port.
+      - name: Sync protocol and relay unit tests
+        run: ./gradlew :syncprotocol:test :relay:test --stacktrace
+
+      # Starts the installed relay and checks it with curl and openssl (independent of the Kotlin tests).
+      - name: Relay smoke test
+        run: |
+          ./gradlew :relay:installDist --stacktrace
+          bash relay/scripts/smoke.sh relay/build/install/musicapp-relay
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
