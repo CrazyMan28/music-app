@@ -21,7 +21,13 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
+    // "Host sync on this computer" runs the same hub the standalone relay does.
+    implementation(project(":relay"))
     implementation(compose.desktop.currentOs)
+    // The host section of the Sync screen is drawn with the same components as the shared screens.
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
     implementation(libs.koin.core)
     implementation(libs.koin.compose)
     implementation(libs.koin.compose.viewmodel)

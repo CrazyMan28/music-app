@@ -9,6 +9,8 @@ import androidx.compose.ui.window.rememberWindowState
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.desktop.di.desktopModule
+import com.crazyman28.musicapp.desktop.sync.SyncHostController
+import com.crazyman28.musicapp.desktop.sync.SyncHostSection
 import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
@@ -25,17 +27,23 @@ fun main() {
     val appPreferences = koin.get<AppPreferences>()
     // Does nothing until this computer is connected to a host (or hosts one itself).
     koin.get<SyncCoordinator>().start()
+    val syncHost = koin.get<SyncHostController>()
+    syncHost.startIfEnabled()
 
     application {
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = {
+                // Stop serving cleanly so the hub's database is closed before the process ends.
+                syncHost.shutdown()
+                exitApplication()
+            },
             title = "MusicApp",
             state = rememberWindowState(width = 480.dp, height = 860.dp),
         ) {
             KoinContext {
                 val accent by appPreferences.accent.collectAsState()
                 MusicAppTheme(accent = AccentOption.fromName(accent)) {
-                    AppShell(appPreferences)
+                    AppShell(appPreferences, syncHostSection = { SyncHostSection(syncHost) })
                 }
             }
         }

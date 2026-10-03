@@ -25,6 +25,8 @@ import com.crazyman28.musicapp.data.settings.DesktopKeyValueStore
 import com.crazyman28.musicapp.data.settings.DesktopSecurePrefs
 import com.crazyman28.musicapp.data.settings.KeyValueStore
 import com.crazyman28.musicapp.data.settings.SecurePrefs
+import com.crazyman28.musicapp.di.SyncScope
+import com.crazyman28.musicapp.di.syncModule
 import com.crazyman28.musicapp.data.spotify.DesktopSpotifyImportRepository
 import com.crazyman28.musicapp.data.spotify.SpotifyImportRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
@@ -43,7 +45,9 @@ import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.desktop.sync.SyncHostController
 import com.crazyman28.musicapp.sync.MusicLibraryPaths
+import com.crazyman28.musicapp.sync.SyncEngine
 import com.crazyman28.musicapp.sync.NetworkPolicy
 import com.crazyman28.musicapp.util.AppPaths
 import com.crazyman28.musicapp.util.OsFamily
@@ -57,6 +61,17 @@ val desktopModule = module {
     single<MusicLibraryPaths> { MusicLibraryPaths { AppPaths.default.createMusicDir() } }
     // A computer on mains power and a home network: nothing to hold back.
     single<NetworkPolicy> { NetworkPolicy.Unmetered }
+    single {
+        SyncHostController(
+            connections = get<SyncEngine>(),
+            coordinator = get(),
+            settings = get(),
+            hubDir = { AppPaths.default.createHubDir() },
+            musicDir = { AppPaths.default.createMusicDir() },
+            scope = get(SyncScope),
+            hostName = ::desktopDeviceName,
+        )
+    }
 
     single<AppDatabase> { buildAppDatabase() }
     single { get<AppDatabase>().songDao() }

@@ -47,6 +47,11 @@ class AppPaths(
         return musicDir.apply { mkdirs() }
     }
 
+    fun createHubDir(): File {
+        createDataDir()
+        return hubDir.ensureOwnerOnlyDirectory()
+    }
+
     fun createSecretsDir(): File {
         createDataDir()
         return secretsDir.ensureOwnerOnlyDirectory()

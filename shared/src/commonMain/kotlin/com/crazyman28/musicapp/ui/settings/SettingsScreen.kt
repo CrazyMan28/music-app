@@ -427,7 +427,7 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = MusicTheme.colors
     Column(Modifier.padding(horizontal = Spacing.gutter).padding(top = Spacing.xl).widthIn(max = 720.dp)) {
         Text(
@@ -458,19 +458,19 @@ private fun EngineRadio(selected: Boolean) {
 }
 
 @Composable
-internal fun Hairline() {
+fun Hairline() {
     Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(1.dp).background(MusicTheme.colors.hairline))
 }
 
 @Composable
-internal fun RowIcon(icon: ImageVector, tint: Color = MusicTheme.colors.accentSecondary) {
+fun RowIcon(icon: ImageVector, tint: Color = MusicTheme.colors.accentSecondary) {
     Box(Modifier.size(36.dp).clip(Shapes.input).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
-internal fun SettingsRow(
+fun SettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,

@@ -48,6 +48,15 @@ interface SyncRunner {
     suspend fun runOnce(): SyncOutcome
 }
 
+/** How a computer that hosts the hub itself becomes a client of it; a seam so the host can be tested without a database. */
+interface SyncConnectionManager {
+    fun connection(): HubConnection?
+
+    suspend fun adopt(connection: HubConnection)
+
+    suspend fun disconnect(tellHub: Boolean = true)
+}
+
 /**
  * Keeps this device's library in step with its hub: songs and their audio, playlists, liked songs,
  * labels, AI chats and the non-secret preferences.
@@ -75,7 +84,7 @@ class SyncEngine(
     private val now: () -> Long = System::currentTimeMillis,
     private val apiFactory: (baseUrl: String, fingerprint: String, token: String?) -> HubApi =
         { baseUrl, fingerprint, token -> HubApi(baseUrl, fingerprint, token) },
-) : SyncRunner {
+) : SyncRunner, SyncConnectionManager {
     private val syncDao = db.syncDao()
     private val syncedPreferences = SyncedPreferences(appPreferences)
     private val mapper = RecordMapper(db, appPreferences, syncedPreferences, now)
@@ -98,7 +107,7 @@ class SyncEngine(
      */
     internal var beforePush: (suspend () -> Unit)? = null
 
-    fun connection(): HubConnection? = HubConnection.fromJson(credentials.connectionJson)
+    override fun connection(): HubConnection? = HubConnection.fromJson(credentials.connectionJson)
 
     override val isConnected: Boolean get() = connection() != null
 
@@ -111,7 +120,7 @@ class SyncEngine(
      * Uses [connection] as this device's hub without pairing over the network. For a computer that hosts
      * the hub itself and is also a client of it: the device was registered in the hub directly.
      */
-    suspend fun adopt(connection: HubConnection) = mutex.withLock {
+    override suspend fun adopt(connection: HubConnection) = mutex.withLock {
         resetBookkeeping()
         store(connection)
         credentials.cursorJson = null
@@ -163,7 +172,7 @@ class SyncEngine(
      * Forgets the hub. The library on this device is left exactly as it is. When [tellHub] is true
      * the hub is also asked to remove this device (best effort: it may be unreachable).
      */
-    suspend fun disconnect(tellHub: Boolean = true) = mutex.withLock {
+    override suspend fun disconnect(tellHub: Boolean) = mutex.withLock {
         val connection = connection()
         if (connection != null && tellHub) {
             runCatching {

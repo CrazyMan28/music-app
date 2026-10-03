@@ -22,6 +22,8 @@ data class HubConnection(
     val deviceToken: String,
     /** The address that worked last time, tried first. */
     val lastGoodAddress: String? = null,
+    /** True on the computer that hosts the hub itself and is a client of its own hub; such a connection is managed by the host switch, not by pairing. */
+    val isLocalHost: Boolean = false,
 ) {
     override fun toString() = "HubConnection(hubId=$hubId, kind=$kind, name=$name, deviceId=$deviceId, deviceToken=<redacted>)"
 

@@ -92,6 +92,7 @@ kotlin {
                 implementation(libs.androidx.room.testing)
                 // The end-to-end sync tests run two real clients against a real hub.
                 implementation(project(":relay"))
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
 

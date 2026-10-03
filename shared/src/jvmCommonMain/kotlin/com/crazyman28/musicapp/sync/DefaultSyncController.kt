@@ -7,7 +7,6 @@ import com.crazyman28.musicapp.data.sync.SyncController
 import com.crazyman28.musicapp.data.sync.SyncHostKind
 import com.crazyman28.musicapp.data.sync.SyncProblem
 import com.crazyman28.musicapp.data.sync.SyncStatus
-import com.crazyman28.musicapp.sync.protocol.HubAddress
 import com.crazyman28.musicapp.sync.protocol.HubKind
 import com.crazyman28.musicapp.sync.protocol.PairingLink
 import kotlinx.coroutines.CoroutineScope
@@ -75,20 +74,11 @@ class DefaultSyncController(
     override fun syncNow() = coordinator.syncNow()
 }
 
-/**
- * A connection whose every address is this machine is the computer hosting the hub and syncing with
- * it; a link scanned from another device never contains loopback addresses.
- */
 internal fun HubConnection.toInfo() = SyncConnectionInfo(
     hubName = name,
     kind = if (kind == HubKind.PC) SyncHostKind.PC else SyncHostKind.RELAY,
-    isLocalHost = addresses.isNotEmpty() && addresses.all { isLoopback(it) },
+    isLocalHost = isLocalHost,
 )
-
-private fun isLoopback(address: String): Boolean {
-    val host = HubAddress.parseOrNull(address)?.host ?: return false
-    return host == "localhost" || host == "::1" || host.startsWith("127.")
-}
 
 internal fun SyncState.toStatus(): SyncStatus {
     val summary = (lastOutcome as? SyncOutcome.Success)?.summary
