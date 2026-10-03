@@ -41,6 +41,13 @@ data class SyncState(
     val lastSuccessAt: Long? = null,
 )
 
+/** What the coordinator needs from the engine; a seam so scheduling can be tested without a hub. */
+interface SyncRunner {
+    val isConnected: Boolean
+
+    suspend fun runOnce(): SyncOutcome
+}
+
 /**
  * Keeps this device's library in step with its hub: songs and their audio, playlists, liked songs,
  * labels, AI chats and the non-secret preferences.
@@ -68,7 +75,7 @@ class SyncEngine(
     private val now: () -> Long = System::currentTimeMillis,
     private val apiFactory: (baseUrl: String, fingerprint: String, token: String?) -> HubApi =
         { baseUrl, fingerprint, token -> HubApi(baseUrl, fingerprint, token) },
-) {
+) : SyncRunner {
     private val syncDao = db.syncDao()
     private val syncedPreferences = SyncedPreferences(appPreferences)
     private val mapper = RecordMapper(db, appPreferences, syncedPreferences, now)
@@ -80,6 +87,11 @@ class SyncEngine(
 
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
+    private val _connection = MutableStateFlow(HubConnection.fromJson(credentials.connectionJson))
+
+    /** The hub this device is paired with, or null. Changes when pairing, disconnecting or adopting a connection. */
+    val connectionState: StateFlow<HubConnection?> = _connection.asStateFlow()
+
     /**
      * Test seam: runs between the pull and the push of a pass, which is the moment another device's
      * newer edit can land and make a push lose. Production code never sets it.
@@ -88,7 +100,22 @@ class SyncEngine(
 
     fun connection(): HubConnection? = HubConnection.fromJson(credentials.connectionJson)
 
-    val isConnected: Boolean get() = connection() != null
+    override val isConnected: Boolean get() = connection() != null
+
+    private fun store(connection: HubConnection?) {
+        credentials.connectionJson = connection?.toJson()
+        _connection.value = connection
+    }
+
+    /**
+     * Uses [connection] as this device's hub without pairing over the network. For a computer that hosts
+     * the hub itself and is also a client of it: the device was registered in the hub directly.
+     */
+    suspend fun adopt(connection: HubConnection) = mutex.withLock {
+        resetBookkeeping()
+        store(connection)
+        credentials.cursorJson = null
+    }
 
     // ---- pairing -------------------------------------------------------------------------------------------
 
@@ -127,7 +154,7 @@ class SyncEngine(
             lastGoodAddress = address.toString(),
         )
         resetBookkeeping()
-        credentials.connectionJson = connection.toJson()
+        store(connection)
         credentials.cursorJson = null
         PairResult.Success(connection)
     }
@@ -147,7 +174,7 @@ class SyncEngine(
                 }
             }
         }
-        credentials.connectionJson = null
+        store(null)
         credentials.cursorJson = null
         resetBookkeeping()
         _state.value = SyncState()
@@ -155,7 +182,7 @@ class SyncEngine(
 
     // ---- a sync pass ----------------------------------------------------------------------------------------
 
-    suspend fun runOnce(): SyncOutcome = mutex.withLock {
+    override suspend fun runOnce(): SyncOutcome = mutex.withLock {
         val connection = connection() ?: return NotConnectedAfter()
         _state.update { it.copy(running = true, phase = "Connecting") }
         val outcome: SyncOutcome = try {
@@ -208,7 +235,7 @@ class SyncEngine(
         val address = selector.select(addresses, connection.hubId, connection.lastGoodAddress?.let(HubAddress::parseOrNull))
             ?: return SyncOutcome.Offline("Can't reach ${connection.name} right now")
         if (address.toString() != connection.lastGoodAddress) {
-            credentials.connectionJson = connection.copy(lastGoodAddress = address.toString()).toJson()
+            store(connection.copy(lastGoodAddress = address.toString()))
         }
         val api = apiFactory(address.baseUrl, connection.fingerprint, connection.deviceToken)
         val clock = RecordClock(wallClock = now, initialFloor = syncDao.meta(META_CLOCK_FLOOR)?.toLongOrNull() ?: 0L)
@@ -331,7 +358,7 @@ class SyncEngine(
 
     private suspend fun fetchAudio(api: HubApi, videoId: String, audio: SongAudio, counters: Counters): File? {
         if (policy().wifiOnly && network.isMetered()) return null
-        setPhase("Downloading $videoId")
+        setPhase("Downloading songs")
         return try {
             blobs.fetch(api, videoId, audio).also { counters.audioDownloaded++ }
         } catch (e: HubApiException) {

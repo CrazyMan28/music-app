@@ -18,6 +18,7 @@ interface AppNavigator {
     fun openCandidatePicker()
     fun openSettings()
     fun openModels()
+    fun openSync()
     fun openPlayer()
     fun back()
 }

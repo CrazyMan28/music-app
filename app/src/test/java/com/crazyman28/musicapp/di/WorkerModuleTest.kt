@@ -11,6 +11,7 @@ import com.crazyman28.musicapp.data.download.DownloadWorker
 import com.crazyman28.musicapp.data.localai.ModelDownloadWorker
 import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.data.spotify.SpotifyImportWorker
+import com.crazyman28.musicapp.sync.SyncWorker
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -67,6 +68,11 @@ class WorkerModuleTest {
     fun spotifyImportWorker_isCreatedByKoinWorkerFactory() {
         assertTrue(build<SpotifyImportWorker>() is SpotifyImportWorker)
     }
+
+    @Test
+    fun syncWorker_isCreatedByKoinWorkerFactory() {
+        assertTrue(build<SyncWorker>() is SyncWorker)
+    }
 }
 
 private class FakeSecurePrefs : SecurePrefs {
@@ -74,4 +80,6 @@ private class FakeSecurePrefs : SecurePrefs {
     override var mistralModel: String = "test"
     override var youtubeApiKey: String? = null
     override var defaultPlaylistId: Long? = null
+    override var syncConnectionJson: String? = null
+    override var syncCursorJson: String? = null
 }

@@ -8,6 +8,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.crazyman28.musicapp.data.network.AppHttpClient
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
 import com.crazyman28.musicapp.di.appModule
+import com.crazyman28.musicapp.sync.SyncCoordinator
+import com.crazyman28.musicapp.sync.SyncScheduler
 import com.crazyman28.musicapp.util.AppContextHolder
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.koin.workManagerFactory
@@ -24,6 +26,10 @@ class MusicApp : Application(), SingletonImageLoader.Factory {
             modules(appModule)
         }
         NewPipeInit.ensureInitialized()
+        // Sync only does anything once this device is paired; until then both just wait.
+        val koin = org.koin.core.context.GlobalContext.get()
+        koin.get<SyncCoordinator>().start()
+        koin.get<SyncScheduler>().start()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

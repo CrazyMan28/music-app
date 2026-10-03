@@ -97,6 +97,8 @@ kotlin {
 
         androidMain.dependencies {
             implementation(libs.androidx.security.crypto)
+            // Scans the pairing QR code with Google's code scanner: no camera permission, no camera code here.
+            implementation(libs.play.services.code.scanner)
             implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.session)
             implementation(libs.androidx.media3.common)

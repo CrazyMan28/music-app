@@ -9,6 +9,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.desktop.di.desktopModule
+import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
 import com.crazyman28.musicapp.ui.theme.MusicAppTheme
@@ -22,6 +23,8 @@ fun main() {
     // see desktopApp nativeDistributions.modules.
     NewPipeInit.ensureInitialized()
     val appPreferences = koin.get<AppPreferences>()
+    // Does nothing until this computer is connected to a host (or hosts one itself).
+    koin.get<SyncCoordinator>().start()
 
     application {
         Window(

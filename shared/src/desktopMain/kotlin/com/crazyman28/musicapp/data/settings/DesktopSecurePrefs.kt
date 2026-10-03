@@ -39,6 +39,14 @@ class DesktopSecurePrefs(
         get() = props.getProperty(KEY_DEFAULT_PLAYLIST)?.toLongOrNull()
         set(value) = set(KEY_DEFAULT_PLAYLIST, value?.toString())
 
+    override var syncConnectionJson: String?
+        get() = props.getProperty(KEY_SYNC_CONNECTION)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_SYNC_CONNECTION, value)
+
+    override var syncCursorJson: String?
+        get() = props.getProperty(KEY_SYNC_CURSOR)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_SYNC_CURSOR, value)
+
     private fun set(key: String, value: String?) {
         if (value.isNullOrBlank()) props.remove(key) else props.setProperty(key, value)
         save()
@@ -95,6 +103,8 @@ class DesktopSecurePrefs(
         const val KEY_MISTRAL_MODEL = "mistral_model"
         const val KEY_YOUTUBE = "youtube_api_key"
         const val KEY_DEFAULT_PLAYLIST = "default_playlist_id"
+        const val KEY_SYNC_CONNECTION = "sync_connection"
+        const val KEY_SYNC_CURSOR = "sync_cursor"
         const val DEFAULT_MISTRAL_MODEL = "mistral-small-latest"
         const val IV_LENGTH = 12
         const val GCM_TAG_BITS = 128

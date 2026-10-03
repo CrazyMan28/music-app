@@ -43,13 +43,20 @@ import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.sync.MusicLibraryPaths
+import com.crazyman28.musicapp.sync.NetworkPolicy
 import com.crazyman28.musicapp.util.AppPaths
+import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
 import okhttp3.OkHttpClient
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val desktopModule = module {
+    includes(syncModule(platform = OsFamily.of().syncPlatformName(), deviceName = ::desktopDeviceName))
+    single<MusicLibraryPaths> { MusicLibraryPaths { AppPaths.default.createMusicDir() } }
+    // A computer on mains power and a home network: nothing to hold back.
+    single<NetworkPolicy> { NetworkPolicy.Unmetered }
 
     single<AppDatabase> { buildAppDatabase() }
     single { get<AppDatabase>().songDao() }
@@ -96,3 +103,14 @@ val desktopModule = module {
 }
 
 fun appStorageDir(): File = AppPaths.default.createSecretsDir()
+
+private fun OsFamily.syncPlatformName(): String = when (this) {
+    OsFamily.WINDOWS -> "windows"
+    OsFamily.MAC -> "macos"
+    OsFamily.LINUX -> "linux"
+}
+
+/** What this computer is called on the host's device list: its host name, or a plain fallback. */
+private fun desktopDeviceName(): String =
+    runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
+        ?: "Desktop computer"
