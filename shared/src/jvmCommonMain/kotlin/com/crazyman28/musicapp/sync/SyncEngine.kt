@@ -19,6 +19,7 @@ import com.crazyman28.musicapp.sync.protocol.SyncRecord
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -240,7 +241,14 @@ class SyncEngine(
 
         setPhase("Looking for ${connection.name}")
         val addresses = connection.addresses.mapNotNull(HubAddress::parseOrNull)
-        val selector = ConnectionSelector { address -> apiFactory(address.baseUrl, connection.fingerprint, null).info() }
+        // Every answer comes from our hub (the pinned certificate guarantees it), and each carries the hub's clock.
+        val skew = AtomicLong(NO_SKEW)
+        val selector = ConnectionSelector { address ->
+            val sent = now()
+            val info = apiFactory(address.baseUrl, connection.fingerprint, null).info()
+            skew.set((sent + now()) / 2 - info.serverTime)
+            info
+        }
         val address = selector.select(addresses, connection.hubId, connection.lastGoodAddress?.let(HubAddress::parseOrNull))
             ?: return SyncOutcome.Offline("Can't reach ${connection.name} right now")
         if (address.toString() != connection.lastGoodAddress) {
@@ -275,7 +283,10 @@ class SyncEngine(
 
         val waiting = syncDao.unappliedStates().count { it.recordType == RecordTypes.SONG && !it.deleted }
         return SyncOutcome.Success(
-            SyncSummary(counters.pulled, counters.pushed, counters.audioDownloaded, counters.audioUploaded, waiting, counters.conflictsLost),
+            SyncSummary(
+                counters.pulled, counters.pushed, counters.audioDownloaded, counters.audioUploaded, waiting, counters.conflictsLost,
+                clockSkewMs = skew.get().takeIf { it != NO_SKEW },
+            ),
         )
     }
 
@@ -512,6 +523,7 @@ class SyncEngine(
         const val META_CLOCK_FLOOR = "hlcFloor"
         const val PAGE_SIZE = 500
         const val PUSH_BATCH = 200
+        const val NO_SKEW = Long.MIN_VALUE
 
         /** Marks a record this version cannot use, so it is neither retried nor mistaken for a local delete. */
         const val IGNORED = "ignored"

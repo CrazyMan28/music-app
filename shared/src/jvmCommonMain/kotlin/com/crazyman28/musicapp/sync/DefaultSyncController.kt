@@ -88,5 +88,5 @@ internal fun SyncState.toStatus(): SyncStatus {
         is SyncOutcome.Failed -> SyncProblem.Failed(outcome.message)
         else -> null
     }
-    return SyncStatus(running, phase, lastSuccessAt, problem, summary?.waitingForAudio ?: 0)
+    return SyncStatus(running, phase, lastSuccessAt, problem, summary?.waitingForAudio ?: 0, summary?.clockSkewMs)
 }

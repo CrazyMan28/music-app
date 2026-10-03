@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.WifiOff
@@ -220,6 +221,18 @@ private fun StatusCard(
                 )
                 is SyncProblem.Failed -> InfoBanner(text = problem.message, icon = Icons.Rounded.ErrorOutline, tint = colors.danger)
                 null -> Unit
+            }
+
+            if (status.clockLooksWrong) {
+                val skew = status.clockSkewMs ?: 0L
+                val minutes = kotlin.math.abs(skew) / 60_000
+                InfoBanner(
+                    title = "This device's clock is off",
+                    text = "It is about ${if (minutes >= 1) "$minutes min" else "a minute"} ${if (skew > 0) "ahead of" else "behind"} ${hub.hubName}. " +
+                        "The latest edit wins, so edits made here can lose to older ones until the date and time are set automatically.",
+                    icon = Icons.Rounded.Schedule,
+                    tint = colors.warning,
+                )
             }
 
             if (status.waitingForAudio > 0) {

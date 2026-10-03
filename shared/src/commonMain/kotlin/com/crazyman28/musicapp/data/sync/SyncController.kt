@@ -33,7 +33,16 @@ data class SyncStatus(
     val problem: SyncProblem? = null,
     /** Songs other devices have that this one has not downloaded yet (offline, metered or still pending). */
     val waitingForAudio: Int = 0,
-)
+    /** This device's clock minus the hub's, in milliseconds, when it could be measured (positive: this device is ahead). */
+    val clockSkewMs: Long? = null,
+) {
+    /** True when the clock is far enough off to change which edit wins. */
+    val clockLooksWrong: Boolean get() = clockSkewMs != null && kotlin.math.abs(clockSkewMs) > CLOCK_WARNING_MS
+
+    companion object {
+        const val CLOCK_WARNING_MS = 2 * 60 * 1000L
+    }
+}
 
 sealed interface ConnectResult {
     data class Connected(val connection: SyncConnectionInfo) : ConnectResult

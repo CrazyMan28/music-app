@@ -90,6 +90,12 @@ data class SyncSummary(
     val waitingForAudio: Int = 0,
     /** Local edits that lost to a newer edit from another device. */
     val conflictsLost: Int = 0,
+    /**
+     * How far this device's clock is ahead of the hub's (negative: behind), measured during the pass, or null
+     * when it could not be measured. Edits are ordered by timestamp, so a wrong clock makes this device's edits
+     * lose to older ones (behind) or be capped (ahead); the screen warns about it.
+     */
+    val clockSkewMs: Long? = null,
 )
 
 sealed interface SyncOutcome {

@@ -118,6 +118,15 @@ class SyncScreenRenderTest {
     )
 
     @Test
+    fun clockIsOff() = render(
+        "sync-clock-off",
+        content = screen(
+            SyncConnectionInfo("Home server", SyncHostKind.RELAY),
+            SyncStatus(lastSuccessAt = System.currentTimeMillis() - 60_000, clockSkewMs = -47 * 60_000L),
+        ),
+    )
+
+    @Test
     fun deviceWasRemoved() = render(
         "sync-revoked",
         content = screen(SyncConnectionInfo("Home server", SyncHostKind.RELAY), SyncStatus(problem = SyncProblem.Revoked)),
