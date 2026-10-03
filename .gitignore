@@ -12,6 +12,8 @@
 /app/release
 /shared/build
 /desktopApp/build
+/syncprotocol/build
+/relay/build
 /desktopApp/app-resources
 .idea/
 !.idea/codeStyles/

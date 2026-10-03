@@ -27,6 +27,7 @@ coroutines = "1.10.2"
 koin = "4.2.2"
 ktor = "3.6.0"
 vlcj = "4.12.1"
+zxing = "3.5.4"
 compose-multiplatform = "1.12.1"
 
 [libraries]
@@ -94,6 +95,7 @@ ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.r
 ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 
 [plugins]
