@@ -38,7 +38,9 @@ compose.desktop {
         mainClass = "com.crazyman28.musicapp.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            // Compose only registers the formats the build host can produce, so this list is safe
+            // to share: Windows builds the MSI/EXE and Linux builds the .deb.
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "MusicApp"
             packageVersion = providers.gradleProperty("appVersion").get()
             // jlink only ships modules it can prove are needed. NewPipeExtractor runs YouTube
@@ -48,10 +50,16 @@ compose.desktop {
             //   ./gradlew :desktopApp:suggestRuntimeModules
             modules(
                 "java.instrument",
+                "java.logging",
                 "java.management",
+                "java.naming",
                 "java.net.http",
                 "java.prefs",
                 "java.scripting",
+                // Elliptic-curve TLS (ECDHE/ECDSA) lives in its own module before JDK 22. Without it
+                // HTTPS to servers that only offer EC suites fails, and so does the sync hub's
+                // self-signed ECDSA certificate.
+                "jdk.crypto.ec",
                 "jdk.dynalink",
                 "jdk.unsupported",
             )
@@ -60,6 +68,15 @@ compose.desktop {
                 shortcut = true
                 perUserInstall = true
                 upgradeUuid = "8f2b6b2e-6c1a-4e7a-9c3a-2a1e6f7d9b10"
+            }
+            linux {
+                // Debian package names must be lowercase.
+                packageName = "musicapp"
+                debMaintainer = "CrazyMan28 <crazyman28@users.noreply.github.com>"
+                menuGroup = "Audio;Music"
+                appCategory = "sound"
+                shortcut = true
+                rpmLicenseType = "Proprietary"
             }
             appResourcesRootDir.set(layout.projectDirectory.dir("app-resources"))
         }
