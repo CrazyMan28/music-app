@@ -43,6 +43,28 @@ class HubHostTest {
     }
 
     @Test
+    fun `a new data directory and everything the hub keeps in it are private to its owner`() = withDir { parent ->
+        val posix = Files.getFileStore(parent.toPath()).supportsFileAttributeView("posix")
+        if (!posix) return@withDir // Windows has no permission bits to check
+        val dir = File(parent, "relay-data") // does not exist yet: the hub creates it
+        HubHost(config(dir)).use { host ->
+            host.start()
+            host.registerLocalDevice("this pc")
+            host.createPairingLink()
+        }
+
+        fun mode(file: File) = java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath()))
+        assertEquals("rwx------", mode(dir), "the data directory")
+        assertEquals("rw-------", mode(File(dir, "hub.db")), "the library database (records, AI chats, device token hashes)")
+        // SQLite's write-ahead files copy the main file's permissions; they can hold recent writes.
+        for (name in listOf("hub.db-wal", "hub.db-shm")) {
+            File(dir, name).takeIf { it.exists() }?.let { assertEquals("rw-------", mode(it), name) }
+        }
+        assertEquals("rwx------", mode(File(dir, "blobs")), "the audio folder")
+        assertEquals("rwx------", mode(File(dir, "identity")), "the private key's folder")
+    }
+
+    @Test
     fun `every link has its own one time code`() = withDir { dir ->
         HubHost(config(dir)).use { host ->
             host.start()

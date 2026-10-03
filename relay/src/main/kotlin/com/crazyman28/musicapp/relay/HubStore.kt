@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.crazyman28.musicapp.sync.protocol.ChangesResponse
+import com.crazyman28.musicapp.sync.protocol.OwnerOnlyFiles
 import com.crazyman28.musicapp.sync.protocol.PairResponse
 import com.crazyman28.musicapp.sync.protocol.Protocol
 import com.crazyman28.musicapp.sync.protocol.PushResult
@@ -59,7 +60,11 @@ class HubStore(
     val hubId: String
 
     init {
-        dbFile.absoluteFile.parentFile?.mkdirs()
+        // The library's records (including AI chats) are in here, so other users on the machine must not read
+        // them: a new data directory is 0700, and the database exists as 0600 before SQLite creates it
+        // (its -wal and -shm files copy the main file's permissions).
+        dbFile.absoluteFile.parentFile?.let(OwnerOnlyFiles::createDirectory)
+        if (!dbFile.exists()) OwnerOnlyFiles.write(dbFile, ByteArray(0))
         connection = BundledSQLiteDriver().open(dbFile.absolutePath)
         connection.execSQL("PRAGMA journal_mode=WAL")
         connection.execSQL("PRAGMA busy_timeout=5000")

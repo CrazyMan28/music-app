@@ -1,0 +1,47 @@
+[Unit]
+Description=MusicApp relay (sync hub for your music library)
+Documentation=https://github.com/CrazyMan28/music-app/blob/main/docs/sync.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=musicapp-relay
+Group=musicapp-relay
+# Settings live in /etc/musicapp-relay/relay.conf (KEY=value lines, see the comments in that file).
+EnvironmentFile=-/etc/musicapp-relay/relay.conf
+Environment=MUSICAPP_RELAY_DATA=/var/lib/musicapp-relay
+ExecStart=/opt/musicapp-relay/current/bin/musicapp-relay serve
+Restart=on-failure
+RestartSec=5
+# The JVM needs a moment to stop its server cleanly.
+TimeoutStopSec=15
+
+# The relay reads and writes /var/lib/musicapp-relay and nothing else, so lock the rest down.
+StateDirectory=musicapp-relay
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Only network sockets: IPv4, IPv6, local ones, and netlink (how Java lists the network interfaces).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# The JVM maps memory executable at run time, so MemoryDenyWriteExecute stays off.
+
+[Install]
+WantedBy=multi-user.target

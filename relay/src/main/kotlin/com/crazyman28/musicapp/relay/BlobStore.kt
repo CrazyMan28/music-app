@@ -1,6 +1,7 @@
 package com.crazyman28.musicapp.relay
 
 import com.crazyman28.musicapp.sync.protocol.BlobNames
+import com.crazyman28.musicapp.sync.protocol.OwnerOnlyFiles
 import com.crazyman28.musicapp.sync.protocol.Protocol
 import java.io.Closeable
 import java.io.File
@@ -39,7 +40,8 @@ class BlobStore(
     private val maxBytes: Long = Protocol.MAX_BLOB_BYTES,
 ) {
     init {
-        directory.mkdirs()
+        // A new blob folder is private to the user running the relay; an existing one (the desktop app's music folder) is left alone.
+        OwnerOnlyFiles.createDirectory(directory)
         // An upload that died mid-way leaves a temp file behind; sweep the stale ones.
         val cutoff = System.currentTimeMillis() - STALE_PART_MS
         directory.listFiles { f -> f.name.startsWith(".") && f.name.contains(PART_MARKER) && f.lastModified() < cutoff }

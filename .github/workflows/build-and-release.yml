@@ -66,6 +66,14 @@ jobs:
           ./gradlew :relay:installDist --stacktrace
           bash relay/scripts/smoke.sh relay/build/install/musicapp-relay
 
+      # The installer people run on a server, against a fake GitHub API and the real tarball. Needs root
+      # (the installer insists) but only touches a temp directory; PATH is passed on so sudo finds Java.
+      - name: Relay installer test
+        run: |
+          ./gradlew :relay:distTar --stacktrace
+          bash -n relay/install.sh relay/packaging/musicapp-relay-admin.sh relay/scripts/*.sh desktopApp/packaging/linux/*.sh
+          sudo env "PATH=$PATH" bash relay/scripts/test-install.sh relay/build/distributions/musicapp-relay-*.tar.gz
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -329,3 +337,131 @@ jobs:
             desktopApp/build/compose/binaries/main-release/rpm/*.rpm
             desktopApp/build/portable/*.tar.gz
           fail_on_unmatched_files: true
+
+  # The relay for a server or VM: a tarball plus install.sh (any systemd Linux), attached to the same
+  # build-N release as the apps.
+  build-relay:
+    name: Relay package
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build the relay distribution
+        run: ./gradlew :relay:distTar --stacktrace
+
+      # install.sh refuses a release without this file: it is how a server checks what it downloaded.
+      - name: Write the checksum
+        run: |
+          cd relay/build/distributions
+          sha256sum musicapp-relay-*.tar.gz > "$(ls musicapp-relay-*.tar.gz).sha256"
+          cat ./*.sha256
+
+      # Run the tarball that will be released, not the build directory it came from.
+      - name: Smoke test the release tarball
+        run: |
+          dir="$(mktemp -d)"
+          tar -xzf relay/build/distributions/musicapp-relay-*.tar.gz -C "$dir"
+          bash relay/scripts/smoke.sh "$dir"/musicapp-relay-*
+
+      - name: Stage release files
+        run: |
+          mkdir -p relay/build/release
+          cp relay/build/distributions/musicapp-relay-*.tar.gz relay/build/distributions/*.sha256 relay/install.sh relay/build/release/
+
+      - name: Upload relay package
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-relay
+          retention-days: 3
+          path: relay/build/release/*
+
+      - name: Add the relay to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: relay/build/release/*
+          fail_on_unmatched_files: true
+
+  # The same relay as a container image on GitHub's registry (linux/amd64 and linux/arm64). Separate from
+  # the package job so a registry problem cannot hold back the tarball. The image is private until its
+  # package is made public in the repository's Packages settings; `docker login ghcr.io` with a token
+  # that has read:packages pulls it either way.
+  publish-relay-image:
+    name: Relay container image
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build the relay
+        run: ./gradlew :relay:installDist --stacktrace
+
+      # QEMU only runs the Dockerfile's short RUN step for the other architecture; the jars are the same.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Lowercases the repository name, as registries require.
+      - name: Work out image name and tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-relay
+          tags: |
+            type=raw,value=build-${{ github.run_number }}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: relay
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

@@ -26,6 +26,24 @@ application {
     applicationName = "musicapp-relay"
 }
 
+// The release asset is musicapp-relay-<appVersion>.tar.gz, extracting to a musicapp-relay-<appVersion>/ directory.
+version = providers.gradleProperty("appVersion").get()
+
+// The service file, the settings template and the management wrapper travel inside the tarball, so install.sh
+// installs exactly the files of the build it downloaded.
+distributions {
+    main {
+        contents {
+            from("packaging") { into("share") }
+        }
+    }
+}
+
+tasks.distTar {
+    compression = Compression.GZIP
+    archiveExtension.set("tar.gz")
+}
+
 // `musicapp-relay version` reads this, so the relay reports the same version as the apps.
 tasks.jar {
     manifest {
@@ -34,6 +52,15 @@ tasks.jar {
             "Implementation-Version" to providers.gradleProperty("appVersion").get(),
         )
     }
+}
+
+// Ktor's Netty engine drags in HTTP/3 (QUIC) with a native library for every OS: 14 MB the hub never
+// uses, because it speaks HTTP/1.1 over TLS only (see HubServer). Everything that depends on this module
+// (the standalone relay and the desktop app) is covered by excluding them here and in :desktopApp.
+configurations.configureEach {
+    exclude(group = "io.netty", module = "netty-codec-native-quic")
+    exclude(group = "io.netty", module = "netty-codec-classes-quic")
+    exclude(group = "io.netty", module = "netty-codec-http3")
 }
 
 dependencies {

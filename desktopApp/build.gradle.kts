@@ -19,6 +19,14 @@ kotlin {
     }
 }
 
+// The embedded hub only speaks HTTP/1.1 over TLS; Ktor's Netty engine would otherwise ship HTTP/3 (QUIC)
+// with a native library for every OS (see :relay).
+configurations.configureEach {
+    exclude(group = "io.netty", module = "netty-codec-native-quic")
+    exclude(group = "io.netty", module = "netty-codec-classes-quic")
+    exclude(group = "io.netty", module = "netty-codec-http3")
+}
+
 dependencies {
     implementation(project(":shared"))
     // "Host sync on this computer" runs the same hub the standalone relay does.
