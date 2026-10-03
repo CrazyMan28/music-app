@@ -43,6 +43,7 @@ import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.util.AppPaths
 import java.io.File
 import okhttp3.OkHttpClient
 import org.koin.core.module.dsl.viewModel
@@ -94,4 +95,4 @@ val desktopModule = module {
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
 }
 
-fun appStorageDir(): File = File(File(System.getProperty("user.home"), "AppData/Local/MusicApp"), "secrets").apply { mkdirs() }
+fun appStorageDir(): File = AppPaths.default.createSecretsDir()

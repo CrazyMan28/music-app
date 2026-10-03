@@ -1,9 +1,11 @@
 package com.crazyman28.musicapp.playback
 
+import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesktopPlaybackSupportTest {
@@ -44,6 +46,54 @@ class DesktopPlaybackSupportTest {
             plugins.delete()
             bundled.delete()
         }
+    }
+
+    @Test
+    fun `linux recognises versioned libvlc shared objects but windows does not`() {
+        val dir = java.nio.file.Files.createTempDirectory("music-app-vlc-linux").toFile()
+        try {
+            File(dir, "libvlc.so.5").writeText("")
+            File(dir, "libvlccore.so.9").writeText("")
+
+            assertTrue(DesktopPlaybackSupport.hasVlcLibraries(dir, OsFamily.LINUX))
+            assertFalse(DesktopPlaybackSupport.hasVlcLibraries(dir, OsFamily.WINDOWS))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `windows needs both dlls and linux needs both libraries`() {
+        val dir = java.nio.file.Files.createTempDirectory("music-app-vlc-partial").toFile()
+        try {
+            File(dir, "libvlc.dll").writeText("")
+            assertFalse(DesktopPlaybackSupport.hasVlcLibraries(dir, OsFamily.WINDOWS), "libvlccore.dll missing")
+            File(dir, "libvlccore.dll").writeText("")
+            assertTrue(DesktopPlaybackSupport.hasVlcLibraries(dir, OsFamily.WINDOWS))
+
+            File(dir, "libvlc.so").writeText("")
+            assertFalse(DesktopPlaybackSupport.hasVlcLibraries(dir, OsFamily.LINUX), "libvlccore.so missing")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a missing directory has no vlc libraries`() {
+        assertFalse(DesktopPlaybackSupport.hasVlcLibraries(File("/definitely/not/here"), OsFamily.LINUX))
+    }
+
+    @Test
+    fun `linux asks the user to install vlc while windows keeps its reinstall hint`() {
+        val linux = DesktopPlaybackSupport.unavailableMessage(OsFamily.LINUX, initializationFailed = true)
+        assertTrue("sudo apt install vlc" in linux, linux)
+
+        assertTrue(
+            "Reinstall" in DesktopPlaybackSupport.unavailableMessage(OsFamily.WINDOWS, initializationFailed = false),
+        )
+        assertTrue(
+            "could not start" in DesktopPlaybackSupport.unavailableMessage(OsFamily.WINDOWS, initializationFailed = true),
+        )
     }
 
     @Test

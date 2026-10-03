@@ -10,6 +10,7 @@ import com.crazyman28.musicapp.data.network.AppHttpClient
 import com.crazyman28.musicapp.data.newpipe.NewPipeStreamResolver
 import com.crazyman28.musicapp.data.newpipe.StreamResolveResult
 import com.crazyman28.musicapp.data.settings.KeyValueStore
+import com.crazyman28.musicapp.util.AppPaths
 import com.crazyman28.musicapp.util.currentTimeMillis
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -95,7 +96,7 @@ class DesktopDownloadRepository(
                 val stream = (resolved as StreamResolveResult.Resolved).stream
 
                 update(id) { it.copy(state = DownloadState.DOWNLOADING, progress = 0f) }
-                val outputDir = File(File(System.getProperty("user.home"), "AppData/Local/MusicApp"), "music").apply { mkdirs() }
+                val outputDir = AppPaths.default.createMusicDir()
                 val outputFile = File(outputDir, "${candidate.videoId}.${stream.fileExtension}")
                 downloadToFile(stream.url, outputFile) { fraction -> update(id) { it.copy(progress = fraction) } }
 

@@ -1,5 +1,7 @@
 package com.crazyman28.musicapp.data.settings
 
+import com.crazyman28.musicapp.util.ensureOwnerOnlyDirectory
+import com.crazyman28.musicapp.util.writeOwnerOnly
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -51,10 +53,10 @@ class DesktopSecurePrefs(
     }
 
     private fun save() {
-        storageDir.mkdirs()
+        storageDir.ensureOwnerOnlyDirectory()
         val out = java.io.ByteArrayOutputStream()
         props.store(out, null)
-        file.writeBytes(encrypt(out.toByteArray()))
+        file.writeOwnerOnly(encrypt(out.toByteArray()))
     }
 
     private fun encrypt(plain: ByteArray): ByteArray {
@@ -81,8 +83,8 @@ class DesktopSecurePrefs(
         val seed = if (keyFile.isFile) {
             keyFile.readBytes()
         } else {
-            storageDir.mkdirs()
-            ByteArray(32).also { SecureRandom().nextBytes(it) }.also { keyFile.writeBytes(it) }
+            storageDir.ensureOwnerOnlyDirectory()
+            ByteArray(32).also { SecureRandom().nextBytes(it) }.also { keyFile.writeOwnerOnly(it) }
         }
         val digest = MessageDigest.getInstance("SHA-256").digest(seed)
         return SecretKeySpec(digest, "AES")
