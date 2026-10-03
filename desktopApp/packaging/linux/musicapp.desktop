@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MusicApp
+Comment=Describe a song and MusicApp finds, downloads and plays it
+Exec=/opt/musicapp/bin/MusicApp
+Icon=audio-x-generic
+Terminal=false
+Categories=AudioVideo;Audio;Player;

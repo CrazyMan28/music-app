@@ -1,5 +1,6 @@
 package com.crazyman28.musicapp.playback
 
+import com.crazyman28.musicapp.util.LinuxOsRelease
 import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
 import kotlin.test.Test
@@ -83,11 +84,43 @@ class DesktopPlaybackSupportTest {
         assertFalse(DesktopPlaybackSupport.hasVlcLibraries(File("/definitely/not/here"), OsFamily.LINUX))
     }
 
-    @Test
-    fun `linux asks the user to install vlc while windows keeps its reinstall hint`() {
-        val linux = DesktopPlaybackSupport.unavailableMessage(OsFamily.LINUX, initializationFailed = true)
-        assertTrue("sudo apt install vlc" in linux, linux)
+    private fun osRelease(vararg lines: String) = { LinuxOsRelease(LinuxOsRelease.parse(lines.toList())) }
 
+    @Test
+    fun `fedora is told about rpm fusion because vlc is not in its own repositories`() {
+        val message = DesktopPlaybackSupport.unavailableMessage(
+            OsFamily.LINUX,
+            initializationFailed = true,
+            osRelease = osRelease("NAME=\"Fedora Linux\"", "ID=fedora", "VERSION_ID=42"),
+        )
+
+        assertTrue("RPM Fusion" in message, message)
+        assertTrue("sudo dnf install vlc" in message, message)
+    }
+
+    @Test
+    fun `derivatives are recognised through ID_LIKE`() {
+        fun hint(vararg lines: String) = LinuxOsRelease(LinuxOsRelease.parse(lines.toList())).vlcInstallHint()
+
+        assertEquals("run: sudo apt install vlc", hint("ID=linuxmint", "ID_LIKE=\"ubuntu debian\""))
+        assertTrue("dnf install vlc" in hint("ID=nobara", "ID_LIKE=\"rhel centos fedora\"").orEmpty())
+        assertEquals("run: sudo pacman -S vlc", hint("ID=manjaro", "ID_LIKE=arch"))
+        assertEquals(null, hint("ID=somethingelse"))
+    }
+
+    @Test
+    fun `an unreadable os-release still yields a usable message`() {
+        val message = DesktopPlaybackSupport.unavailableMessage(
+            OsFamily.LINUX,
+            initializationFailed = true,
+            osRelease = { LinuxOsRelease.read(File("/definitely/not/here")) },
+        )
+
+        assertTrue("package manager" in message, message)
+    }
+
+    @Test
+    fun `windows keeps its reinstall hint`() {
         assertTrue(
             "Reinstall" in DesktopPlaybackSupport.unavailableMessage(OsFamily.WINDOWS, initializationFailed = false),
         )

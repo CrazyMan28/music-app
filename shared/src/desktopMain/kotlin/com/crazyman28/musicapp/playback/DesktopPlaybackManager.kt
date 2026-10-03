@@ -2,6 +2,7 @@ package com.crazyman28.musicapp.playback
 
 import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
+import com.crazyman28.musicapp.util.LinuxOsRelease
 import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
 import java.net.URI
@@ -414,9 +415,17 @@ internal object DesktopPlaybackSupport {
     }
 
     /** What to tell the user when libVLC could not be started. */
-    internal fun unavailableMessage(os: OsFamily, initializationFailed: Boolean): String = when {
-        os == OsFamily.LINUX ->
-            "Playback needs VLC. Install it (for example: sudo apt install vlc) and restart MusicApp."
+    internal fun unavailableMessage(
+        os: OsFamily,
+        initializationFailed: Boolean,
+        osRelease: () -> LinuxOsRelease = { LinuxOsRelease.read() },
+    ): String = when {
+        os == OsFamily.LINUX -> {
+            // Linux builds use the system VLC rather than shipping one, so a missing VLC is the
+            // overwhelmingly likely cause. Tell the user how to get it on their distribution.
+            val how = osRelease().vlcInstallHint() ?: "install it with your package manager"
+            "Playback needs VLC. To fix it, $how. Then restart MusicApp."
+        }
         initializationFailed -> "Desktop playback is unavailable because its media runtime could not start."
         else -> "Desktop playback is unavailable. Reinstall the latest MusicApp release."
     }

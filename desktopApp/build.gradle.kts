@@ -39,10 +39,14 @@ compose.desktop {
 
         nativeDistributions {
             // Compose only registers the formats the build host can produce, so this list is safe
-            // to share: Windows builds the MSI/EXE and Linux builds the .deb.
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
+            // to share: Windows builds the MSI/EXE and Linux builds the .deb. There is deliberately
+            // no TargetFormat.Rpm: jpackage's RPM can't declare dependencies, so the RPM is built by
+            // the packageReleaseRpm task below from packaging/linux/musicapp.spec instead.
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "MusicApp"
             packageVersion = providers.gradleProperty("appVersion").get()
+            vendor = "CrazyMan28"
+            description = "Describe a song and MusicApp finds, downloads and plays it"
             // jlink only ships modules it can prove are needed. NewPipeExtractor runs YouTube
             // signature/nsig decryption through Mozilla Rhino, which needs jdk.dynalink at
             // runtime - without it, some songs fail with NoClassDefFoundError while others
@@ -72,11 +76,11 @@ compose.desktop {
             linux {
                 // Debian package names must be lowercase.
                 packageName = "musicapp"
-                debMaintainer = "CrazyMan28 <crazyman28@users.noreply.github.com>"
+                // jpackage renders this as "Maintainer: <vendor> <debMaintainer>", so it is the bare address.
+                debMaintainer = "crazyman28@users.noreply.github.com"
                 menuGroup = "Audio;Music"
                 appCategory = "sound"
                 shortcut = true
-                rpmLicenseType = "Proprietary"
             }
             appResourcesRootDir.set(layout.projectDirectory.dir("app-resources"))
         }
@@ -88,4 +92,47 @@ compose.desktop {
             isEnabled = false
         }
     }
+}
+
+// ---- Linux packaging -------------------------------------------------------------------------
+// Both tasks only run on a Linux host; scripts live in packaging/linux so they can also be run by
+// hand against a built package.
+val isLinuxHost = System.getProperty("os.name").contains("linux", ignoreCase = true)
+val linuxPackaging = layout.projectDirectory.dir("packaging/linux")
+val releaseBinaries = layout.buildDirectory.dir("compose/binaries/main-release")
+
+// jpackage computes the .deb Depends from the build host's library packages (Ubuntu 24.04 asks for
+// t64-suffixed names Debian 12 doesn't have) and can't add VLC. See the script for the details.
+val patchDebDepends = tasks.register<Exec>("patchDebDepends") {
+    group = "distribution"
+    description = "Makes the .deb's Depends portable across Debian/Ubuntu releases and adds VLC."
+    onlyIf { isLinuxHost }
+    commandLine(
+        "bash",
+        linuxPackaging.file("patch-deb-depends.sh").asFile.path,
+        releaseBinaries.get().dir("deb").asFile.path,
+    )
+}
+tasks.matching { it.name == "packageReleaseDeb" }.configureEach { finalizedBy(patchDebDepends) }
+
+// The Fedora/RHEL package. Needs rpmbuild (Fedora: rpm-build, Ubuntu CI: rpm).
+tasks.register<Exec>("packageReleaseRpm") {
+    group = "distribution"
+    description = "Builds the Fedora/RHEL .rpm from the release app image."
+    dependsOn("createReleaseDistributable")
+    onlyIf { isLinuxHost }
+    val appImage = releaseBinaries.get().dir("app/MusicApp")
+    val outputDir = releaseBinaries.get().dir("rpm")
+    val version = providers.gradleProperty("appVersion")
+    inputs.dir(linuxPackaging)
+    inputs.property("version", version)
+    outputs.dir(outputDir)
+    doFirst { outputDir.asFile.deleteRecursively() }
+    commandLine(
+        "bash",
+        linuxPackaging.file("build-rpm.sh").asFile.path,
+        appImage.asFile.path,
+        version.get(),
+        outputDir.asFile.path,
+    )
 }
