@@ -7,10 +7,13 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.crazyman28.musicapp.data.network.AppHttpClient
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
+import com.crazyman28.musicapp.di.SyncScope
 import com.crazyman28.musicapp.di.appModule
 import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.sync.SyncScheduler
 import com.crazyman28.musicapp.util.AppContextHolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.koin.workManagerFactory
 import org.koin.core.context.startKoin
@@ -26,10 +29,13 @@ class MusicApp : Application(), SingletonImageLoader.Factory {
             modules(appModule)
         }
         NewPipeInit.ensureInitialized()
-        // Sync only does anything once this device is paired; until then both just wait.
+        // Sync only does anything once this device is paired; until then both just wait. Building them reads
+        // the encrypted preferences (a Keystore round trip), so keep that off the main thread at launch.
         val koin = org.koin.core.context.GlobalContext.get()
-        koin.get<SyncCoordinator>().start()
-        koin.get<SyncScheduler>().start()
+        koin.get<CoroutineScope>(SyncScope).launch {
+            koin.get<SyncCoordinator>().start()
+            koin.get<SyncScheduler>().start()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
