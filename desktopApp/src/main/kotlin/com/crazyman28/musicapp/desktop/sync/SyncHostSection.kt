@@ -48,9 +48,8 @@ import kotlinx.coroutines.delay
  * show a one-time pairing code, and manage the devices that have joined.
  */
 @Composable
-fun SyncHostSection(controller: SyncHostController, modifier: Modifier = Modifier) {
+fun SyncHostSection(controller: SyncHostController) {
     val state by controller.state.collectAsState()
-    val colors = MusicTheme.colors
 
     // While this is on screen, keep the device list and the pairing code's state fresh.
     LaunchedEffect(controller, state.running) {
@@ -60,19 +59,39 @@ fun SyncHostSection(controller: SyncHostController, modifier: Modifier = Modifie
         }
     }
 
+    SyncHostContent(
+        state = state,
+        onEnabledChange = controller::setEnabled,
+        onShowCode = controller::showPairingCode,
+        onHideCode = controller::hidePairingCode,
+        onRevoke = controller::revoke,
+    )
+}
+
+/** The section's layout, with everything it shows passed in, so it can be rendered in any state. */
+@Composable
+internal fun SyncHostContent(
+    state: HostState,
+    onEnabledChange: (Boolean) -> Unit,
+    onShowCode: () -> Unit,
+    onHideCode: () -> Unit,
+    onRevoke: (String) -> Unit,
+) {
+    val colors = MusicTheme.colors
+
     SettingsSection(title = "Host sync on this computer") {
         SettingsRow(
             icon = Icons.Rounded.Dns,
             title = "Let my other devices sync with this computer",
             subtitle = if (state.running) "On while MusicApp is open" else "Your phone and other computers connect to this one",
-            onClick = if (state.busy) null else ({ controller.setEnabled(!state.enabled) }),
+            onClick = if (state.busy) null else ({ onEnabledChange(!state.enabled) }),
             trailing = {
                 if (state.busy) {
                     ProgressRing(progress = null, size = 22.dp, strokeWidth = 2.dp)
                 } else {
                     Switch(
                         checked = state.enabled,
-                        onCheckedChange = controller::setEnabled,
+                        onCheckedChange = onEnabledChange,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = colors.accent,
@@ -99,7 +118,7 @@ fun SyncHostSection(controller: SyncHostController, modifier: Modifier = Modifie
                     ?: "No network found - connect to Wi-Fi or Tailscale",
             )
             Hairline()
-            PairingBlock(state, onShow = controller::showPairingCode, onHide = controller::hidePairingCode)
+            PairingBlock(state, onShow = onShowCode, onHide = onHideCode)
 
             if (state.devices.isNotEmpty()) {
                 Hairline()
@@ -112,7 +131,7 @@ fun SyncHostSection(controller: SyncHostController, modifier: Modifier = Modifie
                         trailing = if (device.isThisComputer) {
                             null
                         } else {
-                            { TonalButton(text = "Remove", onClick = { controller.revoke(device.id) }) }
+                            { TonalButton(text = "Remove", onClick = { onRevoke(device.id) }) }
                         },
                     )
                 }
@@ -151,7 +170,7 @@ private fun PairingBlock(state: HostState, onShow: () -> Unit, onHide: () -> Uni
                 size = offer.qr.size,
                 isDark = { x, y -> offer.qr[x, y] },
                 contentDescription = "Pairing QR code",
-                modifier = Modifier.width(240.dp),
+                modifier = Modifier.width(QR_WIDTH),
             )
             val remaining by produceState(remainingSeconds(offer), offer) {
                 while (true) {
@@ -199,3 +218,6 @@ private fun firewallHint(port: Int?): String {
 }
 
 private const val REFRESH_MS = 2_000L
+
+/** Large enough for about four screen pixels per module at normal density: small codes are hard for a phone to read off a monitor. */
+private val QR_WIDTH = 320.dp

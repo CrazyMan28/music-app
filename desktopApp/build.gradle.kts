@@ -35,6 +35,8 @@ dependencies {
     implementation(libs.okhttp.core)
 
     testImplementation(kotlin("test"))
+    // Decodes the QR code the app draws, to prove a phone could scan it.
+    testImplementation(libs.zxing.core)
     // shared keeps NewPipeExtractor as implementation; tests that exercise JS decryption need it.
     testImplementation(libs.newpipe.extractor)
 }
@@ -71,6 +73,8 @@ compose.desktop {
                 // self-signed ECDSA certificate.
                 "jdk.crypto.ec",
                 "jdk.dynalink",
+                // Named by suggestRuntimeModules once the sync hub (Ktor/Netty) is on the classpath.
+                "jdk.jfr",
                 "jdk.unsupported",
             )
             windows {

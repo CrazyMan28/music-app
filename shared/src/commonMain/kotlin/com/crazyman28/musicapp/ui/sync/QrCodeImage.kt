@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import kotlin.math.floor
 
 private const val QUIET_ZONE_MODULES = 4
 
@@ -29,7 +30,8 @@ fun QrCodeImage(
         // Whole pixels per module keep the edges crisp, which matters more to a scanner than filling every pixel.
         val cell = (this.size.minDimension / total).toInt().coerceAtLeast(1).toFloat()
         val used = cell * total
-        val origin = Offset((this.size.width - used) / 2f, (this.size.height - used) / 2f)
+        // Start on a whole pixel too: a half-pixel offset smears every module edge across two pixels.
+        val origin = Offset(floor((this.size.width - used) / 2f), floor((this.size.height - used) / 2f))
         drawRect(Color.White, topLeft = origin, size = Size(used, used))
         for (y in 0 until size) {
             for (x in 0 until size) {
