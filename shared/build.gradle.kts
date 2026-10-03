@@ -82,6 +82,12 @@ kotlin {
                 implementation(libs.vlcj)
             }
         }
+        getByName("desktopTest") {
+            dependencies {
+                // MigrationTestHelper: runs the real AutoMigrations against the exported schemas.
+                implementation(libs.androidx.room.testing)
+            }
+        }
 
         androidMain.dependencies {
             implementation(libs.androidx.security.crypto)

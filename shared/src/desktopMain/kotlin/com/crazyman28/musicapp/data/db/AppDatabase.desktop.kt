@@ -7,6 +7,8 @@ import com.crazyman28.musicapp.util.AppPaths
 fun createDatabaseBuilder(): RoomDatabase.Builder<AppDatabase> {
     val paths = AppPaths.default
     paths.createDataDir()
+    // Must run before Room opens the file: see DatabaseFileGuard.
+    DatabaseFileGuard.backupIfNewer(paths.dbFile, AppDatabaseInfo.SCHEMA_VERSION)
     return Room.databaseBuilder(name = paths.dbFile.absolutePath)
 }
 

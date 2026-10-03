@@ -19,7 +19,9 @@ interface PlaylistSongCrossRefDao {
         SELECT songs.* FROM songs
         INNER JOIN playlist_song_cross_ref ON songs.id = playlist_song_cross_ref.songId
         WHERE playlist_song_cross_ref.playlistId = :playlistId
-        ORDER BY playlist_song_cross_ref.position ASC
+        ORDER BY playlist_song_cross_ref.position ASC,
+                 playlist_song_cross_ref.addedAt ASC,
+                 songs.sourceVideoId ASC
         """,
     )
     fun getSongsForPlaylist(playlistId: Long): Flow<List<SongEntity>>
@@ -29,7 +31,9 @@ interface PlaylistSongCrossRefDao {
         SELECT songs.* FROM songs
         INNER JOIN playlist_song_cross_ref ON songs.id = playlist_song_cross_ref.songId
         WHERE playlist_song_cross_ref.playlistId = :playlistId
-        ORDER BY playlist_song_cross_ref.position ASC
+        ORDER BY playlist_song_cross_ref.position ASC,
+                 playlist_song_cross_ref.addedAt ASC,
+                 songs.sourceVideoId ASC
         """,
     )
     suspend fun getSongsForPlaylistOnce(playlistId: Long): List<SongEntity>
@@ -49,7 +53,8 @@ interface PlaylistSongCrossRefDao {
         SELECT playlist_song_cross_ref.playlistId AS playlistId, songs.thumbnailUrl AS thumbnailUrl
         FROM playlist_song_cross_ref
         INNER JOIN songs ON songs.id = playlist_song_cross_ref.songId
-        ORDER BY playlist_song_cross_ref.playlistId, playlist_song_cross_ref.position ASC
+        ORDER BY playlist_song_cross_ref.playlistId, playlist_song_cross_ref.position ASC,
+                 playlist_song_cross_ref.addedAt ASC, songs.sourceVideoId ASC
         """,
     )
     fun playlistArtworkRows(): Flow<List<PlaylistArtworkRow>>
