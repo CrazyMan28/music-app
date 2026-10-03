@@ -13,8 +13,9 @@ android {
         applicationId = "com.crazyman28.musicapp"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI run numbers only ever increase, so every published build gets a higher versionCode.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("appVersion").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

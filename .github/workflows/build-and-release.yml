@@ -52,6 +52,10 @@ jobs:
       - name: Shared desktop unit tests
         run: ./gradlew :shared:desktopTest --stacktrace
 
+      # Desktop module tests are display-free, so they run here on Linux as well as on Windows.
+      - name: Desktop app unit tests
+        run: ./gradlew :desktopApp:test --stacktrace
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -65,11 +69,30 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 3
 
+  # Creates the build-N release exactly once, pinned to the commit that was built. The platform
+  # jobs below only attach assets to it, so they can no longer race to create the release and a
+  # claude/** push is no longer tagged at main's HEAD (the action tags the default branch when
+  # target_commitish is unset).
+  prepare-release:
+    name: Prepare release
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          generate_release_notes: true
+
   # Full release packaging only on mainline pushes (not on every PR).
   release-android:
     name: Release Android APK
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: test
+    needs: [test, prepare-release]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -96,19 +119,20 @@ jobs:
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Create GitHub Release with APK
+      - name: Add APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Build ${{ github.run_number }} (${{ github.ref_name }})
           prerelease: true
-          generate_release_notes: true
           files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
 
   build-windows:
     name: Windows package
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: test
+    needs: [test, prepare-release]
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -189,9 +213,11 @@ jobs:
             throw "The Windows package is missing the desktop coroutine Main dispatcher: $launcherConfig"
           }
 
+          # Single version source: appVersion in gradle.properties.
+          $appVersion = (Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'gradle.properties') -Pattern '^appVersion=(.+)$').Matches[0].Groups[1].Value.Trim()
           $portableDirectory = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/portable'
           New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
-          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.2-windows-x64.zip'
+          $portableArchive = Join-Path $portableDirectory "MusicApp-$appVersion-windows-x64.zip"
           Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
 
       - name: Upload Windows installers
@@ -209,6 +235,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Build ${{ github.run_number }} (${{ github.ref_name }})
           prerelease: true
           files: |

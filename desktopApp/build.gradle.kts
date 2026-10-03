@@ -40,7 +40,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MusicApp"
-            packageVersion = "0.1.3"
+            packageVersion = providers.gradleProperty("appVersion").get()
             // jlink only ships modules it can prove are needed. NewPipeExtractor runs YouTube
             // signature/nsig decryption through Mozilla Rhino, which needs jdk.dynalink at
             // runtime - without it, some songs fail with NoClassDefFoundError while others
