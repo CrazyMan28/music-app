@@ -17,7 +17,7 @@ check() { # check <description> <command...>
 
 # --- bundled runtime -------------------------------------------------------------------------
 # jlink only ships modules it is told about; a missing one fails at runtime, not at build time.
-for module in jdk.crypto.ec java.naming java.logging java.net.http java.prefs jdk.dynalink; do
+for module in jdk.crypto.ec java.naming java.logging java.net.http java.prefs jdk.dynalink jdk.jfr; do
   check "runtime contains $module" grep -q "MODULES=.*\"[^\"]*\b$module\b" "$app/lib/runtime/release"
 done
 
