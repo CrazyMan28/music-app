@@ -243,3 +243,79 @@ jobs:
             desktopApp/build/compose/binaries/main-release/exe/*.exe
             desktopApp/build/portable/*.zip
           fail_on_unmatched_files: true
+
+  build-linux:
+    name: Linux packages
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Install Android SDK platform 37
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+
+      # fakeroot + binutils: jpackage's .deb. rpm: rpmbuild for the Fedora package (works on
+      # Ubuntu, no Fedora needed). xvfb: virtual display for the smoke test.
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot binutils rpm xvfb
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      # packageReleaseDeb is finalized by patchDebDepends (portable Depends + VLC);
+      # packageReleaseRpm builds from the app image with packaging/linux/musicapp.spec.
+      - name: Package Linux desktop app
+        run: ./gradlew :desktopApp:createReleaseDistributable :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm --stacktrace
+
+      - name: Verify Linux packages
+        run: bash desktopApp/packaging/linux/verify-packages.sh desktopApp/build/compose/binaries/main-release
+
+      - name: Smoke test the packaged app
+        run: bash desktopApp/packaging/linux/smoke-test.sh desktopApp/build/compose/binaries/main-release/app/MusicApp
+
+      - name: Create portable Linux archive
+        run: |
+          # Single version source: appVersion in gradle.properties.
+          version="$(grep '^appVersion=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+          mkdir -p desktopApp/build/portable
+          tar -C desktopApp/build/compose/binaries/main-release/app -czf "desktopApp/build/portable/MusicApp-${version}-linux-x64.tar.gz" MusicApp
+
+      - name: Upload Linux packages
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-linux
+          retention-days: 3
+          path: |
+            desktopApp/build/compose/binaries/main-release/deb/*.deb
+            desktopApp/build/compose/binaries/main-release/rpm/*.rpm
+            desktopApp/build/portable/*.tar.gz
+
+      - name: Add Linux packages to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: |
+            desktopApp/build/compose/binaries/main-release/deb/*.deb
+            desktopApp/build/compose/binaries/main-release/rpm/*.rpm
+            desktopApp/build/portable/*.tar.gz
+          fail_on_unmatched_files: true
