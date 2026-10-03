@@ -16,6 +16,9 @@ interface SyncDao {
     @Query("SELECT * FROM sync_state WHERE recordType = :type")
     suspend fun statesOfType(type: String): List<SyncStateEntity>
 
+    @Query("SELECT * FROM sync_state")
+    suspend fun statesOfAllTypes(): List<SyncStateEntity>
+
     @Query("SELECT * FROM sync_state WHERE recordType = :type AND recordKey = :key")
     suspend fun state(type: String, key: String): SyncStateEntity?
 
@@ -83,6 +86,46 @@ interface SyncDao {
 
     @Query("SELECT * FROM chat_messages")
     suspend fun allChatMessages(): List<ChatMessageEntity>
+
+    @Query("SELECT * FROM playlist_song_cross_ref WHERE playlistId = :playlistId AND songId = :songId")
+    suspend fun playlistItem(playlistId: Long, songId: Long): PlaylistSongCrossRef?
+
+    @Query("SELECT * FROM song_labels WHERE songId = :songId AND labelId = :labelId")
+    suspend fun songLabel(songId: Long, labelId: Long): SongLabelCrossRef?
+
+    /** Forgets the state of every record of [type] whose key starts with [prefix] (used when a playlist is re-keyed). */
+    @Query("DELETE FROM sync_state WHERE recordType = :type AND substr(recordKey, 1, :prefixLength) = :prefix")
+    suspend fun deleteStatesWithKeyPrefix(type: String, prefix: String, prefixLength: Int)
+
+    // ---- applying remote changes ---------------------------------------------------------------------
+
+    @Query("SELECT * FROM playlists WHERE syncId = :syncId")
+    suspend fun playlistBySyncId(syncId: String): PlaylistEntity?
+
+    @Query("UPDATE playlists SET syncId = :syncId WHERE id = :id")
+    suspend fun setPlaylistSyncId(id: Long, syncId: String)
+
+    @Query("UPDATE songs SET title = :title, artist = :artist, durationMs = :durationMs, thumbnailUrl = :thumbnailUrl WHERE id = :id")
+    suspend fun updateSongMetadata(id: Long, title: String, artist: String, durationMs: Long, thumbnailUrl: String?)
+
+    @Query("UPDATE songs SET localUri = :localUri, sourceFormat = :sourceFormat WHERE id = :id")
+    suspend fun updateSongFile(id: Long, localUri: String, sourceFormat: String)
+
+    /** Inserts or replaces the entry (the key is playlist + song), so a remote position change applies cleanly. */
+    @Upsert
+    suspend fun upsertPlaylistItem(item: PlaylistSongCrossRef)
+
+    @Query("SELECT * FROM chat_sessions WHERE syncId = :syncId")
+    suspend fun chatSessionBySyncId(syncId: String): ChatSessionEntity?
+
+    @Query("SELECT * FROM chat_messages WHERE syncId = :syncId")
+    suspend fun chatMessageBySyncId(syncId: String): ChatMessageEntity?
+
+    @Query("DELETE FROM chat_sessions WHERE syncId = :syncId")
+    suspend fun deleteChatSessionBySyncId(syncId: String)
+
+    @Query("DELETE FROM chat_messages WHERE syncId = :syncId")
+    suspend fun deleteChatMessageBySyncId(syncId: String)
 
     // ---- cross-device identity ---------------------------------------------------------------------
 

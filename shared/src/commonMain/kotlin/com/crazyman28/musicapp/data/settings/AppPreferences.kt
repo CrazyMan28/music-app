@@ -73,6 +73,11 @@ class AppPreferences(
         get() = prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)
         set(value) = prefs.putBoolean(KEY_NOTIFICATIONS_ASKED, value)
 
+    /** Replaces the whole list, as sync does when another device's list wins. */
+    fun setRecentSearches(values: List<String>) = writeList(_recentSearches, KEY_RECENT_SEARCHES, values.take(MAX_RECENTS))
+
+    fun setRecentPrompts(values: List<String>) = writeList(_recentPrompts, KEY_RECENT_PROMPTS, values.take(MAX_RECENTS))
+
     fun addRecentSearch(query: String) = pushRecent(_recentSearches, KEY_RECENT_SEARCHES, query)
     fun removeRecentSearch(query: String) = removeRecent(_recentSearches, KEY_RECENT_SEARCHES, query)
     fun clearRecentSearches() = writeList(_recentSearches, KEY_RECENT_SEARCHES, emptyList())

@@ -65,6 +65,10 @@ kotlin {
         val jvmCommonMain by creating {
             dependsOn(commonMain.get())
             dependencies {
+                // The sync wire protocol (records, pairing link, certificate pinning). Plain JVM, so
+                // it is shared by Android and desktop. The hub itself (:relay) must NOT be a
+                // dependency here: it would put a server framework in the Android app.
+                implementation(project(":syncprotocol"))
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.ktor.client.content.negotiation)
@@ -86,6 +90,8 @@ kotlin {
             dependencies {
                 // MigrationTestHelper: runs the real AutoMigrations against the exported schemas.
                 implementation(libs.androidx.room.testing)
+                // The end-to-end sync tests run two real clients against a real hub.
+                implementation(project(":relay"))
             }
         }
 

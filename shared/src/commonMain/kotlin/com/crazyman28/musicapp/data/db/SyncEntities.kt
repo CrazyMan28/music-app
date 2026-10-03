@@ -31,6 +31,11 @@ data class SyncStateEntity(
     val applied: Boolean,
     /** Hash of the local row's synced fields when it was last reconciled; a different hash is a local edit. */
     val fingerprint: String,
+    /**
+     * The record's fields (as JSON), kept only while [applied] is false so the engine can retry
+     * without asking the hub again. Null once the record has been applied.
+     */
+    val pendingPayload: String? = null,
 )
 
 /** Small key/value facts about this device's sync: the database epoch, the clock floor, the hub it was seeded for. */
