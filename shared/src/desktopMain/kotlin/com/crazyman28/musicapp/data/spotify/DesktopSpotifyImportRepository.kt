@@ -44,15 +44,13 @@ class DesktopSpotifyImportRepository(
             null
         } ?: return@withContext ImportStartResult.Failed("Couldn't open that file.")
 
-        val playlists = try {
-            SpotifyImportParser.parse(fileRef.displayName, bytes)
-        } catch (t: Throwable) {
-            emptyList()
-        }
+        val report = SpotifyImportParser.parseWithReport(fileRef.displayName, bytes)
+        val playlists = report.playlists
         if (playlists.isEmpty()) {
             return@withContext ImportStartResult.Failed(
                 "No songs found in that file. Upload the my_spotify_data.zip from Spotify's " +
-                    "\"Download your data\" email (Account data or Extended streaming history), or a playlist CSV.",
+                    "\"Download your data\" email (Account data or Extended streaming history), or a playlist CSV. " +
+                    report.describe(),
             )
         }
 
