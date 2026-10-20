@@ -36,6 +36,8 @@ with the same name.
 
 Your own playlists and Liked Songs are imported (playlists you only follow aren't in Spotify's
 export). A playlist CSV from [Exportify](https://exportify.net) or TuneMyMusic works too.
+If you upload the **Extended streaming history** ZIP instead (it has the same `my_spotify_data.zip`
+name but no playlists), your up to 500 most-played songs become a "Most played (Spotify)" playlist.
 Background: [docs/spotify-import-research.md](docs/spotify-import-research.md).
 
 ## Setup

@@ -51,8 +51,8 @@ class DesktopSpotifyImportRepository(
         }
         if (playlists.isEmpty()) {
             return@withContext ImportStartResult.Failed(
-                "No songs found in that file. Upload the ZIP from Spotify's \"Download your data\" " +
-                    "email, or a playlist CSV.",
+                "No songs found in that file. Upload the my_spotify_data.zip from Spotify's " +
+                    "\"Download your data\" email (Account data or Extended streaming history), or a playlist CSV.",
             )
         }
 
