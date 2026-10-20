@@ -190,6 +190,42 @@ class SpotifyImportParserTest {
     }
 
     @Test
+    fun streamsLargeHistoryFilesAndHandlesTrickyStrings() {
+        val plays = StringBuilder("[\n")
+        repeat(50_000) { i ->
+            if (i > 0) plays.append(",\n")
+            val name = if (i % 2 == 0) "Song, [with] {brackets} \\\"quoted\\\"" else "Other ${i % 7}"
+            plays.append("""{"ts":"2024-01-01T00:00:00Z","platform":"android","ms_played":${60_000 + i},""" +
+                """"master_metadata_track_name":"$name","master_metadata_album_artist_name":"Band","master_metadata_album_album_name":"LP","spotify_track_uri":"spotify:track:$i"}""")
+        }
+        plays.append("\n]")
+        val zip = zipOf(
+            "Spotify Extended Streaming History/Streaming_History_Audio_2023_0.json" to plays.toString(),
+            "Spotify Extended Streaming History/Streaming_History_Video_2023.json" to "[]",
+        )
+
+        val result = SpotifyImportParser.parse("my_spotify_data.zip", zip)
+
+        assertEquals(1, result.size)
+        assertEquals("Song, [with] {brackets} \"quoted\"", result[0].tracks.first().title)
+        assertEquals(8, result[0].tracks.size)
+    }
+
+    @Test
+    fun reportSaysWhatWasInTheFileWhenNothingImports() {
+        val zip = zipOf(
+            "Spotify Account Data/Userdata.json" to """{"username":"me"}""",
+            "Spotify Account Data/Identity.json" to """{"displayName":"me"}""",
+        )
+
+        val report = SpotifyImportParser.parseWithReport("my_spotify_data.zip", zip)
+
+        assertTrue(report.playlists.isEmpty())
+        assertEquals(listOf("Userdata.json", "Identity.json"), report.filesSeen)
+        assertTrue("Userdata.json" in report.describe())
+    }
+
+    @Test
     fun unrelatedFilesYieldNothing() {
         assertTrue(SpotifyImportParser.parse("notes.txt", "hello world".toByteArray()).isEmpty())
         assertTrue(SpotifyImportParser.parse("Userdata.json", """{"username":"me"}""".toByteArray()).isEmpty())
