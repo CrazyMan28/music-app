@@ -52,6 +52,13 @@ import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.sync.AndroidMusicLibraryPaths
+import com.crazyman28.musicapp.sync.AndroidNetworkPolicy
+import com.crazyman28.musicapp.sync.MusicLibraryPaths
+import com.crazyman28.musicapp.sync.NetworkPolicy
+import com.crazyman28.musicapp.sync.SyncNotifications
+import com.crazyman28.musicapp.sync.SyncScheduler
+import com.crazyman28.musicapp.sync.SyncWorker
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.worker
@@ -60,6 +67,7 @@ import org.koin.dsl.module
 
 // Replaces Hilt entirely: di/DatabaseModule.kt, di/NetworkModule.kt, and every @Inject/@HiltViewModel/@HiltWorker class.
 val appModule = module {
+    includes(syncModule(platform = "android", deviceName = ::androidDeviceName))
 
     single<AppDatabase> { buildAppDatabase(get()) }
     single { get<AppDatabase>().songDao() }
@@ -103,6 +111,12 @@ val appModule = module {
     worker { params -> DownloadWorker(androidContext(), params.get(), get(), get(), get(), get()) }
     worker { params -> ModelDownloadWorker(androidContext(), params.get(), get(), get(), get()) }
     worker { params -> SpotifyImportWorker(androidContext(), params.get(), get(), get(), get(), get(), get()) }
+    worker { params -> SyncWorker(androidContext(), params.get(), get(), get()) }
+
+    single<MusicLibraryPaths> { AndroidMusicLibraryPaths(get()) }
+    single<NetworkPolicy> { AndroidNetworkPolicy(get()) }
+    single { SyncNotifications(get()) }
+    single { SyncScheduler(get(), get(), get(), get(SyncScope)) }
 
     viewModel { ArtistViewModel(get(), get(), get()) }
     viewModel { AiChatListViewModel(get()) }
@@ -116,4 +130,15 @@ val appModule = module {
     viewModel { PlaylistDetailViewModel(get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+}
+
+/** What this phone is called on the hub's device list, e.g. "Google Pixel 8". */
+private fun androidDeviceName(): String {
+    val manufacturer = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+    val model = android.os.Build.MODEL.orEmpty()
+    return when {
+        model.isBlank() -> "Android phone"
+        model.startsWith(manufacturer, ignoreCase = true) -> model
+        else -> "$manufacturer $model".trim()
+    }
 }

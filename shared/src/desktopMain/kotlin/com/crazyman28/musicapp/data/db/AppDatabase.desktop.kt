@@ -2,12 +2,14 @@ package com.crazyman28.musicapp.data.db
 
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import java.io.File
+import com.crazyman28.musicapp.util.AppPaths
 
 fun createDatabaseBuilder(): RoomDatabase.Builder<AppDatabase> {
-    val appDataDir = File(System.getProperty("user.home"), "AppData/Local/MusicApp").apply { mkdirs() }
-    val dbFile = File(appDataDir, "music-app.db")
-    return Room.databaseBuilder(name = dbFile.absolutePath)
+    val paths = AppPaths.default
+    paths.createDataDir()
+    // Must run before Room opens the file: see DatabaseFileGuard.
+    DatabaseFileGuard.backupIfNewer(paths.dbFile, AppDatabaseInfo.SCHEMA_VERSION)
+    return Room.databaseBuilder(name = paths.dbFile.absolutePath)
 }
 
 fun buildAppDatabase(): AppDatabase =

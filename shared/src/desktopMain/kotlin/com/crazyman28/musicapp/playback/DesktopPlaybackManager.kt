@@ -2,6 +2,8 @@ package com.crazyman28.musicapp.playback
 
 import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
+import com.crazyman28.musicapp.util.LinuxOsRelease
+import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
@@ -103,11 +105,10 @@ class DesktopPlaybackManager(
         _state.value = _state.value.copy(
             isPlaying = false,
             isBuffering = false,
-            errorMessage = if (playerInitializationError == null) {
-                "Desktop playback is unavailable. Reinstall the latest MusicApp release."
-            } else {
-                "Desktop playback is unavailable because its media runtime could not start."
-            },
+            errorMessage = DesktopPlaybackSupport.unavailableMessage(
+                os = OsFamily.of(),
+                initializationFailed = playerInitializationError != null,
+            ),
         )
         null
     }
@@ -121,7 +122,7 @@ class DesktopPlaybackManager(
             errorMessage = when {
                 cause == null -> "Couldn't play this song."
                 cause.message?.contains("libvlc", ignoreCase = true) == true ->
-                    "Desktop playback is unavailable because its media runtime could not start."
+                    DesktopPlaybackSupport.unavailableMessage(os = OsFamily.of(), initializationFailed = true)
                 else -> "Couldn't play this song: ${cause.message ?: "the media file could not be opened"}"
             },
         )
@@ -389,15 +390,44 @@ internal object DesktopPlaybackSupport {
         return args.toTypedArray()
     }
 
-    internal fun findBundledVlcDirectory(): File? {
+    internal fun findBundledVlcDirectory(os: OsFamily = OsFamily.of()): File? {
         val resourcesDir = System.getProperty("compose.application.resources.dir")?.let(::File)
         return listOfNotNull(
             resourcesDir?.resolve("vlc"),
             resourcesDir,
             File(System.getProperty("user.dir"), "vlc"),
-        ).firstOrNull { directory ->
-            directory.resolve("libvlc.dll").isFile && directory.resolve("libvlccore.dll").isFile
+        ).firstOrNull { directory -> hasVlcLibraries(directory, os) }
+    }
+
+    /**
+     * Whether [directory] holds the libVLC core libraries for [os]. Linux packages normally rely on
+     * the system VLC instead of a bundled copy, so this returns false there unless someone drops a
+     * `libvlc.so[.N]` next to the app.
+     */
+    internal fun hasVlcLibraries(directory: File, os: OsFamily): Boolean {
+        val names = directory.list()?.toSet() ?: return false
+        return when (os) {
+            OsFamily.WINDOWS -> "libvlc.dll" in names && "libvlccore.dll" in names
+            OsFamily.MAC -> "libvlc.dylib" in names && "libvlccore.dylib" in names
+            OsFamily.LINUX -> names.any { it == "libvlc.so" || it.startsWith("libvlc.so.") } &&
+                names.any { it == "libvlccore.so" || it.startsWith("libvlccore.so.") }
         }
+    }
+
+    /** What to tell the user when libVLC could not be started. */
+    internal fun unavailableMessage(
+        os: OsFamily,
+        initializationFailed: Boolean,
+        osRelease: () -> LinuxOsRelease = { LinuxOsRelease.read() },
+    ): String = when {
+        os == OsFamily.LINUX -> {
+            // Linux builds use the system VLC rather than shipping one, so a missing VLC is the
+            // overwhelmingly likely cause. Tell the user how to get it on their distribution.
+            val how = osRelease().vlcInstallHint() ?: "install it with your package manager"
+            "Playback needs VLC. To fix it, $how. Then restart MusicApp."
+        }
+        initializationFailed -> "Desktop playback is unavailable because its media runtime could not start."
+        else -> "Desktop playback is unavailable. Reinstall the latest MusicApp release."
     }
 
     internal fun configureBundledVlcRuntime(bundledVlc: File? = findBundledVlcDirectory()) {

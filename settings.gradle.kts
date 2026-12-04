@@ -19,3 +19,5 @@ rootProject.name = "MusicApp"
 include(":app")
 include(":shared")
 include(":desktopApp")
+include(":syncprotocol")
+include(":relay")

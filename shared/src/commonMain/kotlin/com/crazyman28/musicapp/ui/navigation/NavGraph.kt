@@ -26,6 +26,7 @@ import com.crazyman28.musicapp.ui.library.LibraryScreen
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailScreen
 import com.crazyman28.musicapp.ui.search.SearchScreen
 import com.crazyman28.musicapp.ui.settings.SettingsScreen
+import com.crazyman28.musicapp.ui.sync.SyncScreen
 import com.crazyman28.musicapp.ui.theme.Motion
 
 private typealias Enter = AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition
@@ -45,6 +46,7 @@ private val popExit: Exit = { slideOutHorizontally(tween(Motion.medium, easing =
 fun MusicAppNavGraph(
     navController: NavHostController = rememberNavController(),
     modelsScreen: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    syncHostSection: (@Composable () -> Unit)? = null,
 ) {
     NavHost(
         navController = navController,
@@ -115,6 +117,12 @@ fun MusicAppNavGraph(
         }
         composable(Destination.Settings.route) {
             SettingsScreen()
+        }
+        composable(
+            Destination.Sync.route,
+            enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = popEnter, popExitTransition = popExit,
+        ) {
+            SyncScreen(onBack = { navController.popBackStack() }, hostSection = syncHostSection)
         }
         if (modelsScreen != null) {
             composable(

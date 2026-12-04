@@ -65,7 +65,12 @@ import com.crazyman28.musicapp.ui.theme.Spacing
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppShell(appPreferences: AppPreferences, modelsScreen: (@Composable (onBack: () -> Unit) -> Unit)? = null) {
+fun AppShell(
+    appPreferences: AppPreferences,
+    modelsScreen: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    /** Desktop only: the "host sync on this computer" section of the Sync screen. */
+    syncHostSection: (@Composable () -> Unit)? = null,
+) {
     val navController = rememberNavController()
     val playerViewModel: PlayerViewModel = koinViewModel()
     val playback by playerViewModel.state.collectAsStateWithLifecycle()
@@ -98,7 +103,7 @@ fun AppShell(appPreferences: AppPreferences, modelsScreen: (@Composable (onBack:
         LocalNotificationPermission provides notifications,
     ) {
         Box(Modifier.fillMaxSize().background(MusicTheme.colors.background)) {
-            MusicAppNavGraph(navController = navController, modelsScreen = modelsScreen)
+            MusicAppNavGraph(navController = navController, modelsScreen = modelsScreen, syncHostSection = syncHostSection)
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(
@@ -187,6 +192,7 @@ private class ShellNavigator(
     override fun openCandidatePicker() = navController.navigate(Destination.CandidatePicker.route)
     override fun openSettings() = navController.navigateToTab(Destination.Settings.route)
     override fun openModels() = navController.navigate(Destination.Models.route)
+    override fun openSync() = navController.navigate(Destination.Sync.route)
     override fun openPlayer() = expandPlayer()
     override fun back() {
         navController.popBackStack()

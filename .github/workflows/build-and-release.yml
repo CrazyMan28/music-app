@@ -52,6 +52,30 @@ jobs:
       - name: Shared desktop unit tests
         run: ./gradlew :shared:desktopTest --stacktrace
 
+      # Desktop module tests are display-free, so they run here on Linux as well as on Windows.
+      - name: Desktop app unit tests
+        run: ./gradlew :desktopApp:test --stacktrace
+
+      # The wire protocol and the sync hub. The hub tests run a real TLS server on a loopback port.
+      - name: Sync protocol and relay unit tests
+        run: ./gradlew :syncprotocol:test :relay:test --stacktrace
+
+      # Starts the installed relay and checks it with curl and openssl (independent of the Kotlin tests).
+      - name: Relay smoke test
+        run: |
+          ./gradlew :relay:installDist --stacktrace
+          bash relay/scripts/smoke.sh relay/build/install/musicapp-relay
+
+      # The installer people run on a server, against a fake GitHub API and the real tarball. Needs root
+      # (the installer insists) but only touches a temp directory; PATH is passed on so sudo finds Java.
+      - name: Relay installer test
+        run: |
+          ./gradlew :relay:distTar --stacktrace
+          for script in relay/install.sh relay/packaging/*.sh relay/scripts/*.sh desktopApp/packaging/linux/*.sh; do
+            bash -n "$script" && echo "syntax ok: $script"
+          done
+          sudo env "PATH=$PATH" bash relay/scripts/test-install.sh relay/build/distributions/musicapp-relay-*.tar.gz
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
@@ -65,11 +89,30 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 3
 
+  # Creates the build-N release exactly once, pinned to the commit that was built. The platform
+  # jobs below only attach assets to it, so they can no longer race to create the release and a
+  # claude/** push is no longer tagged at main's HEAD (the action tags the default branch when
+  # target_commitish is unset).
+  prepare-release:
+    name: Prepare release
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          generate_release_notes: true
+
   # Full release packaging only on mainline pushes (not on every PR).
   release-android:
     name: Release Android APK
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: test
+    needs: [test, prepare-release]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -96,19 +139,20 @@ jobs:
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Create GitHub Release with APK
+      - name: Add APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Build ${{ github.run_number }} (${{ github.ref_name }})
           prerelease: true
-          generate_release_notes: true
           files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
 
   build-windows:
     name: Windows package
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: test
+    needs: [test, prepare-release]
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -189,9 +233,11 @@ jobs:
             throw "The Windows package is missing the desktop coroutine Main dispatcher: $launcherConfig"
           }
 
+          # Single version source: appVersion in gradle.properties.
+          $appVersion = (Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'gradle.properties') -Pattern '^appVersion=(.+)$').Matches[0].Groups[1].Value.Trim()
           $portableDirectory = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/portable'
           New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
-          $portableArchive = Join-Path $portableDirectory 'MusicApp-0.1.2-windows-x64.zip'
+          $portableArchive = Join-Path $portableDirectory "MusicApp-$appVersion-windows-x64.zip"
           Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
 
       - name: Upload Windows installers
@@ -209,6 +255,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: Build ${{ github.run_number }} (${{ github.ref_name }})
           prerelease: true
           files: |
@@ -216,3 +263,207 @@ jobs:
             desktopApp/build/compose/binaries/main-release/exe/*.exe
             desktopApp/build/portable/*.zip
           fail_on_unmatched_files: true
+
+  build-linux:
+    name: Linux packages
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Install Android SDK platform 37
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+
+      # fakeroot + binutils: jpackage's .deb. rpm: rpmbuild for the Fedora package (works on
+      # Ubuntu, no Fedora needed). xvfb: virtual display for the smoke test.
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot binutils rpm xvfb
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      # packageReleaseDeb is finalized by patchDebDepends (portable Depends + VLC);
+      # packageReleaseRpm builds from the app image with packaging/linux/musicapp.spec.
+      - name: Package Linux desktop app
+        run: ./gradlew :desktopApp:createReleaseDistributable :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm --stacktrace
+
+      - name: Verify Linux packages
+        run: bash desktopApp/packaging/linux/verify-packages.sh desktopApp/build/compose/binaries/main-release
+
+      - name: Smoke test the packaged app
+        run: bash desktopApp/packaging/linux/smoke-test.sh desktopApp/build/compose/binaries/main-release/app/MusicApp
+
+      - name: Create portable Linux archive
+        run: |
+          # Single version source: appVersion in gradle.properties.
+          version="$(grep '^appVersion=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+          mkdir -p desktopApp/build/portable
+          tar -C desktopApp/build/compose/binaries/main-release/app -czf "desktopApp/build/portable/MusicApp-${version}-linux-x64.tar.gz" MusicApp
+
+      - name: Upload Linux packages
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-linux
+          retention-days: 3
+          path: |
+            desktopApp/build/compose/binaries/main-release/deb/*.deb
+            desktopApp/build/compose/binaries/main-release/rpm/*.rpm
+            desktopApp/build/portable/*.tar.gz
+
+      - name: Add Linux packages to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: |
+            desktopApp/build/compose/binaries/main-release/deb/*.deb
+            desktopApp/build/compose/binaries/main-release/rpm/*.rpm
+            desktopApp/build/portable/*.tar.gz
+          fail_on_unmatched_files: true
+
+  # The relay for a server or VM: a tarball plus install.sh (any systemd Linux), attached to the same
+  # build-N release as the apps.
+  build-relay:
+    name: Relay package
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build the relay distribution
+        run: ./gradlew :relay:distTar --stacktrace
+
+      # install.sh refuses a release without this file: it is how a server checks what it downloaded.
+      - name: Write the checksum
+        run: |
+          cd relay/build/distributions
+          sha256sum musicapp-relay-*.tar.gz > "$(ls musicapp-relay-*.tar.gz).sha256"
+          cat ./*.sha256
+
+      # Run the tarball that will be released, not the build directory it came from.
+      - name: Smoke test the release tarball
+        run: |
+          dir="$(mktemp -d)"
+          tar -xzf relay/build/distributions/musicapp-relay-*.tar.gz -C "$dir"
+          bash relay/scripts/smoke.sh "$dir"/musicapp-relay-*
+
+      - name: Stage release files
+        run: |
+          mkdir -p relay/build/release
+          cp relay/build/distributions/musicapp-relay-*.tar.gz relay/build/distributions/*.sha256 relay/install.sh relay/build/release/
+
+      - name: Upload relay package
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-relay
+          retention-days: 3
+          path: relay/build/release/*
+
+      - name: Add the relay to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: relay/build/release/*
+          fail_on_unmatched_files: true
+
+  # The same relay as a container image on GitHub's registry (linux/amd64 and linux/arm64). Separate from
+  # the package job so a registry problem cannot hold back the tarball. The image is private until its
+  # package is made public in the repository's Packages settings; `docker login ghcr.io` with a token
+  # that has read:packages pulls it either way.
+  publish-relay-image:
+    name: Relay container image
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build the relay
+        run: ./gradlew :relay:installDist --stacktrace
+
+      # QEMU only runs the Dockerfile's short RUN step for the other architecture; the jars are the same.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Lowercases the repository name, as registries require.
+      - name: Work out image name and tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-relay
+          tags: |
+            type=raw,value=build-${{ github.run_number }}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: relay
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

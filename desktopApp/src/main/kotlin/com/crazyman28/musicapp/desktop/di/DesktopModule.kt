@@ -25,6 +25,8 @@ import com.crazyman28.musicapp.data.settings.DesktopKeyValueStore
 import com.crazyman28.musicapp.data.settings.DesktopSecurePrefs
 import com.crazyman28.musicapp.data.settings.KeyValueStore
 import com.crazyman28.musicapp.data.settings.SecurePrefs
+import com.crazyman28.musicapp.di.SyncScope
+import com.crazyman28.musicapp.di.syncModule
 import com.crazyman28.musicapp.data.spotify.DesktopSpotifyImportRepository
 import com.crazyman28.musicapp.data.spotify.SpotifyImportRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
@@ -43,12 +45,33 @@ import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.desktop.sync.SyncHostController
+import com.crazyman28.musicapp.sync.MusicLibraryPaths
+import com.crazyman28.musicapp.sync.SyncEngine
+import com.crazyman28.musicapp.sync.NetworkPolicy
+import com.crazyman28.musicapp.util.AppPaths
+import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
 import okhttp3.OkHttpClient
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val desktopModule = module {
+    includes(syncModule(platform = OsFamily.of().syncPlatformName(), deviceName = ::desktopDeviceName))
+    single<MusicLibraryPaths> { MusicLibraryPaths { AppPaths.default.createMusicDir() } }
+    // A computer on mains power and a home network: nothing to hold back.
+    single<NetworkPolicy> { NetworkPolicy.Unmetered }
+    single {
+        SyncHostController(
+            connections = get<SyncEngine>(),
+            coordinator = get(),
+            settings = get(),
+            hubDir = { AppPaths.default.createHubDir() },
+            musicDir = { AppPaths.default.createMusicDir() },
+            scope = get(SyncScope),
+            hostName = ::desktopDeviceName,
+        )
+    }
 
     single<AppDatabase> { buildAppDatabase() }
     single { get<AppDatabase>().songDao() }
@@ -94,4 +117,15 @@ val desktopModule = module {
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
 }
 
-fun appStorageDir(): File = File(File(System.getProperty("user.home"), "AppData/Local/MusicApp"), "secrets").apply { mkdirs() }
+fun appStorageDir(): File = AppPaths.default.createSecretsDir()
+
+private fun OsFamily.syncPlatformName(): String = when (this) {
+    OsFamily.WINDOWS -> "windows"
+    OsFamily.MAC -> "macos"
+    OsFamily.LINUX -> "linux"
+}
+
+/** What this computer is called on the host's device list: its host name, or a plain fallback. */
+private fun desktopDeviceName(): String =
+    runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
+        ?: "Desktop computer"

@@ -5,12 +5,17 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "chat_sessions")
+@Entity(
+    tableName = "chat_sessions",
+    indices = [Index(value = ["syncId"], unique = true)],
+)
 data class ChatSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Identity across devices; null until the sync engine assigns it. */
+    val syncId: String? = null,
 )
 
 @Entity(
@@ -23,7 +28,7 @@ data class ChatSessionEntity(
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index(value = ["sessionId"])],
+    indices = [Index(value = ["sessionId"]), Index(value = ["syncId"], unique = true)],
 )
 data class ChatMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -36,6 +41,8 @@ data class ChatMessageEntity(
     val toolCallId: String? = null,
     val toolName: String? = null,
     val createdAt: Long,
+    /** Identity across devices; null until the sync engine assigns it. */
+    val syncId: String? = null,
 )
 
 @Entity(

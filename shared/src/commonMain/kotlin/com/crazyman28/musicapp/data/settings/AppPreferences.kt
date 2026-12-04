@@ -64,6 +64,24 @@ class AppPreferences(
         _activeLocalModel.value = id
     }
 
+    private val _syncWifiOnly = MutableStateFlow(prefs.getBoolean(KEY_SYNC_WIFI_ONLY, true))
+    /** Download synced audio only on an unmetered connection. Local to this device, never synced. */
+    val syncWifiOnly: StateFlow<Boolean> = _syncWifiOnly.asStateFlow()
+
+    fun setSyncWifiOnly(enabled: Boolean) {
+        prefs.putBoolean(KEY_SYNC_WIFI_ONLY, enabled)
+        _syncWifiOnly.value = enabled
+    }
+
+    private val _syncAuto = MutableStateFlow(prefs.getBoolean(KEY_SYNC_AUTO, true))
+    /** Sync in the background whenever the library changes and on a timer. Local to this device, never synced. */
+    val syncAuto: StateFlow<Boolean> = _syncAuto.asStateFlow()
+
+    fun setSyncAuto(enabled: Boolean) {
+        prefs.putBoolean(KEY_SYNC_AUTO, enabled)
+        _syncAuto.value = enabled
+    }
+
     var likedPlaylistId: Long?
         get() = prefs.getLong(KEY_LIKED_PLAYLIST, -1L).takeIf { it > 0L }
         set(value) = prefs.putLong(KEY_LIKED_PLAYLIST, value ?: -1L)
@@ -72,6 +90,11 @@ class AppPreferences(
     var notificationPermissionAsked: Boolean
         get() = prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)
         set(value) = prefs.putBoolean(KEY_NOTIFICATIONS_ASKED, value)
+
+    /** Replaces the whole list, as sync does when another device's list wins. */
+    fun setRecentSearches(values: List<String>) = writeList(_recentSearches, KEY_RECENT_SEARCHES, values.take(MAX_RECENTS))
+
+    fun setRecentPrompts(values: List<String>) = writeList(_recentPrompts, KEY_RECENT_PROMPTS, values.take(MAX_RECENTS))
 
     fun addRecentSearch(query: String) = pushRecent(_recentSearches, KEY_RECENT_SEARCHES, query)
     fun removeRecentSearch(query: String) = removeRecent(_recentSearches, KEY_RECENT_SEARCHES, query)
@@ -125,5 +148,7 @@ class AppPreferences(
         const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
         const val KEY_AI_ENGINE = "ai_engine"
         const val KEY_ACTIVE_LOCAL_MODEL = "active_local_model"
+        const val KEY_SYNC_WIFI_ONLY = "sync_wifi_only"
+        const val KEY_SYNC_AUTO = "sync_auto"
     }
 }

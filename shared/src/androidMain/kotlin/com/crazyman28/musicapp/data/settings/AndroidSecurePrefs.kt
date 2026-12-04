@@ -37,7 +37,17 @@ class AndroidSecurePrefs(
         get() = prefs.getLong(KEY_DEFAULT_PLAYLIST, -1L).takeIf { it >= 0L }
         set(value) = prefs.edit().putLong(KEY_DEFAULT_PLAYLIST, value ?: -1L).apply()
 
+    override var syncConnectionJson: String?
+        get() = prefs.getString(KEY_SYNC_CONNECTION, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_SYNC_CONNECTION, value).apply()
+
+    override var syncCursorJson: String?
+        get() = prefs.getString(KEY_SYNC_CURSOR, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_SYNC_CURSOR, value).apply()
+
     private companion object {
+        const val KEY_SYNC_CONNECTION = "sync_connection"
+        const val KEY_SYNC_CURSOR = "sync_cursor"
         const val KEY_MISTRAL = "mistral_api_key"
         const val KEY_MISTRAL_MODEL = "mistral_model"
         const val KEY_YOUTUBE = "youtube_api_key"

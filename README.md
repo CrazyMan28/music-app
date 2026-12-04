@@ -1,12 +1,48 @@
 # Music App
 
-A standalone Android app: describe a song in plain text, Mistral AI figures out what you mean,
-the app finds it and downloads the audio, and it lands in a playlist stored locally on your phone.
+Describe a song in plain text, Mistral AI figures out what you mean, the app finds it and downloads
+the audio, and it lands in a playlist stored on your device. It runs on **Android**, **Windows** and
+**Linux** (Fedora, Debian/Ubuntu and anywhere else via a portable archive), and your devices can
+[sync with each other](docs/sync.md) through your own PC or a small relay server.
 
 No backend - the app talks to Mistral and the YouTube Data API directly from the device, and
 falls back to on-device search/extraction (via [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor))
 when no YouTube API key is set or its quota is exhausted. For personal use - downloaded content may
 be copyrighted; you're responsible for how you use it.
+
+## Install
+
+Every push to the repository is built and published as a [Release](../../releases) (`build-<number>`),
+with files for each platform:
+
+| Platform | File | Notes |
+|---|---|---|
+| Android | `app-debug.apk` | Sideload it. Each build is signed with a fresh debug key, so Android asks you to uninstall the previous build first, which clears the app's data. With [sync](docs/sync.md) set up, pairing again brings your library back. |
+| Windows | `MusicApp-*.msi`, `.exe` or the portable `MusicApp-*-windows-x64.zip` | VLC is bundled. |
+| Fedora | `musicapp-*.x86_64.rpm` | `sudo dnf install ./musicapp-*.rpm` (see below for VLC) |
+| Debian, Ubuntu | `musicapp_*_amd64.deb` | `sudo apt install ./musicapp_*.deb` (pulls in VLC) |
+| Any Linux (x86-64) | `MusicApp-*-linux-x64.tar.gz` | Unpack and run `MusicApp/bin/MusicApp`. Needs VLC installed. |
+| A server (sync relay) | `musicapp-relay-*.tar.gz` + `install.sh`, or a container image | See [relay/README.md](relay/README.md) |
+
+With the GitHub CLI (the repository is private, so `gh auth login` first):
+
+```
+gh release list --repo CrazyMan28/music-app --limit 3
+gh release download build-123 --repo CrazyMan28/music-app --pattern '*.rpm'
+```
+
+### Linux and VLC
+
+Playback uses the system's **VLC**. Debian and Ubuntu install it with the `.deb`. **Fedora does not ship
+VLC**: it is in [RPM Fusion](https://rpmfusion.org/Configuration), so enable that once and then install it:
+
+```
+sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
+sudo dnf install vlc
+```
+
+The RPM only *recommends* VLC, so it installs either way; if VLC is missing the app tells you what to run.
+User data lives in `~/.local/share/musicapp` (or `$XDG_DATA_HOME/musicapp`).
 
 ## How it works
 
@@ -40,6 +76,14 @@ If you upload the **Extended streaming history** ZIP instead (it has the same `m
 name but no playlists), your up to 500 most-played songs become a "Most played (Spotify)" playlist.
 Background: [docs/spotify-import-research.md](docs/spotify-import-research.md).
 
+## Sync across devices
+
+Songs and their audio, playlists, liked songs, labels, AI chats and appearance settings can be kept the
+same on your phone and computers, with no cloud account. Either let one computer host sync
+(**Settings → Sync → Host sync on this computer**, then scan the QR code it shows from your phone), or
+install the [relay](relay/README.md) on a server so sync works while your computers are off. API keys
+never sync. Setup, security and troubleshooting: [docs/sync.md](docs/sync.md).
+
 ## Setup
 
 Open **Settings** in the app and enter:
@@ -56,18 +100,24 @@ never baked into the APK, never sent anywhere except directly to Mistral/Google'
 ./gradlew assembleDebug
 ```
 
-The Windows desktop target is built in GitHub Actions and published as MSI and EXE artifacts:
+The desktop packages are built in GitHub Actions (Windows on a Windows runner, Linux on Ubuntu), or
+locally on the matching OS:
 
 ```
-./gradlew :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe
+./gradlew :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe          # Windows
+./gradlew :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm          # Linux (needs fakeroot, binutils, rpm)
+./gradlew :desktopApp:createReleaseDistributable                               # the app image the tarball is made from
+./gradlew :relay:installDist                                                   # the sync relay (relay/build/install)
 ```
 
 The desktop target is isolated from the Android module and uses JetBrains Compose Multiplatform,
-so it can run natively on Windows without AndroidX Compose platform stubs.
+so it runs natively without AndroidX Compose platform stubs. The version of every artifact comes from
+`appVersion` in `gradle.properties`. The Linux packaging (including why the RPM is built from its own
+spec) is described in [desktopApp/packaging/linux](desktopApp/packaging/linux).
 
-Every push also builds automatically via GitHub Actions and publishes the debug APK as a
-[Release](../../releases) - open this repo in the GitHub mobile app, go to Releases, and download
-the latest APK to sideload and test.
+Every push also builds automatically via GitHub Actions and publishes the debug APK, the Windows and
+Linux packages and the relay as a [Release](../../releases) - open this repo in the GitHub mobile app,
+go to Releases, and download the latest APK to sideload and test.
 
 ## Troubleshooting downloads
 
@@ -83,6 +133,9 @@ adb logcat -s DownloadWorker NewPipeStreamResolver WM-WorkerWrapper
 ## Tests
 
 ```
-./gradlew testDebugUnitTest        # ranking heuristic + Mistral JSON parsing
-./gradlew connectedDebugAndroidTest # Room DAOs (needs a device/emulator)
+./gradlew :app:testDebugUnitTest                  # Android unit tests (incl. that every WorkManager worker can be created)
+./gradlew :shared:desktopTest                     # shared logic, the database migrations and the sync engine against a real hub
+./gradlew :desktopApp:test                        # desktop app, host-sync switch, offscreen renders of the Sync screen
+./gradlew :syncprotocol:test :relay:test          # wire protocol and the hub (runs a real TLS server on loopback)
+./gradlew connectedDebugAndroidTest               # Room DAOs (needs a device/emulator)
 ```

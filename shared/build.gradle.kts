@@ -7,6 +7,28 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Desktop has no PackageManager to read a version from, so the single appVersion in
+// gradle.properties is baked into a generated BuildVersion for the desktop source set.
+val generateBuildVersion = tasks.register("generateBuildVersion") {
+    val appVersion = providers.gradleProperty("appVersion")
+    val outputDir = layout.buildDirectory.dir("generated/buildVersion/desktopMain")
+    inputs.property("appVersion", appVersion)
+    outputs.dir(outputDir)
+    doLast {
+        val file = outputDir.get().asFile.resolve("com/crazyman28/musicapp/util/BuildVersion.kt")
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            package com.crazyman28.musicapp.util
+
+            internal object BuildVersion {
+                const val NAME = "${appVersion.get()}"
+            }
+            """.trimIndent() + "\n",
+        )
+    }
+}
+
 kotlin {
     android {
         namespace = "com.crazyman28.musicapp.shared"
@@ -43,6 +65,10 @@ kotlin {
         val jvmCommonMain by creating {
             dependsOn(commonMain.get())
             dependencies {
+                // The sync wire protocol (records, pairing link, certificate pinning). Plain JVM, so
+                // it is shared by Android and desktop. The hub itself (:relay) must NOT be a
+                // dependency here: it would put a server framework in the Android app.
+                implementation(project(":syncprotocol"))
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.ktor.client.content.negotiation)
@@ -55,13 +81,25 @@ kotlin {
         androidMain.get().dependsOn(jvmCommonMain)
         getByName("desktopMain") {
             dependsOn(jvmCommonMain)
+            kotlin.srcDir(generateBuildVersion)
             dependencies {
                 implementation(libs.vlcj)
+            }
+        }
+        getByName("desktopTest") {
+            dependencies {
+                // MigrationTestHelper: runs the real AutoMigrations against the exported schemas.
+                implementation(libs.androidx.room.testing)
+                // The end-to-end sync tests run two real clients against a real hub.
+                implementation(project(":relay"))
+                implementation(libs.kotlinx.coroutines.test)
             }
         }
 
         androidMain.dependencies {
             implementation(libs.androidx.security.crypto)
+            // Scans the pairing QR code with Google's code scanner: no camera permission, no camera code here.
+            implementation(libs.play.services.code.scanner)
             implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.session)
             implementation(libs.androidx.media3.common)

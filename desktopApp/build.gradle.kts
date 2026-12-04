@@ -19,9 +19,23 @@ kotlin {
     }
 }
 
+// The embedded hub only speaks HTTP/1.1 over TLS; Ktor's Netty engine would otherwise ship HTTP/3 (QUIC)
+// with a native library for every OS (see :relay).
+configurations.configureEach {
+    exclude(group = "io.netty", module = "netty-codec-native-quic")
+    exclude(group = "io.netty", module = "netty-codec-classes-quic")
+    exclude(group = "io.netty", module = "netty-codec-http3")
+}
+
 dependencies {
     implementation(project(":shared"))
+    // "Host sync on this computer" runs the same hub the standalone relay does.
+    implementation(project(":relay"))
     implementation(compose.desktop.currentOs)
+    // The host section of the Sync screen is drawn with the same components as the shared screens.
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
     implementation(libs.koin.core)
     implementation(libs.koin.compose)
     implementation(libs.koin.compose.viewmodel)
@@ -29,6 +43,8 @@ dependencies {
     implementation(libs.okhttp.core)
 
     testImplementation(kotlin("test"))
+    // Decodes the QR code the app draws, to prove a phone could scan it.
+    testImplementation(libs.zxing.core)
     // shared keeps NewPipeExtractor as implementation; tests that exercise JS decryption need it.
     testImplementation(libs.newpipe.extractor)
 }
@@ -38,9 +54,15 @@ compose.desktop {
         mainClass = "com.crazyman28.musicapp.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            // Compose only registers the formats the build host can produce, so this list is safe
+            // to share: Windows builds the MSI/EXE and Linux builds the .deb. There is deliberately
+            // no TargetFormat.Rpm: jpackage's RPM can't declare dependencies, so the RPM is built by
+            // the packageReleaseRpm task below from packaging/linux/musicapp.spec instead.
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "MusicApp"
-            packageVersion = "0.1.3"
+            packageVersion = providers.gradleProperty("appVersion").get()
+            vendor = "CrazyMan28"
+            description = "Describe a song and MusicApp finds, downloads and plays it"
             // jlink only ships modules it can prove are needed. NewPipeExtractor runs YouTube
             // signature/nsig decryption through Mozilla Rhino, which needs jdk.dynalink at
             // runtime - without it, some songs fail with NoClassDefFoundError while others
@@ -48,11 +70,19 @@ compose.desktop {
             //   ./gradlew :desktopApp:suggestRuntimeModules
             modules(
                 "java.instrument",
+                "java.logging",
                 "java.management",
+                "java.naming",
                 "java.net.http",
                 "java.prefs",
                 "java.scripting",
+                // Elliptic-curve TLS (ECDHE/ECDSA) lives in its own module before JDK 22. Without it
+                // HTTPS to servers that only offer EC suites fails, and so does the sync hub's
+                // self-signed ECDSA certificate.
+                "jdk.crypto.ec",
                 "jdk.dynalink",
+                // Named by suggestRuntimeModules once the sync hub (Ktor/Netty) is on the classpath.
+                "jdk.jfr",
                 "jdk.unsupported",
             )
             windows {
@@ -60,6 +90,15 @@ compose.desktop {
                 shortcut = true
                 perUserInstall = true
                 upgradeUuid = "8f2b6b2e-6c1a-4e7a-9c3a-2a1e6f7d9b10"
+            }
+            linux {
+                // Debian package names must be lowercase.
+                packageName = "musicapp"
+                // jpackage renders this as "Maintainer: <vendor> <debMaintainer>", so it is the bare address.
+                debMaintainer = "crazyman28@users.noreply.github.com"
+                menuGroup = "Audio;Music"
+                appCategory = "sound"
+                shortcut = true
             }
             appResourcesRootDir.set(layout.projectDirectory.dir("app-resources"))
         }
@@ -71,4 +110,47 @@ compose.desktop {
             isEnabled = false
         }
     }
+}
+
+// ---- Linux packaging -------------------------------------------------------------------------
+// Both tasks only run on a Linux host; scripts live in packaging/linux so they can also be run by
+// hand against a built package.
+val isLinuxHost = System.getProperty("os.name").contains("linux", ignoreCase = true)
+val linuxPackaging = layout.projectDirectory.dir("packaging/linux")
+val releaseBinaries = layout.buildDirectory.dir("compose/binaries/main-release")
+
+// jpackage computes the .deb Depends from the build host's library packages (Ubuntu 24.04 asks for
+// t64-suffixed names Debian 12 doesn't have) and can't add VLC. See the script for the details.
+val patchDebDepends = tasks.register<Exec>("patchDebDepends") {
+    group = "distribution"
+    description = "Makes the .deb's Depends portable across Debian/Ubuntu releases and adds VLC."
+    onlyIf { isLinuxHost }
+    commandLine(
+        "bash",
+        linuxPackaging.file("patch-deb-depends.sh").asFile.path,
+        releaseBinaries.get().dir("deb").asFile.path,
+    )
+}
+tasks.matching { it.name == "packageReleaseDeb" }.configureEach { finalizedBy(patchDebDepends) }
+
+// The Fedora/RHEL package. Needs rpmbuild (Fedora: rpm-build, Ubuntu CI: rpm).
+tasks.register<Exec>("packageReleaseRpm") {
+    group = "distribution"
+    description = "Builds the Fedora/RHEL .rpm from the release app image."
+    dependsOn("createReleaseDistributable")
+    onlyIf { isLinuxHost }
+    val appImage = releaseBinaries.get().dir("app/MusicApp")
+    val outputDir = releaseBinaries.get().dir("rpm")
+    val version = providers.gradleProperty("appVersion")
+    inputs.dir(linuxPackaging)
+    inputs.property("version", version)
+    outputs.dir(outputDir)
+    doFirst { outputDir.asFile.deleteRecursively() }
+    commandLine(
+        "bash",
+        linuxPackaging.file("build-rpm.sh").asFile.path,
+        appImage.asFile.path,
+        version.get(),
+        outputDir.asFile.path,
+    )
 }

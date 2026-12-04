@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,6 +98,7 @@ import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
+import com.crazyman28.musicapp.data.sync.SyncController
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
 import com.crazyman28.musicapp.ui.shell.LocalSnackbarHost
 import com.crazyman28.musicapp.ui.theme.AccentOption
@@ -105,6 +107,7 @@ import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 
 @Composable
 fun SettingsScreen(
@@ -117,6 +120,7 @@ fun SettingsScreen(
     val aiEngine by viewModel.aiEngine.collectAsStateWithLifecycle()
     val localModel by viewModel.activeLocalModel.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
+    val syncConnection by koinInject<SyncController>().connection.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHost.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -269,6 +273,26 @@ fun SettingsScreen(
             }
         }
 
+        // ---- Sync ------------------------------------------------------------------------------
+        item(key = "sync") {
+            SettingsSection(title = "Sync") {
+                SettingsRow(
+                    icon = Icons.Rounded.Sync,
+                    title = "Sync across devices",
+                    subtitle = syncConnection?.let { "Connected to ${it.hubName}" }
+                        ?: "Keep songs, playlists and likes the same on your phone, computers and a relay",
+                    onClick = { navigator.openSync() },
+                    trailing = {
+                        if (syncConnection != null) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Connected", tint = colors.success)
+                        } else {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = colors.textLow)
+                        }
+                    },
+                )
+            }
+        }
+
         // ---- Playback ------------------------------------------------------------------------
         // ---- Backup ----------------------------------------------------------------------------
         item(key = "backup") {
@@ -403,7 +427,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = MusicTheme.colors
     Column(Modifier.padding(horizontal = Spacing.gutter).padding(top = Spacing.xl).widthIn(max = 720.dp)) {
         Text(
@@ -434,19 +458,19 @@ private fun EngineRadio(selected: Boolean) {
 }
 
 @Composable
-private fun Hairline() {
+fun Hairline() {
     Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(1.dp).background(MusicTheme.colors.hairline))
 }
 
 @Composable
-private fun RowIcon(icon: ImageVector, tint: Color = MusicTheme.colors.accentSecondary) {
+fun RowIcon(icon: ImageVector, tint: Color = MusicTheme.colors.accentSecondary) {
     Box(Modifier.size(36.dp).clip(Shapes.input).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
 @Composable
-private fun SettingsRow(
+fun SettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,

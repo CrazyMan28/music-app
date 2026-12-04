@@ -41,4 +41,5 @@ sealed class Destination(val route: String) {
     }
     data object Settings : Destination("settings")
     data object Models : Destination("models")
+    data object Sync : Destination("sync")
 }

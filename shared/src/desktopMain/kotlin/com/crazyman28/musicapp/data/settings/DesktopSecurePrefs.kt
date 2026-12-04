@@ -1,6 +1,11 @@
 package com.crazyman28.musicapp.data.settings
 
+import com.crazyman28.musicapp.util.ensureOwnerOnlyDirectory
+import com.crazyman28.musicapp.util.writeOwnerOnly
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Properties
@@ -37,7 +42,21 @@ class DesktopSecurePrefs(
         get() = props.getProperty(KEY_DEFAULT_PLAYLIST)?.toLongOrNull()
         set(value) = set(KEY_DEFAULT_PLAYLIST, value?.toString())
 
-    private fun set(key: String, value: String?) {
+    override var syncConnectionJson: String?
+        get() = props.getProperty(KEY_SYNC_CONNECTION)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_SYNC_CONNECTION, value)
+
+    override var syncCursorJson: String?
+        get() = props.getProperty(KEY_SYNC_CURSOR)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_SYNC_CURSOR, value)
+
+    /**
+     * Several threads write here: the UI saves API keys while sync saves its cursor from a background thread. One
+     * lock makes every change-and-save one step, so no two saves interleave and none is lost.
+     */
+    private val writeLock = Any()
+
+    private fun set(key: String, value: String?) = synchronized(writeLock) {
         if (value.isNullOrBlank()) props.remove(key) else props.setProperty(key, value)
         save()
     }
@@ -51,10 +70,18 @@ class DesktopSecurePrefs(
     }
 
     private fun save() {
-        storageDir.mkdirs()
+        storageDir.ensureOwnerOnlyDirectory()
         val out = java.io.ByteArrayOutputStream()
         props.store(out, null)
-        file.writeBytes(encrypt(out.toByteArray()))
+        // Write beside it and swap: a crash or kill part-way leaves the previous complete file, never a
+        // half-written one that would fail to decrypt and silently drop every key and the sync credentials.
+        val temp = File(storageDir, "secure_prefs.enc.tmp")
+        temp.writeOwnerOnly(encrypt(out.toByteArray()))
+        try {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun encrypt(plain: ByteArray): ByteArray {
@@ -81,8 +108,8 @@ class DesktopSecurePrefs(
         val seed = if (keyFile.isFile) {
             keyFile.readBytes()
         } else {
-            storageDir.mkdirs()
-            ByteArray(32).also { SecureRandom().nextBytes(it) }.also { keyFile.writeBytes(it) }
+            storageDir.ensureOwnerOnlyDirectory()
+            ByteArray(32).also { SecureRandom().nextBytes(it) }.also { keyFile.writeOwnerOnly(it) }
         }
         val digest = MessageDigest.getInstance("SHA-256").digest(seed)
         return SecretKeySpec(digest, "AES")
@@ -93,6 +120,8 @@ class DesktopSecurePrefs(
         const val KEY_MISTRAL_MODEL = "mistral_model"
         const val KEY_YOUTUBE = "youtube_api_key"
         const val KEY_DEFAULT_PLAYLIST = "default_playlist_id"
+        const val KEY_SYNC_CONNECTION = "sync_connection"
+        const val KEY_SYNC_CURSOR = "sync_cursor"
         const val DEFAULT_MISTRAL_MODEL = "mistral-small-latest"
         const val IV_LENGTH = 12
         const val GCM_TAG_BITS = 128
