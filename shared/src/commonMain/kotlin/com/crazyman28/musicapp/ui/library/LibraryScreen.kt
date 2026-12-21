@@ -75,7 +75,10 @@ import com.crazyman28.musicapp.ui.components.songCountLabel
 import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
+import com.crazyman28.musicapp.ui.shell.LocalShellContentWidth
 import com.crazyman28.musicapp.ui.shell.LocalSnackbarHost
+import com.crazyman28.musicapp.ui.shell.LocalWindowWidthClass
+import com.crazyman28.musicapp.ui.shell.songListColumns
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Sizes
@@ -99,6 +102,8 @@ fun LibraryScreen(
     val isReadingUpload by viewModel.isReadingUpload.collectAsStateWithLifecycle()
     val uploadError by viewModel.uploadError.collectAsStateWithLifecycle()
     val bottomPadding = LocalBottomChromePadding.current
+    // A wide desktop window lays songs out in columns; phones always get one.
+    val songColumns = songListColumns(LocalWindowWidthClass.current, LocalShellContentWidth.current)
 
     // Spotify "Download your data" ZIP or a playlist CSV - any type, the parser sniffs the content.
     val pickSpotifyFile = rememberOpenDocumentPicker { fileRef ->
@@ -268,6 +273,7 @@ fun LibraryScreen(
                     onShuffle = viewModel::shuffleAll,
                     onSongActions = { actionSong = it },
                     onDiscover = { navigator.openAi() },
+                    songColumns = songColumns,
                 )
                 LibraryView.PLAYLISTS -> {
                     item(key = "grid-header") { SectionHeader(title = "Playlists", subtitle = "${playlists.size} playlists") }
@@ -352,6 +358,7 @@ private fun LazyListScope.allView(
     onShuffle: () -> Unit,
     onSongActions: (SongEntity) -> Unit,
     onDiscover: () -> Unit,
+    songColumns: Int = 1,
 ) {
     item(key = "playlists-header") {
         SectionHeader(
@@ -410,19 +417,41 @@ private fun LazyListScope.allView(
                 TonalButton(text = "Shuffle", icon = Icons.Rounded.Shuffle, onClick = onShuffle, modifier = Modifier.weight(1f))
             }
         }
-        items(songs, key = { "song-${it.id}" }) { song ->
-            SongRow(
-                title = song.displayTitle,
-                subtitle = song.artist.ifBlank { "Unknown artist" },
-                artworkUrl = song.thumbnailUrl,
-                meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
-                isCurrent = song.id == currentSongId,
-                isPlaying = isPlaying,
-                onClick = { onPlay(song) },
-                onLongClick = { onSongActions(song) },
-                onMoreClick = { onSongActions(song) },
-                modifier = Modifier.animateItem(),
-            )
+        if (songColumns <= 1) {
+            items(songs, key = { "song-${it.id}" }) { song ->
+                SongRow(
+                    title = song.displayTitle,
+                    subtitle = song.artist.ifBlank { "Unknown artist" },
+                    artworkUrl = song.thumbnailUrl,
+                    meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
+                    isCurrent = song.id == currentSongId,
+                    isPlaying = isPlaying,
+                    onClick = { onPlay(song) },
+                    onLongClick = { onSongActions(song) },
+                    onMoreClick = { onSongActions(song) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        } else {
+            items(songs.chunked(songColumns), key = { row -> "songs-${row.first().id}" }) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm).animateItem()) {
+                    row.forEach { song ->
+                        SongRow(
+                            title = song.displayTitle,
+                            subtitle = song.artist.ifBlank { "Unknown artist" },
+                            artworkUrl = song.thumbnailUrl,
+                            meta = song.durationMs.takeIf { it > 0 }?.let(::formatDuration),
+                            isCurrent = song.id == currentSongId,
+                            isPlaying = isPlaying,
+                            onClick = { onPlay(song) },
+                            onLongClick = { onSongActions(song) },
+                            onMoreClick = { onSongActions(song) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(songColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }
@@ -435,7 +464,7 @@ private fun LazyListScope.playlistGrid(
     item(key = "grid") {
         // Column count adapts to width: 2 on phones, more on tablets / landscape.
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.md)) {
-            val columns = (maxWidth / 170.dp).toInt().coerceIn(2, 6)
+            val columns = (maxWidth / 170.dp).toInt().coerceIn(2, 8)
             val cells: List<PlaylistSummary?> = listOf<PlaylistSummary?>(null) + playlists
             androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(Spacing.xl)) {
                 cells.chunked(columns).forEach { rowCells ->

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.crazyman28.musicapp.ui.common.trackTextInputFocus
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
@@ -77,7 +78,7 @@ fun SearchField(
         cursorBrush = SolidColor(colors.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, capitalization = KeyboardCapitalization.None),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester).trackTextInputFocus(),
         decorationBox = { inner ->
             Row(
                 modifier = Modifier
@@ -148,7 +149,7 @@ fun AppTextField(
                 autoCorrectEnabled = !secret,
             ),
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().trackTextInputFocus(),
             decorationBox = { inner ->
                 Row(
                     modifier = Modifier

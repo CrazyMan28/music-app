@@ -71,6 +71,7 @@ import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
 import com.crazyman28.musicapp.data.mistral.AiProviderMessages
 import com.crazyman28.musicapp.data.aichat.PendingLibraryConfirm
 import com.crazyman28.musicapp.ui.common.PlatformBackHandler
+import com.crazyman28.musicapp.ui.common.trackTextInputFocus
 import com.crazyman28.musicapp.ui.components.CircleIconButton
 import com.crazyman28.musicapp.ui.components.EmptyState
 import com.crazyman28.musicapp.ui.components.GradientButton
@@ -418,7 +419,7 @@ private fun ChatComposer(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, capitalization = KeyboardCapitalization.Sentences),
                 keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
                 maxLines = 5,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = Spacing.sm),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = Spacing.sm).trackTextInputFocus(),
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty()) {

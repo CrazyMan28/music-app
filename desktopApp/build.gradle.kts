@@ -41,12 +41,20 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.okhttp.core)
+    // Windows media overlay (SMTC), media-key hook and audio-session watching go through Win32/WinRT.
+    implementation(libs.jna.jpms)
+    implementation(libs.jna.platform.jpms)
+    // MPRIS on Linux: media keys, the GNOME/KDE media widget and "another player started".
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.transport.native.unixsocket)
     // Shell32 for the Windows taskbar identity (WindowsIdentity.kt). vlcj in :shared already ships
     // these exact artifacts at runtime; declaring them puts the API on the compile classpath.
     implementation("net.java.dev.jna:jna-jpms:5.16.0")
     implementation("net.java.dev.jna:jna-platform-jpms:5.16.0")
 
     testImplementation(kotlin("test"))
+    // Semantics-level tests of the desktop shell (sidebar, player bar, mini player, drop overlay).
+    testImplementation(compose.desktop.uiTestJUnit4)
     // Decodes the QR code the app draws, to prove a phone could scan it.
     testImplementation(libs.zxing.core)
     // shared keeps NewPipeExtractor as implementation; tests that exercise JS decryption need it.

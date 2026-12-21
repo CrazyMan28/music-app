@@ -138,6 +138,7 @@ fun SettingsScreen(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val colors = MusicTheme.colors
+    val platformSection = LocalPlatformSettingsSection.current
 
     fun toast(text: String) = scope.launch { snackbar.showSnackbar(text) }
 
@@ -470,6 +471,8 @@ fun SettingsScreen(
                 )
             }
         }
+
+        platformSection?.let { section -> item(key = "platform") { section() } }
 
         item(key = "discord") { DiscordSettingsSection() }
 
