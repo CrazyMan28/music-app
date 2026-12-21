@@ -112,8 +112,12 @@ locally on the matching OS:
 
 The desktop target is isolated from the Android module and uses JetBrains Compose Multiplatform,
 so it runs natively without AndroidX Compose platform stubs. The version of every artifact comes from
-`appVersion` in `gradle.properties`. The Linux packaging (including why the RPM is built from its own
-spec) is described in [desktopApp/packaging/linux](desktopApp/packaging/linux).
+`appVersion` in `gradle.properties`. The desktop app is called MusicApp everywhere (`MusicApp.exe`,
+the installers, Start menu, taskbar and Task Manager) and uses the phone's launcher icon; the icon
+files in `desktopApp/packaging/icons` are generated from the Android icon by
+`python3 desktopApp/packaging/icons/generate-icons.py` (needs Pillow), which also writes the
+Discord Rich Presence logo to `docs/discord/musicapp_logo.png`. The Linux packaging (including why
+the RPM is built from its own spec) is described in [desktopApp/packaging/linux](desktopApp/packaging/linux).
 
 Every push also builds automatically via GitHub Actions and publishes the debug APK, the Windows and
 Linux packages and the relay as a [Release](../../releases) - open this repo in the GitHub mobile app,
