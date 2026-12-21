@@ -94,6 +94,26 @@ allow MusicApp in Discord. It is off by default, sends nothing while off, and ne
 playback when Discord isn't there. Developer Portal steps and building Android with Discord's SDK:
 [docs/discord-setup.md](docs/discord-setup.md).
 
+## On the computer
+
+A wide window gets a sidebar, a player bar along the bottom (volume, queue, mini player) and
+multi-column lists. The window opens where you left it.
+
+- **Media keys and headphone buttons** work even when MusicApp is in the background: on Windows
+  through the system media controls (the volume flyout and lock screen show the song too), on Linux
+  through MPRIS (GNOME/KDE media widgets, `playerctl`).
+- **Keyboard**: Space play/pause · ←/→ seek 5 s · Ctrl+←/→ previous/next · Ctrl+↑/↓ volume ·
+  Ctrl+F search · Ctrl+M mini player. Typing in a text box is never interrupted.
+- **Another app starts playing sound → MusicApp pauses**, like on a phone (Settings → Desktop; on by
+  default). Short system sounds don't count.
+- **Tray icon** with play/pause, next, previous and the mini player. Settings → Desktop → *Close to
+  tray* keeps the music playing when you close the window.
+- **Drag audio files or folders onto the window** to add them to your library.
+
+| Wide window | Mini player | Dropping files |
+|---|---|---|
+| ![Wide desktop layout](docs/screenshots/desktop-wide.png) | ![Mini player](docs/screenshots/desktop-mini-player.png) | ![Drop overlay](docs/screenshots/desktop-drop-overlay.png) |
+
 ## Light and dark
 
 **Settings → Appearance → Theme**: *System* (follows the phone or computer), *Light* or *Dark*, on
