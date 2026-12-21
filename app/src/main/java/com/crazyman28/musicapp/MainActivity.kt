@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.presence.NativeDiscordBridge
-import com.crazyman28.musicapp.ui.models.ModelsScreen
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
 import com.crazyman28.musicapp.ui.theme.MusicAppTheme
@@ -36,7 +35,7 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = dark) {
-                AppShell(appPreferences, modelsScreen = { onBack -> ModelsScreen(onBack) })
+                AppShell(appPreferences)
             }
         }
     }

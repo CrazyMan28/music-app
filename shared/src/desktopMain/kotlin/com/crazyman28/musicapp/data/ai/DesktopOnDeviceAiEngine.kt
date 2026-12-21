@@ -108,8 +108,7 @@ class DesktopOnDeviceAiEngine(
     /** Leaves the prompt (system + request, a few hundred tokens) room inside the context. */
     private fun answerTokens(model: InstalledModel): Int = (model.maxTokens / 2).coerceIn(256, MAX_ANSWER_TOKENS)
 
-    /** Frees the model now (it was deleted or another one was picked). */
-    fun unload() {
+    override fun unload() {
         scope.launch { mutex.withLock { unloadLocked() } }
     }
 

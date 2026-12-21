@@ -5,6 +5,7 @@ import androidx.work.WorkManager
 import com.crazyman28.musicapp.BuildConfig
 import com.crazyman28.musicapp.data.ai.AndroidOnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.OnDeviceAiEngine
+import com.crazyman28.musicapp.data.ai.totalRamGb
 import com.crazyman28.musicapp.data.ai.SongAi
 import com.crazyman28.musicapp.data.aichat.LibraryChatAssistant
 import com.crazyman28.musicapp.data.aichat.LibraryChatToolExecutor
@@ -15,6 +16,7 @@ import com.crazyman28.musicapp.data.download.DownloadNotifications
 import com.crazyman28.musicapp.data.download.DownloadWorker
 import com.crazyman28.musicapp.data.localai.LocalLlm
 import com.crazyman28.musicapp.data.localai.LocalModelRepository
+import com.crazyman28.musicapp.data.localai.LocalModelStore
 import com.crazyman28.musicapp.data.localai.ModelDownloadWorker
 import com.crazyman28.musicapp.data.mistral.MistralClient
 import com.crazyman28.musicapp.data.mistral.MistralClientImpl
@@ -111,6 +113,7 @@ val appModule = module {
     single { PendingSongQueryHolder() }
     single { LocalLlm(get()) }
     single { LocalModelRepository(get(), get()) }
+    single<LocalModelStore> { get<LocalModelRepository>() }
     single<DiscordTokenStore> { AndroidDiscordTokenStore(get()) }
     single<DiscordPresenceTransport> {
         AndroidDiscordTransport(BuildConfig.DISCORD_APP_ID, NativeDiscordBridge.loadOrNull(), get())
@@ -147,7 +150,7 @@ val appModule = module {
     viewModel { CandidatePickerViewModel(get(), get(), get(), get(), get()) }
     viewModel { SongActionsViewModel(get(), get()) }
     viewModel { LibraryViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { ModelsViewModel(get(), get(), get(), get()) }
+    viewModel { ModelsViewModel(get(), get(), get(), totalRamGb()) }
     viewModel { PlayerViewModel(get(), get(), get()) }
     viewModel { PlaylistDetailViewModel(get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }

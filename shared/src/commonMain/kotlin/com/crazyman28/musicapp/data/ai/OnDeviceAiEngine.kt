@@ -11,4 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface OnDeviceAiEngine {
     val activeModel: StateFlow<InstalledModel?>
     suspend fun generate(model: InstalledModel, system: String, user: String): String
+
+    /** Frees the loaded model now (it is about to be deleted, or another one was picked). */
+    fun unload() {}
 }
