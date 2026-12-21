@@ -3,9 +3,11 @@ package com.crazyman28.musicapp.data.ai
 import com.crazyman28.musicapp.data.localai.InstalledModel
 import kotlinx.coroutines.flow.StateFlow
 
-/** The on-device model backend SongAi routes to for AiEngine.ON_DEVICE. Android's actual runs it
- * through MediaPipe LLM Inference; desktop (out of scope for v1, see the project plan) reports
- * unsupported - the engine picker/Models page simply don't render there. */
+/**
+ * The on-device model backend SongAi routes to for AiEngine.ON_DEVICE. Android runs `.task` bundles
+ * through MediaPipe LLM Inference; Windows and Linux run GGUF files through llama.cpp. Failures are
+ * thrown as LocalLlmException with a message meant for the user.
+ */
 interface OnDeviceAiEngine {
     val activeModel: StateFlow<InstalledModel?>
     suspend fun generate(model: InstalledModel, system: String, user: String): String

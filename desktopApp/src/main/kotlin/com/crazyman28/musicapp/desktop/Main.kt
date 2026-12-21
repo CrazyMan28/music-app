@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.crazyman28.musicapp.data.ai.DesktopOnDeviceAiEngine
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.desktop.di.desktopModule
@@ -42,6 +43,8 @@ fun main() {
                 syncHost.shutdown()
                 // Clear "Listening to ..." now rather than when Discord notices the process is gone.
                 discordPresence.shutdown()
+                // Free the on-device AI model (hundreds of MB of native memory) if one is loaded.
+                koin.get<DesktopOnDeviceAiEngine>().close()
                 exitApplication()
             },
             title = "MusicApp",
