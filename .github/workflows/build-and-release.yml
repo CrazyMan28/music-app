@@ -420,7 +420,13 @@ jobs:
               while ($true) {
                 $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
                 if ($null -eq $record) { break }
-                $rows += , @(1..$columns | ForEach-Object { $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, @($_)) })
+                # A plain [int] per column: ForEach-Object's $_ reaches COM wrapped in a PSObject,
+                # which Windows Installer rejects with DISP_E_TYPEMISMATCH.
+                $row = @()
+                for ([int] $i = 1; $i -le $columns; $i++) {
+                  $row += [string] $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, [object[]] @($i))
+                }
+                $rows += , $row
               }
               $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
               return , $rows
