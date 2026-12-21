@@ -49,10 +49,20 @@ tap_text() {
 # Scrolls down until text containing "$1" is on screen (anywhere in a label, not only its start).
 on_screen() { dump | grep -q "text=\"[^\"]*$1"; }
 
+# True when a label containing "$1" is centred in the top three quarters of the screen, i.e. not
+# hidden under the bottom tab bar where a tap would hit the bar instead.
+well_on_screen() {
+  local height y
+  height=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -n1 | cut -dx -f2)
+  y=$({ dump | tr '>' '\n' | grep "text=\"[^\"]*$1" | head -n1 |
+    sed -E 's/.*bounds="\[[0-9]+,([0-9]+)\]\[[0-9]+,([0-9]+)\]".*/\1 \2/' | awk '{ printf "%d", ($1 + $2) / 2 }'; } 2>/dev/null || true)
+  [ -n "$y" ] && [ -n "$height" ] && [ "$y" -lt $((height * 3 / 4)) ]
+}
+
 scroll_to() {
   for _ in $(seq 1 15); do
     dismiss_system_dialogs
-    on_screen "$1" && return 0
+    well_on_screen "$1" && return 0
     adb shell input swipe 500 1500 500 600 300
     sleep 1
   done
@@ -91,6 +101,7 @@ done
 
 # No SDK in this build: the section must say so, and switching sharing on must change nothing else.
 on_screen "include Discord" || { echo "::error::Settings doesn't explain that this build has no Discord SDK"; exit 1; }
+scroll_to "Share what I"
 tap_text "Share what I"
 sleep 3
 alive "switching Discord sharing on without the SDK"

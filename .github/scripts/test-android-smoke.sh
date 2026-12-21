@@ -33,4 +33,21 @@ check "MusicApp's own ANR is never hidden" "" "$TAPS"
 SCREEN="$launcher_anr$app"; AFTER_TAP="$app"; TAPS=""
 tap_text "Settings" >/dev/null
 check "tap_text clears a system dialog first" "|540 1360|930 2260" "$TAPS"
+# scroll_to must not stop while the target is still hidden under the bottom tab bar.
+SWIPES=0
+adb() {
+  case "$*" in
+    "shell cat /sdcard/ui.xml") printf '%s' "$SCREEN" ;;
+    "shell wm size") echo "Physical size: 1080x2400" ;;
+    "shell input swipe "*) SWIPES=$((SWIPES + 1)); SCREEN="$AFTER_SWIPE" ;;
+  esac
+}
+SCREEN='<node text="Share what I'"'"'m listening to on Discord" bounds="[220,2180][900,2240]"><node text="Settings" bounds="[860,2200][1000,2320]">'
+AFTER_SWIPE='<node text="Share what I'"'"'m listening to on Discord" bounds="[220,1180][900,1240]">'
+scroll_to "Share what I" >/dev/null
+check "scroll_to keeps scrolling while the target is behind the tab bar" "1" "$SWIPES"
+
+SWIPES=0; SCREEN="$AFTER_SWIPE"
+scroll_to "Share what I" >/dev/null
+check "scroll_to stops at once when the target is well on screen" "0" "$SWIPES"
 exit $fail
