@@ -1,6 +1,5 @@
 package com.crazyman28.musicapp.playback
 
-import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -12,12 +11,7 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val exoPlayer = ExoPlayer.Builder(this).build().apply {
-            setHandleAudioBecomingNoisy(true)
-            // Repeat is driven by MediaController; keep a stable default so SESSION reconnects
-            // never inherit a stale mode from a previous process lifetime.
-            repeatMode = Player.REPEAT_MODE_OFF
-        }
+        val exoPlayer = buildMusicPlayer(this)
         player = exoPlayer
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
     }
