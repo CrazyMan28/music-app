@@ -1,3 +1,7 @@
+// androidx.security-crypto is deprecated with no drop-in successor; the app's API keys use the same
+// store (AndroidSecurePrefs), and the token belongs with them. Migrating both is a separate change.
+@file:Suppress("DEPRECATION")
+
 package com.crazyman28.musicapp.presence
 
 import android.content.Context
