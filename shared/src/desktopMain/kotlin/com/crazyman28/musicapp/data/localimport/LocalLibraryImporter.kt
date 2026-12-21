@@ -4,6 +4,7 @@ import com.crazyman28.musicapp.data.db.SongDao
 import com.crazyman28.musicapp.data.db.SongEntity
 import java.io.File
 import java.security.MessageDigest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,27 +47,42 @@ class LocalLibraryImporter(
         var already = 0
         var failed = 0
         collected.audio.forEach { file ->
-            runCatching {
-                val key = KEY_PREFIX + sha256Hex(file).take(HASH_CHARS)
-                if (songDao.findBySourceVideoId(key) != null) {
-                    already++
-                    return@runCatching
-                }
-                val ext = file.extension.lowercase()
-                val target = File(musicDir(), "$key.$ext")
-                val temp = File(target.parentFile, ".$key.$ext.import-part")
-                file.copyTo(temp, overwrite = true)
-                if (!temp.renameTo(target)) {
-                    temp.copyTo(target, overwrite = true)
-                    temp.delete()
-                }
-                val (title, artist) = LocalAudioFiles.titleAndArtist(file)
+            when (runCatching { importOne(file) }.getOrElse { Outcome.FAILED }) {
+                Outcome.IMPORTED -> imported++
+                Outcome.ALREADY -> already++
+                Outcome.FAILED -> failed++
+            }
+        }
+        LocalImportResult(imported = imported, alreadyInLibrary = already, failed = failed, notAudio = collected.skipped)
+    }
+
+    private enum class Outcome { IMPORTED, ALREADY, FAILED }
+
+    /**
+     * Copies one file in and adds its row. Nothing is left in the music folder when that fails: the
+     * `.import-part` temp always goes, and the copy goes unless it is the file of a song that is in
+     * the library. Two drops of the same song at once (two windows, or the same file twice in one
+     * drop racing on the unique sourceVideoId index) end as "already in your library", not an error.
+     */
+    private suspend fun importOne(file: File): Outcome {
+        val key = KEY_PREFIX + sha256Hex(file).take(HASH_CHARS)
+        if (songDao.findBySourceVideoId(key) != null) return Outcome.ALREADY
+        val ext = file.extension.lowercase()
+        val target = File(musicDir(), "$key.$ext")
+        val temp = File(target.parentFile, ".$key.$ext.import-part")
+        val uri = target.toURI().toString()
+        var saved = false
+        try {
+            file.copyTo(temp, overwrite = true)
+            if (!temp.renameTo(target)) temp.copyTo(target, overwrite = true)
+            val (title, artist) = LocalAudioFiles.titleAndArtist(file)
+            try {
                 songDao.insert(
                     SongEntity(
                         title = title,
                         artist = artist,
                         sourceVideoId = key,
-                        localUri = target.toURI().toString(),
+                        localUri = uri,
                         // Filled in by the player the first time the song plays.
                         durationMs = 0L,
                         addedAt = now(),
@@ -74,10 +90,19 @@ class LocalLibraryImporter(
                         sourceFormat = ext,
                     ),
                 )
-                imported++
-            }.onFailure { failed++ }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                // Lost a race with another import of the same content: that one's row stands.
+                val winner = songDao.findBySourceVideoId(key) ?: throw t
+                saved = winner.localUri == uri
+                return Outcome.ALREADY
+            }
+            saved = true
+            return Outcome.IMPORTED
+        } finally {
+            temp.delete()
+            if (!saved) target.delete()
         }
-        LocalImportResult(imported = imported, alreadyInLibrary = already, failed = failed, notAudio = collected.skipped)
     }
 
     private fun sha256Hex(file: File): String {

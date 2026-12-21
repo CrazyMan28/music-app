@@ -1,5 +1,7 @@
 package com.crazyman28.musicapp.data.localimport
 
+import com.crazyman28.musicapp.data.db.SongDao
+import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.data.db.TestDatabase
 import com.crazyman28.musicapp.sync.protocol.BlobNames
 import java.io.File
@@ -64,6 +66,34 @@ class LocalLibraryImporterTest {
         assertEquals(LocalImportResult(alreadyInLibrary = 2), importer.import(listOf(source)))
         assertEquals(1, database.db.songDao().getAllOnce().size)
         assertEquals(1, musicDir.listFiles()!!.size)
+    }
+
+    @Test
+    fun `a song that can't be saved leaves no file behind in the music folder`(): Unit = runBlocking {
+        val failingDao = object : SongDao by database.db.songDao() {
+            override suspend fun insert(song: SongEntity): Long = throw IllegalStateException("disk I/O error")
+        }
+        val result = LocalLibraryImporter(failingDao, { musicDir }).import(listOf(audio("Song.mp3")))
+        assertEquals(LocalImportResult(failed = 1), result)
+        assertEquals(emptyList(), musicDir.listFiles()!!.map { it.name })
+    }
+
+    @Test
+    fun `the same song dropped twice at once is added once, not reported as an error`(): Unit = runBlocking {
+        val realDao = database.db.songDao()
+        var lookups = 0
+        // Both drops look the song up before either has inserted it: the second insert then hits
+        // the unique sourceVideoId index.
+        val racingDao = object : SongDao by realDao {
+            override suspend fun findBySourceVideoId(sourceVideoId: String): SongEntity? =
+                if (++lookups <= 2) null else realDao.findBySourceVideoId(sourceVideoId)
+        }
+        audio("A/Song.mp3", content = "same bytes")
+        audio("B/Song.flac", content = "same bytes")
+        val result = LocalLibraryImporter(racingDao, { musicDir }).import(listOf(source))
+        assertEquals(LocalImportResult(imported = 1, alreadyInLibrary = 1), result)
+        val song = realDao.getAllOnce().single()
+        assertEquals(listOf(File(URI(song.localUri)).name), musicDir.listFiles()!!.map { it.name }, "only the kept song's file is left")
     }
 
     @Test
