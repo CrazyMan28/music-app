@@ -13,8 +13,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.crazyman28.musicapp.data.settings.ThemeMode
 
-private val LocalExtendedColors = staticCompositionLocalOf { extendedColorsFor(AccentOption.Violet) }
-private val LocalAccentOption = staticCompositionLocalOf { AccentOption.Violet }
+private val LocalExtendedColors = staticCompositionLocalOf { extendedColorsFor(AccentOption.Mono) }
+private val LocalAccentOption = staticCompositionLocalOf { AccentOption.Mono }
 
 /** Entry point for design tokens that don't fit Material's color scheme. */
 object MusicTheme {
@@ -29,24 +29,30 @@ fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) {
     ThemeMode.SYSTEM -> systemDark
     ThemeMode.LIGHT -> false
     ThemeMode.DARK -> true
+    ThemeMode.PURPLE -> true
 }
+
+/** The original violet-tinted dark look, kept as its own option next to the neutral Dark and Light. */
+val ThemeMode.isPurple: Boolean get() = this == ThemeMode.PURPLE
 
 /** Resolves [mode] against the system setting. Call from the platform entry points. */
 @Composable
 fun ThemeMode.isDarkTheme(): Boolean = isDark(isSystemInDarkTheme())
 
 /**
- * The app theme. Dark is the original design: near-black surfaces let artwork and the accent glow
- * carry the visual weight. Light keeps the same layout, type and accent, on white paper. The
- * now-playing screen and anything drawn over artwork stay media-dark in both (see [MediaColors]).
+ * The app theme. Dark is black and neutral grays, Light is white and neutral grays; both use the
+ * chosen accent (Mono by default, so no color at all). [purple] is the original design: violet-tinted
+ * near-blacks with the Violet accent. The now-playing screen and anything drawn over artwork stay
+ * media-dark in every theme (see [MediaColors]).
  */
 @Composable
 fun MusicAppTheme(
-    accent: AccentOption = AccentOption.Violet,
+    accent: AccentOption = AccentOption.Mono,
     darkTheme: Boolean = true,
+    purple: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val extended = remember(accent, darkTheme) { extendedColorsFor(accent, darkTheme) }
+    val extended = remember(accent, darkTheme, purple) { extendedColorsFor(accent, darkTheme || purple, purple) }
     val scheme = remember(extended) { colorSchemeFor(extended) }
     CompositionLocalProvider(LocalExtendedColors provides extended, LocalAccentOption provides accent) {
         MaterialTheme(
@@ -58,7 +64,11 @@ fun MusicAppTheme(
 }
 
 internal fun colorSchemeFor(c: ExtendedColors): ColorScheme {
-    val window = if (c.isDark) Palette.Ink0 else LightPalette.Paper0
+    val window = when {
+        c.isPurple -> Palette.Ink0
+        c.isDark -> NeutralDarkPalette.Ink0
+        else -> LightPalette.Paper0
+    }
     return if (c.isDark) {
         darkColorScheme(
             primary = c.accent,
@@ -134,5 +144,5 @@ internal fun colorSchemeFor(c: ExtendedColors): ColorScheme {
  */
 @Composable
 fun MediaDarkTheme(content: @Composable () -> Unit) {
-    MusicAppTheme(accent = LocalAccentOption.current, darkTheme = true, content = content)
+    MusicAppTheme(accent = LocalAccentOption.current, darkTheme = true, purple = LocalExtendedColors.current.isPurple, content = content)
 }

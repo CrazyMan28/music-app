@@ -17,6 +17,51 @@ class ThemeTest {
         assertFalse(ThemeMode.SYSTEM.isDark(systemDark = false))
         assertFalse(ThemeMode.LIGHT.isDark(systemDark = true))
         assertTrue(ThemeMode.DARK.isDark(systemDark = false))
+        assertTrue(ThemeMode.PURPLE.isDark(systemDark = false))
+    }
+
+    @Test
+    fun purpleIsKeptAsItsOwnOption() {
+        assertTrue(ThemeMode.PURPLE in ThemeMode.entries)
+        assertEquals(ThemeMode.PURPLE, ThemeMode.fromName("PURPLE"))
+        assertTrue(ThemeMode.PURPLE.isPurple)
+        assertFalse(ThemeMode.DARK.isPurple)
+        assertFalse(ThemeMode.LIGHT.isPurple)
+        assertFalse(ThemeMode.SYSTEM.isPurple)
+    }
+
+    @Test
+    fun realDarkAndLightAreNeutralGraysWithNoPurpleTint() {
+        for (dark in listOf(false, true)) {
+            for (accent in AccentOption.entries) {
+                val c = extendedColorsFor(accent, dark, purple = false)
+                val where = "${if (dark) "dark" else "light"} / ${accent.label}"
+                for ((name, color) in listOf(
+                    "background" to c.background, "surface" to c.surface, "raised" to c.surfaceRaised,
+                    "highest" to c.surfaceHighest, "textHigh" to c.textHigh, "textMedium" to c.textMedium,
+                    "textLow" to c.textLow,
+                )) {
+                    assertTrue(color.red == color.green && color.green == color.blue, "$where: $name $color is tinted")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theDefaultAccentIsNeutralSoDarkAndLightAreNotPurple() {
+        assertEquals(AccentOption.Mono, AccentOption.fromName(null))
+        val dark = extendedColorsFor(AccentOption.fromName(null), dark = true)
+        assertTrue(dark.accent.red == dark.accent.green && dark.accent.green == dark.accent.blue)
+    }
+
+    @Test
+    fun purpleKeepsTheOriginalVioletLookWhateverAccentIsChosen() {
+        for (accent in AccentOption.entries) {
+            val c = extendedColorsFor(accent, dark = true, purple = true)
+            assertTrue(c.isDark)
+            assertEquals(Palette.Ink1, c.background)
+            assertEquals(AccentOption.Violet.primary, c.accent)
+        }
     }
 
     @Test
@@ -26,7 +71,7 @@ class ThemeTest {
         assertFalse(light.isDark)
         assertTrue(dark.isDark)
         assertEquals(LightPalette.Paper1, light.background)
-        assertEquals(Palette.Ink1, dark.background)
+        assertEquals(NeutralDarkPalette.Ink1, dark.background)
         assertEquals(light.background, colorSchemeFor(light).background)
         assertEquals(dark.background, colorSchemeFor(dark).background)
         assertEquals(light.textHigh, colorSchemeFor(light).onSurface)
@@ -35,10 +80,10 @@ class ThemeTest {
     /** WCAG 2.x: 4.5 for body text, 3.0 for large text, icons and the low-emphasis hint tier. */
     @Test
     fun textAndAccentsAreReadableInBothThemesWithEveryAccent() {
-        for (dark in listOf(false, true)) {
+        for ((dark, purple) in listOf(false to false, true to false, true to true)) {
             for (accent in AccentOption.entries) {
-                val c = extendedColorsFor(accent, dark)
-                val where = "${if (dark) "dark" else "light"} / ${accent.label}"
+                val c = extendedColorsFor(accent, dark, purple)
+                val where = "${if (purple) "purple" else if (dark) "dark" else "light"} / ${accent.label}"
                 for ((name, bg) in listOf("background" to c.background, "surface" to c.surface, "raised" to c.surfaceRaised)) {
                     assertAtLeast(4.5, c.textHigh, bg, "$where: textHigh on $name")
                     assertAtLeast(4.5, c.textMedium, bg, "$where: textMedium on $name")

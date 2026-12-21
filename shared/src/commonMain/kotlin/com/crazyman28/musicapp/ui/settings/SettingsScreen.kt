@@ -21,6 +21,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -115,6 +117,7 @@ import com.crazyman28.musicapp.data.sync.SyncController
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
 import com.crazyman28.musicapp.ui.shell.LocalSnackbarHost
 import com.crazyman28.musicapp.ui.theme.AccentOption
+import com.crazyman28.musicapp.ui.theme.isPurple
 import com.crazyman28.musicapp.ui.theme.EyebrowStyle
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
@@ -122,6 +125,7 @@ import com.crazyman28.musicapp.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
@@ -244,7 +248,7 @@ fun SettingsScreen(
                             },
                             onTest = { focusManager.clearFocus(); viewModel.testMistral() },
                             onRemove = { viewModel.removeMistralKey(); toast("Mistral key removed") },
-                            helper = "Get one at console.mistral.ai → API keys. API use needs credit on your Mistral account; for free AI, pick OpenRouter.",
+                            helper = "1. Sign in at console.mistral.ai\n2. Add credit under Billing - Mistral's API isn't free (for free AI, pick OpenRouter)\n3. API keys → Create new key, and copy it\n4. Paste it here and press Test connection",
                         )
                         Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
                         ModelPicker(
@@ -276,7 +280,7 @@ fun SettingsScreen(
                             },
                             onTest = { focusManager.clearFocus(); viewModel.testOpenRouter() },
                             onRemove = { viewModel.removeOpenRouterKey(); toast("OpenRouter key removed") },
-                            helper = "Sign up at openrouter.ai, then create a key at openrouter.ai/keys.",
+                            helper = "1. Sign up for free at openrouter.ai\n2. Open openrouter.ai/keys → Create key, and copy it\n3. Paste it here and press Test connection\n4. Pick a model ending in \":free\" - those cost nothing",
                         )
                         Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
                         ModelPicker(
@@ -487,15 +491,17 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text("Theme", style = MaterialTheme.typography.titleSmall, color = colors.textHigh)
                             Text(
-                                if (themeMode == ThemeMode.SYSTEM) "Follows your device's light or dark setting" else themeMode.label,
+                                themeDescription(themeMode),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textMedium,
                             )
                         }
                     }
                     Spacer(Modifier.height(Spacing.md))
-                    Row(
+                    // Wraps onto a second line on narrow phones instead of cutting the last option off.
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                         modifier = Modifier.padding(start = 48.dp).selectableGroup(),
                     ) {
                         ThemeMode.entries.forEach { mode ->
@@ -507,6 +513,7 @@ fun SettingsScreen(
                                     ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
                                     ThemeMode.LIGHT -> Icons.Rounded.LightMode
                                     ThemeMode.DARK -> Icons.Rounded.DarkMode
+                                    ThemeMode.PURPLE -> Icons.Rounded.AutoAwesome
                                 },
                             )
                         }
@@ -519,13 +526,19 @@ fun SettingsScreen(
                         Spacer(Modifier.width(Spacing.md))
                         Column(Modifier.weight(1f)) {
                             Text("Accent color", style = MaterialTheme.typography.titleSmall, color = colors.textHigh)
-                            Text(AccentOption.fromName(accent).label, style = MaterialTheme.typography.bodySmall, color = colors.textMedium)
+                            Text(accentDescription(themeMode, AccentOption.fromName(accent).label), style = MaterialTheme.typography.bodySmall, color = colors.textMedium)
                         }
                     }
-                    Spacer(Modifier.height(Spacing.md))
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), modifier = Modifier.padding(start = 48.dp)) {
-                        AccentOption.entries.forEach { option ->
-                            AccentSwatch(option, selected = AccentOption.fromName(accent) == option, onClick = { viewModel.setAccent(option.name) })
+                    if (!themeMode.isPurple) {
+                        Spacer(Modifier.height(Spacing.md))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            modifier = Modifier.padding(start = 48.dp),
+                        ) {
+                            AccentOption.entries.forEach { option ->
+                                AccentSwatch(option, selected = AccentOption.fromName(accent) == option, onClick = { viewModel.setAccent(option.name) })
+                            }
                         }
                     }
                 }
@@ -846,6 +859,21 @@ private fun SelectField(label: String, value: String, options: List<String>, onS
             }
         }
     }
+}
+
+/** The line under "Theme": what the selected theme looks like, in plain words. */
+internal fun themeDescription(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "Follows your device: Light by day, Dark at night"
+    ThemeMode.LIGHT -> "White and gray, with your accent color"
+    ThemeMode.DARK -> "Black and gray, with your accent color"
+    ThemeMode.PURPLE -> "The original look: dark with a purple tint and violet accents"
+}
+
+/** The line under "Accent color". The Purple theme has its own accent, so the picker is hidden there. */
+internal fun accentDescription(mode: ThemeMode, accentLabel: String): String = when {
+    mode == ThemeMode.PURPLE -> "Violet - the Purple theme always uses it. Pick Light or Dark to choose another."
+    accentLabel == AccentOption.Mono.label -> "Mono - no color, just black, white and gray"
+    else -> "$accentLabel - used for buttons, switches and highlights"
 }
 
 @Composable

@@ -1,4 +1,4 @@
 <resources>
-    <!-- Matches the Compose dark background (Palette.Ink1). -->
-    <color name="window_background">#FF0C0B12</color>
+    <!-- Matches the Compose dark background (NeutralDarkPalette.Ink1). -->
+    <color name="window_background">#FF121212</color>
 </resources>
