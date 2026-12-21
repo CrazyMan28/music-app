@@ -96,6 +96,8 @@ kotlin {
             kotlin.srcDir(generateBuildVersion)
             dependencies {
                 implementation(libs.vlcj)
+                // Built-in on-device AI: llama.cpp with Windows x64 and Linux x64 CPU natives in the jar.
+                implementation(libs.java.llama.cpp)
             }
         }
         getByName("desktopTest") {

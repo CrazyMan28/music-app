@@ -17,12 +17,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
 import com.crazyman28.musicapp.ui.aichat.AiChatListScreen
 import com.crazyman28.musicapp.ui.aichat.AiChatScreen
 import com.crazyman28.musicapp.ui.artist.ArtistScreen
 import com.crazyman28.musicapp.ui.ask.AskScreen
 import com.crazyman28.musicapp.ui.candidates.CandidatePickerScreen
 import com.crazyman28.musicapp.ui.library.LibraryScreen
+import com.crazyman28.musicapp.ui.models.ModelsScreen
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailScreen
 import com.crazyman28.musicapp.ui.search.SearchScreen
 import com.crazyman28.musicapp.ui.settings.SettingsScreen
@@ -45,7 +47,6 @@ private val popExit: Exit = { slideOutHorizontally(tween(Motion.medium, easing =
 @Composable
 fun MusicAppNavGraph(
     navController: NavHostController = rememberNavController(),
-    modelsScreen: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     syncHostSection: (@Composable () -> Unit)? = null,
 ) {
     NavHost(
@@ -124,12 +125,13 @@ fun MusicAppNavGraph(
         ) {
             SyncScreen(onBack = { navController.popBackStack() }, hostSection = syncHostSection)
         }
-        if (modelsScreen != null) {
+        // The shared Models screen wherever on-device AI runs: phones and computers alike.
+        if (onDeviceAiSupported()) {
             composable(
                 Destination.Models.route,
                 enterTransition = pushEnter, exitTransition = pushExit, popEnterTransition = popEnter, popExitTransition = popExit,
             ) {
-                modelsScreen { navController.popBackStack() }
+                ModelsScreen(onBack = { navController.popBackStack() })
             }
         }
     }

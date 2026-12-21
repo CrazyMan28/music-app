@@ -109,6 +109,7 @@ import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.data.settings.AiProvider
 import com.crazyman28.musicapp.data.mistral.AiEndpoints
 import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
+import com.crazyman28.musicapp.data.ai.thisDeviceNoun
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.data.sync.SyncController
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
@@ -182,7 +183,7 @@ fun SettingsScreen(
                         title = option.label,
                         subtitle = when (option) {
                             AiEngine.CLOUD -> "Best answers · uses ${aiProvider.label} below"
-                            AiEngine.ON_DEVICE -> localModel?.let { "Offline on your phone · ${it.name}" } ?: "Offline on your phone · no model yet"
+                            AiEngine.ON_DEVICE -> localModel?.let { "Offline on this $thisDeviceNoun · ${it.name}" } ?: "Offline on this $thisDeviceNoun · no model yet"
                         },
                         onClick = { viewModel.setAiEngine(option) },
                         trailing = { EngineRadio(selected = aiEngine == option) },

@@ -28,6 +28,8 @@ coroutines = "1.10.2"
 koin = "4.2.2"
 ktor = "3.6.0"
 vlcj = "4.12.1"
+# llama.cpp for on-device AI on Windows/Linux; the jar bundles the CPU natives for both.
+javaLlamaCpp = "4.2.0"
 zxing = "3.5.4"
 slf4j = "2.0.17"
 codeScanner = "16.1.0"
@@ -101,6 +103,7 @@ ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-conte
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
+java-llama-cpp = { group = "de.kherud", name = "llama", version.ref = "javaLlamaCpp" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
 ktor-server-netty = { group = "io.ktor", name = "ktor-server-netty", version.ref = "ktor" }

@@ -1,7 +1,5 @@
 package com.crazyman28.musicapp.ui.models
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,15 +54,17 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import org.koin.compose.viewmodel.koinViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crazyman28.musicapp.data.ai.localAiServerSupported
+import com.crazyman28.musicapp.data.ai.thisDeviceNoun
 import com.crazyman28.musicapp.data.localai.InstalledModel
-import com.crazyman28.musicapp.data.localai.sizeBytes
 import com.crazyman28.musicapp.data.localai.LocalModelSpec
 import com.crazyman28.musicapp.data.localai.ModelDownload
+import com.crazyman28.musicapp.data.localai.ModelRuntime
 import com.crazyman28.musicapp.data.localai.formatBytes
 import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
+import com.crazyman28.musicapp.ui.common.rememberOpenDocumentPicker
 import com.crazyman28.musicapp.ui.components.AppTextField
 import com.crazyman28.musicapp.ui.components.ConfirmDialog
 import com.crazyman28.musicapp.ui.components.DetailTopBar
@@ -82,8 +82,12 @@ import com.crazyman28.musicapp.ui.theme.EyebrowStyle
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
+import org.koin.compose.viewmodel.koinViewModel
 
-/** Download, pick and manage the models that power offline AI discovery. */
+/**
+ * Download, pick and manage the models that power offline AI discovery: MediaPipe bundles on a
+ * phone, GGUF files for the built-in llama.cpp engine on Windows and Linux.
+ */
 @Composable
 fun ModelsScreen(
     onBack: () -> Unit,
@@ -92,7 +96,7 @@ fun ModelsScreen(
 ) {
     val installed by viewModel.installed.collectAsStateWithLifecycle()
     val active by viewModel.active.collectAsStateWithLifecycle()
-    val engine by viewModel.engine.collectAsStateWithLifecycle()
+    val engine by viewModel.aiEngine.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val import by viewModel.import.collectAsStateWithLifecycle()
     val storage by viewModel.storage.collectAsStateWithLifecycle()
@@ -107,8 +111,8 @@ fun ModelsScreen(
 
     LaunchedEffect(viewModel) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.importFile(uri)
+    val importLauncher = rememberOpenDocumentPicker { file ->
+        if (file != null) viewModel.importFile(file)
     }
 
     val installedById = installed.associateBy { it.id }
@@ -122,14 +126,18 @@ fun ModelsScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = LocalBottomChromePadding.current + Spacing.xl),
         ) {
-            item(key = "hero") { ModelsHero() }
+            item(key = "hero") { ModelsHero(viewModel.runtime) }
 
             item(key = "engine") {
                 Section(title = "AI engine") {
                     EngineOption(
                         icon = Icons.Rounded.Cloud,
                         title = "Cloud AI",
-                        subtitle = "Best answers. Needs internet and an API key (Mistral or OpenRouter, set up in Settings).",
+                        subtitle = if (localAiServerSupported()) {
+                            "Uses the AI provider set up in Settings: Mistral, OpenRouter, or Ollama / LM Studio."
+                        } else {
+                            "Best answers. Needs internet and an API key (Mistral or OpenRouter, set up in Settings)."
+                        },
                         selected = engine == AiEngine.CLOUD,
                         onClick = { viewModel.setEngine(AiEngine.CLOUD) },
                     )
@@ -137,7 +145,7 @@ fun ModelsScreen(
                     EngineOption(
                         icon = Icons.Rounded.WifiOff,
                         title = "On-device",
-                        subtitle = active?.let { "Using ${it.name} · private, no key needed" } ?: "Download a model below first",
+                        subtitle = active?.let { "Using ${it.name} · runs on this $thisDeviceNoun, no key needed" } ?: "Download a model below first",
                         selected = engine == AiEngine.ON_DEVICE,
                         onClick = { viewModel.setEngine(AiEngine.ON_DEVICE) },
                     )
@@ -161,6 +169,7 @@ fun ModelsScreen(
                     installed = model,
                     isActive = model != null && active?.id == model.id,
                     download = downloads[spec.id],
+                    queuedText = viewModel.runtime.queuedText(),
                     lowRam = viewModel.deviceRamGb in 1 until spec.minRamGb,
                     onDownload = {
                         notifications?.requestIfNeeded()
@@ -173,7 +182,7 @@ fun ModelsScreen(
                 )
             }
 
-            item(key = "custom-title") { SectionTitle("Your models", "Any MediaPipe .task or .litertlm file") }
+            item(key = "custom-title") { SectionTitle("Your models", "Any ${viewModel.runtime.fileLabel} file") }
             if (customModels.isNotEmpty() || customDownloads.isNotEmpty() || import != null) {
                 item(key = "custom") {
                     Section {
@@ -181,6 +190,7 @@ fun ModelsScreen(
                             if (i > 0) Hairline()
                             CustomModelRow(
                                 model = model,
+                                sizeBytes = viewModel.sizeOf(model),
                                 isActive = active?.id == model.id,
                                 onUse = { viewModel.use(model) },
                                 onDelete = { confirmDelete = model },
@@ -191,6 +201,7 @@ fun ModelsScreen(
                             PendingRow(
                                 name = d.id.substringBeforeLast('.'),
                                 download = d,
+                                queuedText = viewModel.runtime.queuedText(),
                                 onCancel = { viewModel.cancel(d.id) },
                                 onDismiss = { viewModel.dismissFailure(d.id) },
                             )
@@ -216,7 +227,7 @@ fun ModelsScreen(
                     TonalButton(
                         text = "Import file",
                         icon = Icons.Rounded.FileOpen,
-                        onClick = { importLauncher.launch(arrayOf("*/*")) },
+                        onClick = { importLauncher.launch(listOf("*/*")) },
                         enabled = import == null,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.md),
@@ -253,7 +264,7 @@ fun ModelsScreen(
     confirmDelete?.let { model ->
         ConfirmDialog(
             title = "Delete ${model.name}?",
-            message = "Frees ${formatBytes(model.sizeBytes())}. You can download it again any time.",
+            message = "Frees ${formatBytes(viewModel.sizeOf(model))}. You can download it again any time.",
             confirmLabel = "Delete",
             onConfirm = { viewModel.delete(model); confirmDelete = null },
             onDismiss = { confirmDelete = null },
@@ -261,14 +272,20 @@ fun ModelsScreen(
     }
     if (showUrlDialog) {
         UrlDialog(
+            runtime = viewModel.runtime,
             onConfirm = { url -> showUrlDialog = false; notifications?.requestIfNeeded(); viewModel.downloadFromUrl(url) },
             onDismiss = { showUrlDialog = false },
         )
     }
 }
 
+private fun ModelRuntime.queuedText(): String = when (this) {
+    ModelRuntime.MEDIAPIPE -> "Waiting for network…"
+    ModelRuntime.LLAMA_CPP -> "Starting…"
+}
+
 @Composable
-private fun ModelsHero() {
+private fun ModelsHero(runtime: ModelRuntime) {
     val colors = MusicTheme.colors
     Column(
         Modifier
@@ -285,7 +302,11 @@ private fun ModelsHero() {
         Text("On-device AI", style = MaterialTheme.typography.displaySmall, color = colors.textHigh, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(Spacing.xs))
         Text(
-            "Run AI discovery right on your phone - offline, private, and free. Download a model once to get started.",
+            when (runtime) {
+                ModelRuntime.MEDIAPIPE -> "Run AI discovery right on your phone - offline, private, and free. Download a model once to get started."
+                ModelRuntime.LLAMA_CPP -> "Run AI discovery right on this computer - offline, private, and free. Download a model once; " +
+                    "it runs on the processor, no graphics card or other app needed."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textMedium,
         )
@@ -366,6 +387,7 @@ private fun CatalogCard(
     installed: InstalledModel?,
     isActive: Boolean,
     download: ModelDownload?,
+    queuedText: String,
     lowRam: Boolean,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
@@ -409,7 +431,7 @@ private fun CatalogCard(
             color = if (lowRam) colors.warning else colors.textLow,
         )
         if (lowRam && installed == null) {
-            Text("May be too big for this phone", style = MaterialTheme.typography.labelMedium, color = colors.warning)
+            Text("May be too big for this $thisDeviceNoun", style = MaterialTheme.typography.labelMedium, color = colors.warning)
         }
         Spacer(Modifier.height(Spacing.md))
 
@@ -429,7 +451,7 @@ private fun CatalogCard(
                     contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
                 )
             }
-            download is ModelDownload.Running || download is ModelDownload.Queued -> DownloadProgress(download, onCancel, verb = "Downloading")
+            download is ModelDownload.Running || download is ModelDownload.Queued -> DownloadProgress(download, onCancel, verb = "Downloading", queuedText = queuedText)
             download is ModelDownload.Failed -> Column {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
@@ -453,14 +475,14 @@ private fun CatalogCard(
 }
 
 @Composable
-private fun DownloadProgress(download: ModelDownload, onCancel: (() -> Unit)?, verb: String) {
+private fun DownloadProgress(download: ModelDownload, onCancel: (() -> Unit)?, verb: String, queuedText: String) {
     val colors = MusicTheme.colors
     val running = download as? ModelDownload.Running
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    running == null -> "Waiting for network…"
+                    running == null -> queuedText
                     running.total > 0 -> "$verb · ${formatBytes(running.bytes)} of ${formatBytes(running.total)}"
                     running.bytes > 0 -> "$verb · ${formatBytes(running.bytes)}"
                     else -> "Starting…"
@@ -490,7 +512,7 @@ private fun DownloadProgress(download: ModelDownload, onCancel: (() -> Unit)?, v
 }
 
 @Composable
-private fun CustomModelRow(model: InstalledModel, isActive: Boolean, onUse: () -> Unit, onDelete: () -> Unit) {
+private fun CustomModelRow(model: InstalledModel, sizeBytes: Long, isActive: Boolean, onUse: () -> Unit, onDelete: () -> Unit) {
     val colors = MusicTheme.colors
     Row(
         Modifier
@@ -507,7 +529,7 @@ private fun CustomModelRow(model: InstalledModel, isActive: Boolean, onUse: () -
         Column(Modifier.weight(1f)) {
             Text(model.name, style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (isActive) "In use · ${formatBytes(model.sizeBytes())}" else formatBytes(model.sizeBytes()),
+                if (isActive) "In use · ${formatBytes(sizeBytes)}" else formatBytes(sizeBytes),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isActive) colors.success else colors.textMedium,
             )
@@ -523,7 +545,14 @@ private fun CustomModelRow(model: InstalledModel, isActive: Boolean, onUse: () -
 }
 
 @Composable
-private fun PendingRow(name: String, download: ModelDownload, verb: String = "Downloading", onCancel: (() -> Unit)?, onDismiss: () -> Unit) {
+private fun PendingRow(
+    name: String,
+    download: ModelDownload,
+    verb: String = "Downloading",
+    queuedText: String = "Starting…",
+    onCancel: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     val colors = MusicTheme.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
         Text(name, style = MaterialTheme.typography.titleSmall, color = colors.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -534,13 +563,13 @@ private fun PendingRow(name: String, download: ModelDownload, verb: String = "Do
                 TextButton(onClick = onDismiss) { Text("Dismiss") }
             }
         } else {
-            DownloadProgress(download, onCancel, verb)
+            DownloadProgress(download, onCancel, verb, queuedText)
         }
     }
 }
 
 @Composable
-private fun UrlDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+private fun UrlDialog(runtime: ModelRuntime, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     val colors = MusicTheme.colors
     var url by remember { mutableStateOf("") }
     AlertDialog(
@@ -550,7 +579,10 @@ private fun UrlDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    "Paste a direct link to a MediaPipe model (.task or .litertlm), e.g. from huggingface.co/litert-community.",
+                    when (runtime) {
+                        ModelRuntime.MEDIAPIPE -> "Paste a direct link to a MediaPipe model (.task or .litertlm), e.g. from huggingface.co/litert-community."
+                        ModelRuntime.LLAMA_CPP -> "Paste a direct link to a GGUF model (.gguf), e.g. a Q4_K_M file from huggingface.co."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textMedium,
                 )

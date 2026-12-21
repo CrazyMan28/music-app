@@ -94,6 +94,9 @@ compose.desktop {
                 "jdk.dynalink",
                 // Named by suggestRuntimeModules once the sync hub (Ktor/Netty) is on the classpath.
                 "jdk.jfr",
+                // Total RAM for the Models screen's "may be too big for this computer" hint
+                // (com.sun.management); without it the hint is simply left out.
+                "jdk.management",
                 "jdk.unsupported",
             )
             windows {

@@ -67,7 +67,6 @@ import com.crazyman28.musicapp.ui.theme.Spacing
 @Composable
 fun AppShell(
     appPreferences: AppPreferences,
-    modelsScreen: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     /** Desktop only: the "host sync on this computer" section of the Sync screen. */
     syncHostSection: (@Composable () -> Unit)? = null,
 ) {
@@ -103,7 +102,7 @@ fun AppShell(
         LocalNotificationPermission provides notifications,
     ) {
         Box(Modifier.fillMaxSize().background(MusicTheme.colors.background)) {
-            MusicAppNavGraph(navController = navController, modelsScreen = modelsScreen, syncHostSection = syncHostSection)
+            MusicAppNavGraph(navController = navController, syncHostSection = syncHostSection)
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(
