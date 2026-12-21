@@ -86,13 +86,15 @@ never sync. Setup, security and troubleshooting: [docs/sync.md](docs/sync.md).
 
 ## Setup
 
-Open **Settings** in the app and enter:
-- A **Mistral API key** ([console.mistral.ai](https://console.mistral.ai)) - required for AI song search.
+Open **Settings** in the app and pick an **AI provider** - Mistral, OpenRouter (has free models), or
+on Windows/Linux a local model via Ollama or LM Studio (no key at all; Android can run models on the
+phone instead). Step-by-step for each, written for non-technical friends: [docs/ai-setup.md](docs/ai-setup.md).
+Optionally also enter:
 - A **YouTube Data API key** (optional) - a Google Cloud project with the YouTube Data API v3
   enabled. Leave blank to always use the quota-free on-device fallback.
 
 Keys are stored with `EncryptedSharedPreferences` on-device only - never committed to this repo,
-never baked into the APK, never sent anywhere except directly to Mistral/Google's APIs.
+never baked into the APK, never sent anywhere except directly to the AI provider's and Google's APIs.
 
 ## Building
 
