@@ -129,8 +129,8 @@ fun ModelsScreen(
                 Section(title = "AI engine") {
                     EngineOption(
                         icon = Icons.Rounded.Cloud,
-                        title = "Cloud · Mistral",
-                        subtitle = "Best answers. Needs internet and an API key.",
+                        title = "Cloud AI",
+                        subtitle = "Best answers. Needs internet and an API key (Mistral or OpenRouter, set up in Settings).",
                         selected = engine == AiEngine.CLOUD,
                         onClick = { viewModel.setEngine(AiEngine.CLOUD) },
                     )

@@ -11,7 +11,8 @@ import com.crazyman28.musicapp.data.db.ChatMessageEntity
 import com.crazyman28.musicapp.data.db.ChatSessionEntity
 import com.crazyman28.musicapp.data.repository.ChatRepository
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
-import com.crazyman28.musicapp.data.settings.AiEngine
+import com.crazyman28.musicapp.data.mistral.AiProviderMessages
+import com.crazyman28.musicapp.data.settings.AiProvider
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.ui.navigation.Destination
@@ -29,7 +30,7 @@ data class AiChatUiState(
     val input: String = "",
     val sending: Boolean = false,
     val error: String? = null,
-    val readiness: AiReadiness = AiReadiness.MissingKey,
+    val readiness: AiReadiness = AiReadiness.MissingKey(AiProvider.MISTRAL),
     val canSend: Boolean = false,
     val pendingConfirm: PendingLibraryConfirm? = null,
 )
@@ -73,12 +74,9 @@ class AiChatViewModel(
     }
 
     fun refreshReadiness() {
-        // Library chat needs Mistral tool calling. On-device models still work via Discover songs.
-        val readiness = if (securePrefs.mistralApiKey == null) {
-            AiReadiness.MissingKey
-        } else {
-            AiReadiness.Ready(AiEngine.CLOUD, null)
-        }
+        // Library chat needs the cloud engine's provider (it uses tool calling), whatever the
+        // engine is set to. On-device models still work via Discover songs.
+        val readiness = SongAi.cloudReadiness(appPreferences.aiProvider.value, securePrefs)
         val canSend = readiness is AiReadiness.Ready &&
             _ui.value.input.isNotBlank() &&
             !_ui.value.sending
@@ -89,7 +87,7 @@ class AiChatViewModel(
         val text = _ui.value.input.trim()
         if (text.isEmpty() || _ui.value.sending) return
         if (_ui.value.readiness !is AiReadiness.Ready) {
-            _ui.update { it.copy(error = "Set your Mistral API key in Settings first.") }
+            _ui.update { it.copy(error = AiProviderMessages.notConfigured(appPreferences.aiProvider.value)) }
             return
         }
         viewModelScope.launch {
