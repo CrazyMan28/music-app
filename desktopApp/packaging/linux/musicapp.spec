@@ -34,6 +34,8 @@ Requires:       libfreetype.so.6()(64bit)
 Requires:       libfontconfig.so.1()(64bit)
 Requires:       libasound.so.2()(64bit)
 Requires:       libGL.so.1()(64bit)
+# GCC's OpenMP runtime: the built-in on-device AI engine (llama.cpp) links against it.
+Requires:       libgomp.so.1()(64bit)
 
 # Playback uses the system VLC. On Fedora it is only in RPM Fusion, so this is a weak
 # dependency: dnf pulls it in when RPM Fusion is enabled and installs the app regardless. The app

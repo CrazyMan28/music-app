@@ -1,5 +1,6 @@
 package com.crazyman28.musicapp.data.mistral
 
+import com.crazyman28.musicapp.data.ai.thisDeviceNoun
 import com.crazyman28.musicapp.data.settings.AiProvider
 
 /** Friendly, provider-specific error copy shared by the chat client, Settings and the AI screens. */
@@ -19,7 +20,7 @@ object AiProviderMessages {
             AiProvider.OPENROUTER -> "Add your OpenRouter key in Settings (it has free models)"
             AiProvider.LOCAL_SERVER -> "Start Ollama or LM Studio on this computer and connect it in Settings"
         }
-        return if (offerOnDevice) "$first, or download a model to run AI offline on your phone." else "$first."
+        return if (offerOnDevice) "$first, or download a model to run AI offline on this $thisDeviceNoun." else "$first."
     }
 
     /** [endpoint] answered with a non-2xx status. [body] is the response text, used for a few known cases. */
