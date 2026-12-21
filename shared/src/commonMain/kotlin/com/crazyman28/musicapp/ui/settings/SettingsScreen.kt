@@ -248,7 +248,7 @@ fun SettingsScreen(
                             },
                             onTest = { focusManager.clearFocus(); viewModel.testMistral() },
                             onRemove = { viewModel.removeMistralKey(); toast("Mistral key removed") },
-                            helper = "1. Sign in at console.mistral.ai\n2. Add credit under Billing - Mistral's API isn't free (for free AI, pick OpenRouter)\n3. API keys → Create new key, and copy it\n4. Paste it here and press Test connection",
+                            helper = "1. Sign up at console.mistral.ai\n2. Billing → Pay-as-you-go → add a card and a few euros of credit. Mistral's free plan has no API, so without credit every request fails (HTTP 402). For free AI, pick OpenRouter.\n3. API Keys → New key → name it MusicApp → copy it (it's shown only once)\n4. Paste it here and press Test connection",
                         )
                         Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
                         ModelPicker(

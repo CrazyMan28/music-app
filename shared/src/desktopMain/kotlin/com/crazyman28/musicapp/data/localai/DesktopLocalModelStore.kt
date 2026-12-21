@@ -130,9 +130,10 @@ class DesktopLocalModelStore(
                         _downloads.update { it + (id to ModelDownload.Running(id, bytes, total)) }
                     }
                     meta?.let { File(modelsDir, fileName + META_SUFFIX).writeText(json.encodeToString(CustomModelMeta.serializer(), it)) }
-                    _installed.value = scan()
-                    // First model in: make it the one the AI screen uses.
+                    // First model in: make it the one the AI screen uses. The pick is saved before the
+                    // model shows up as installed, so nobody can see it active but not yet saved.
                     if (activeModel.value == null || appPreferences.activeLocalModel.value == null) appPreferences.setActiveLocalModel(id)
+                    _installed.value = scan()
                     if (isCurrent(id)) _downloads.update { it - id }
                 } catch (e: CancellationException) {
                     // A newer download of the same model owns the state and the .part file now.

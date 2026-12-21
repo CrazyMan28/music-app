@@ -28,7 +28,7 @@ object AiProviderMessages {
         val name = endpoint.provider.shortName
         return when (endpoint.provider) {
             AiProvider.MISTRAL -> when (code) {
-                401, 403 -> "Mistral rejected the API key (HTTP $code). Check it in Settings."
+                401, 403 -> "Mistral rejected the API key (HTTP $code). Check it in Settings, or make a new one at console.mistral.ai/api-keys."
                 402 -> "Mistral needs credit for API use (HTTP 402). Add credit in console.mistral.ai under Billing, or switch to OpenRouter's free models."
                 429 -> "Mistral rate limit reached - wait a moment and try again."
                 in 500..599 -> "Mistral is having trouble right now (HTTP $code)."
