@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,11 +104,21 @@ class DesktopLocalModelStore(
         return null
     }
 
+    /**
+     * Starts (or resumes) the download of [id]. A cancelled job for the same id may still be winding
+     * down - closing its connection, then deleting the `.part` file - so the new job first waits for
+     * it ([cancelAndJoin]) before it reads how much of the `.part` it can resume from; and an old job
+     * only cleans up after itself while it is still the current one for [id] ([isCurrent]). Without
+     * both, a quick cancel-and-retry made the old job delete the `.part` under the new one, which then
+     * resumed with a Range request into an empty file and installed a truncated model.
+     */
     private fun start(id: String, url: String, fileName: String, meta: CustomModelMeta?, expectedBytes: Long) {
         synchronized(jobs) {
-            if (jobs[id]?.isActive == true) return
+            val previous = jobs[id]
+            if (previous?.isActive == true) return
             _downloads.update { it + (id to ModelDownload.Queued(id)) }
             jobs[id] = scope.launch {
+                previous?.cancelAndJoin()
                 val target = File(modelsDir, fileName)
                 try {
                     modelsDir.mkdirs()
@@ -120,16 +133,25 @@ class DesktopLocalModelStore(
                     _installed.value = scan()
                     // First model in: make it the one the AI screen uses.
                     if (activeModel.value == null || appPreferences.activeLocalModel.value == null) appPreferences.setActiveLocalModel(id)
-                    _downloads.update { it - id }
+                    if (isCurrent(id)) _downloads.update { it - id }
                 } catch (e: CancellationException) {
-                    _downloads.update { it - id }
-                    File(target.path + ModelFileDownloader.PART_SUFFIX).delete()
+                    // A newer download of the same model owns the state and the .part file now.
+                    if (isCurrent(id)) {
+                        _downloads.update { it - id }
+                        File(target.path + ModelFileDownloader.PART_SUFFIX).delete()
+                    }
                     throw e
                 } catch (t: Throwable) {
-                    _downloads.update { it + (id to ModelDownload.Failed(id, ModelFileDownloader.describe(t))) }
+                    if (isCurrent(id)) _downloads.update { it + (id to ModelDownload.Failed(id, ModelFileDownloader.describe(t))) }
                 }
             }
         }
+    }
+
+    /** Whether the calling coroutine is still the registered download job for [id]. */
+    private suspend fun isCurrent(id: String): Boolean {
+        val self = currentCoroutineContext().job
+        return synchronized(jobs) { jobs[id] === self }
     }
 
     override fun cancel(id: String) {
@@ -141,13 +163,13 @@ class DesktopLocalModelStore(
         _downloads.update { current -> if (current[id] is ModelDownload.Failed) current - id else current }
     }
 
-    override fun delete(model: InstalledModel) {
-        scope.launch {
-            File(model.filePath).delete()
-            File(model.filePath + META_SUFFIX).delete()
-            if (appPreferences.activeLocalModel.value == model.id) appPreferences.setActiveLocalModel(null)
-            _installed.value = scan()
-        }
+    override suspend fun delete(model: InstalledModel): Boolean = withContext(Dispatchers.IO) {
+        val file = File(model.filePath)
+        if (!file.delete() && file.exists()) return@withContext false
+        File(model.filePath + META_SUFFIX).delete()
+        if (appPreferences.activeLocalModel.value == model.id) appPreferences.setActiveLocalModel(null)
+        _installed.value = scan()
+        true
     }
 
     override suspend fun importFile(file: PlatformFileRef): String? = withContext(Dispatchers.IO) {

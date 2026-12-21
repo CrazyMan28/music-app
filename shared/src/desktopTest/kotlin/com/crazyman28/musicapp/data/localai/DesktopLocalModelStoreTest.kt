@@ -11,13 +11,18 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 class DesktopLocalModelStoreTest {
@@ -123,10 +128,58 @@ class DesktopLocalModelStoreTest {
         store.refresh()
         val model = waitFor { store.installed.first { it.isNotEmpty() } }.single()
         store.setActive(model.id)
-        store.delete(model)
+        runBlocking { store.delete(model) }
         waitFor { store.installed.first { it.isEmpty() } }
         assertFalse(File(dir, "tiny.gguf").exists())
         assertNull(prefs.activeLocalModel.value)
+    }
+
+    @Test
+    fun aModelFileThatCantBeDeletedIsReported() {
+        // A file Windows won't let go of (llama.cpp or an antivirus has it open) behaves like this.
+        val stuck = File(dir, "stuck.gguf").apply { mkdirs(); File(this, "inside").writeText("x") }
+        val model = InstalledModel("stuck.gguf", "stuck", stuck.absolutePath, ChatFormat.CHATML, 2048, custom = true)
+        assertFalse(runBlocking { store.delete(model) })
+        assertTrue(stuck.exists())
+    }
+
+    @Test
+    fun deletingAModelReportsSuccessOnceTheFileIsGone() {
+        File(dir, "tiny.gguf").writeBytes(body)
+        store.refresh()
+        val model = waitFor { store.installed.first { it.isNotEmpty() } }.single()
+        assertTrue(runBlocking { store.delete(model) })
+        assertFalse(File(dir, "tiny.gguf").exists(), "gone by the time delete() returns")
+        assertTrue(store.installed.value.isEmpty())
+    }
+
+    @Test
+    fun cancellingAndRestartingRightAwayNeverCorruptsThePartialFile() {
+        val downloader = object : ModelFileDownloader() {
+            var calls = 0
+            override suspend fun download(url: String, target: File, expectedBytes: Long, onProgress: suspend (Long, Long) -> Unit) {
+                val part = File(target.path + PART_SUFFIX)
+                if (++calls == 1) {
+                    part.writeBytes(body.copyOfRange(0, 100))
+                    onProgress(100, body.size.toLong())
+                    // Closing the socket after a cancel takes a moment before the job really ends.
+                    try { awaitCancellation() } finally { withContext(NonCancellable) { delay(300) } }
+                } else {
+                    val resumeFrom = part.length().toInt() // what a Range request would ask for
+                    delay(600)
+                    part.appendBytes(body.copyOfRange(resumeFrom, body.size))
+                    check(part.renameTo(target))
+                }
+            }
+        }
+        val store = DesktopLocalModelStore(dir, prefs, catalog = listOf(tiny), downloader = downloader)
+        store.download(tiny)
+        waitFor { store.downloads.first { it["tiny"] is ModelDownload.Running } }
+        store.cancel("tiny")
+        store.download(tiny) // the user changed their mind straight away
+        waitFor { store.installed.first { it.isNotEmpty() } }
+        waitFor { store.awaitIdle() }
+        assertContentEquals(body, File(dir, "tiny.gguf").readBytes())
     }
 
     @Test

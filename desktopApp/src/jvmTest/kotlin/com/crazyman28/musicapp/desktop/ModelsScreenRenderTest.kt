@@ -49,7 +49,7 @@ private class RenderStore(
     override fun downloadFromUrl(url: String): String? = null
     override fun cancel(id: String) {}
     override fun dismissFailure(id: String) {}
-    override fun delete(model: InstalledModel) {}
+    override suspend fun delete(model: InstalledModel): Boolean = true
     override suspend fun importFile(file: PlatformFileRef): String? = null
     override fun storageUsed(): Long = 491_400_032
     override fun freeSpace(): Long = 120_000_000_000

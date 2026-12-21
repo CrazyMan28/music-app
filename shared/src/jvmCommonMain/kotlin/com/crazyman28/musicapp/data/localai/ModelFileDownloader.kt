@@ -30,7 +30,7 @@ class ModelDownloadException(message: String, val retryable: Boolean = false) : 
  * Cancelling the coroutine aborts the transfer at once and keeps the `.part` file; callers that
  * mean "throw it away" delete it.
  */
-class ModelFileDownloader(
+open class ModelFileDownloader(
     baseClient: OkHttpClient = AppHttpClient.instance,
 ) {
     private val client: OkHttpClient = baseClient.newBuilder()
@@ -43,7 +43,7 @@ class ModelFileDownloader(
      * Downloads [url] to [target]. [expectedBytes] <= 0 means the size is unknown and not checked.
      * [onProgress] gets (bytes so far, total or 0 if unknown) every couple of MB and at the end.
      */
-    suspend fun download(
+    open suspend fun download(
         url: String,
         target: File,
         expectedBytes: Long,

@@ -168,13 +168,13 @@ class LocalModelRepository(
         workManager.pruneWork()
     }
 
-    override fun delete(model: InstalledModel) {
-        scope.launch {
-            File(model.filePath).delete()
-            File(model.filePath + META_SUFFIX).delete()
-            if (appPreferences.activeLocalModel.value == model.id) appPreferences.setActiveLocalModel(null)
-            _installed.value = scan()
-        }
+    override suspend fun delete(model: InstalledModel): Boolean = withContext(Dispatchers.IO) {
+        val file = File(model.filePath)
+        if (!file.delete() && file.exists()) return@withContext false
+        File(model.filePath + META_SUFFIX).delete()
+        if (appPreferences.activeLocalModel.value == model.id) appPreferences.setActiveLocalModel(null)
+        _installed.value = scan()
+        true
     }
 
     override suspend fun importFile(file: PlatformFileRef): String? =

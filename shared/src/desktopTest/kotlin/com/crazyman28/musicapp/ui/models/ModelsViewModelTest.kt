@@ -22,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 internal class FakeModelStore(
@@ -43,6 +45,8 @@ internal class FakeModelStore(
     override val freeSpaceMargin = 500L * 1024 * 1024
     val downloaded = mutableListOf<String>()
     val deleted = mutableListOf<String>()
+    var deleteSucceeds = true
+    val events = mutableListOf<String>()
     var picked: String? = null
     var importResult: String? = null
     var linkResult: String? = null
@@ -53,7 +57,11 @@ internal class FakeModelStore(
     override fun downloadFromUrl(url: String): String? = linkResult
     override fun cancel(id: String) {}
     override fun dismissFailure(id: String) {}
-    override fun delete(model: InstalledModel) { deleted += model.id }
+    override suspend fun delete(model: InstalledModel): Boolean {
+        deleted += model.id
+        events += "delete:${model.id}"
+        return deleteSucceeds
+    }
     override suspend fun importFile(file: PlatformFileRef): String? = importResult
     override fun storageUsed(): Long = 0
     override fun freeSpace(): Long = free
@@ -69,6 +77,11 @@ class ModelsViewModelTest {
         override val activeModel: StateFlow<InstalledModel?> = store.activeModel
         override suspend fun generate(model: InstalledModel, system: String, user: String) = ""
         override fun unload() { unloads++ }
+        override suspend fun release(filePath: String) {
+            // Freeing a model llama.cpp has memory-mapped takes a moment; delete must wait for it.
+            withContext(Dispatchers.Default) { delay(50) } // real time: Main is a test dispatcher here
+            store.events += "released:$filePath"
+        }
     }
     private val qwen = InstalledModel("qwen2.5-0.5b-gguf", "Qwen 2.5 · 0.5B", "/m/q.gguf", ChatFormat.CHATML, 4096, custom = false)
 
@@ -117,9 +130,25 @@ class ModelsViewModelTest {
         store.activeModel.value = qwen
         val vm = viewModel()
         vm.delete(qwen)
-        assertEquals(1, unloads)
-        assertEquals(listOf(qwen.id), store.deleted)
         assertEquals("Deleted Qwen 2.5 · 0.5B", vm.nextMessage())
+        assertEquals(listOf("released:/m/q.gguf", "delete:${qwen.id}"), store.events, "the file is only deleted once the engine let go of it")
+    }
+
+    @Test
+    fun deletingAModelTheEngineMayStillHoldAfterASwitchFreesItToo() {
+        store.activeModel.value = qwen.copy(id = "other", filePath = "/m/other.gguf")
+        val vm = viewModel()
+        vm.delete(qwen)
+        assertEquals("Deleted Qwen 2.5 · 0.5B", vm.nextMessage())
+        assertEquals(listOf("released:/m/q.gguf", "delete:${qwen.id}"), store.events)
+    }
+
+    @Test
+    fun aModelThatCouldNotBeDeletedSaysSo() {
+        store.deleteSucceeds = false
+        val vm = viewModel()
+        vm.delete(qwen)
+        assertEquals("Couldn't delete Qwen 2.5 · 0.5B. Close any app that is using the file and try again.", vm.nextMessage())
     }
 
     @Test
