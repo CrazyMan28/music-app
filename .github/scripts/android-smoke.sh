@@ -27,10 +27,12 @@ tap_text() {
   sleep 2
 }
 
-# Scrolls down until "$1" is on screen.
+# Scrolls down until text containing "$1" is on screen (anywhere in a label, not only its start).
+on_screen() { dump | grep -q "text=\"[^\"]*$1"; }
+
 scroll_to() {
   for _ in $(seq 1 15); do
-    [ -n "$(center_of "$1")" ] && return 0
+    on_screen "$1" && return 0
     adb shell input swipe 500 1500 500 600 300
     sleep 1
   done
@@ -65,7 +67,7 @@ for mode in light dark; do
 done
 
 # No SDK in this build: the section must say so, and switching sharing on must change nothing else.
-dump | grep -q "include Discord" || { echo "::error::Settings doesn't explain that this build has no Discord SDK"; exit 1; }
+on_screen "include Discord" || { echo "::error::Settings doesn't explain that this build has no Discord SDK"; exit 1; }
 tap_text "Share what I"
 sleep 3
 alive "switching Discord sharing on without the SDK"
