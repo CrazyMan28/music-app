@@ -102,6 +102,7 @@ import com.crazyman28.musicapp.ui.components.formatDuration
 import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
+import com.crazyman28.musicapp.ui.shell.LocalSearchFocusSignal
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
@@ -155,6 +156,14 @@ fun SearchScreen(
         if (!autoFocused && query.isEmpty()) {
             autoFocused = true
             runCatching { focusRequester.requestFocus() }
+        }
+    }
+    // Ctrl+F on the desktop asks for the field even when the tab was already open.
+    val searchFocusSignal = LocalSearchFocusSignal.current
+    if (searchFocusSignal != null) {
+        val pendingFocus by searchFocusSignal.pending.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingFocus) {
+            if (searchFocusSignal.consume()) runCatching { focusRequester.requestFocus() }
         }
     }
     // Hide the keyboard as soon as the user starts scrolling through results.

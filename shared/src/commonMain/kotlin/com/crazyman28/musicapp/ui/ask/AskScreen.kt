@@ -103,6 +103,7 @@ import com.crazyman28.musicapp.ui.common.Availability
 import com.crazyman28.musicapp.ui.common.DownloadActionButton
 import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.common.availabilityOf
+import com.crazyman28.musicapp.ui.common.trackTextInputFocus
 import com.crazyman28.musicapp.ui.components.ActionSheet
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.CircleIconButton
@@ -530,7 +531,7 @@ private fun PromptComposer(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, capitalization = KeyboardCapitalization.Sentences),
                 keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
                 maxLines = 5,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = Spacing.sm),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = Spacing.sm).trackTextInputFocus(),
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = colors.textLow)

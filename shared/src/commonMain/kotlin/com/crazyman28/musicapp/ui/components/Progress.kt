@@ -130,6 +130,8 @@ fun SeekBar(
     activeColor: Color = MusicTheme.colors.onMedia,
     inactiveColor: Color = MusicTheme.colors.onMedia.copy(alpha = 0.18f),
     labelColor: Color = MusicTheme.colors.onMedia.copy(alpha = 0.65f),
+    /** The desktop player bar shows the times beside the bar instead of under it. */
+    showLabels: Boolean = true,
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -187,7 +189,7 @@ fun SeekBar(
             drawRoundRect(activeColor, topLeft = Offset(0f, y - h / 2), size = Size(size.width * fraction, h), cornerRadius = r)
             if (enabled) drawCircle(activeColor, thumbRadius.dp.toPx(), Offset(size.width * fraction, y))
         }
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        if (showLabels) Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
             Text(
                 formatDuration((fraction * durationMs).toLong()),
                 style = MaterialTheme.typography.labelMedium,
