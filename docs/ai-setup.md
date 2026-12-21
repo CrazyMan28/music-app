@@ -1,112 +1,227 @@
-# Setting up the AI (free options)
+# Setting up the AI
 
 MusicApp uses an AI to understand requests like "sad songs like Someone Like You" or "that 90s song
-with the whistling". You need **one** of the options below. They are all free. Pick the one that
-fits you best:
+with the whistling". You only need **one** of the options below. Pick the one that fits you:
 
-| Option | Device | Needs an account? | Works offline? |
-|---|---|---|---|
-| [1. A local model on your PC](#option-1-a-local-model-on-your-windows-pc) | Windows, Linux | No | Yes |
-| [2. A model on your phone](#option-2-a-model-on-your-android-phone) | Android | No | Yes |
-| [3. A free Mistral account](#option-3-a-free-mistral-account) | All | Yes | No |
-| [4. OpenRouter (free models)](#option-4-openrouter-free-models) | All | Yes | No |
+| Option | Works on | Costs | Account? | Offline? |
+|---|---|---|---|---|
+| [A. OpenRouter](#a-openrouter-free-models-or-pay-per-use) | Android, Windows, Linux | Free models, or a few cents | Yes | No |
+| [B. Mistral](#b-mistral) | Android, Windows, Linux | Small prepaid credit | Yes | No |
+| [C. AI on your phone](#c-ai-on-your-android-phone) | Android | Free | No | Yes |
+| [D. AI on your PC](#d-ai-on-your-windows-or-linux-pc) | Windows, Linux | Free | No | Yes |
+
+**Not sure?** Use **A (OpenRouter, free models)** to start in five minutes. Use **C** or **D** if you
+want everything to stay on your own device.
 
 Finding and downloading songs always needs internet. Only the "understanding your request" part can
 run offline.
 
+Where things are in the app: the tabs at the bottom are **Library**, **Search**, **AI** and
+**Settings**.
+
 ---
 
-## Option 1: a local model on your Windows PC
+## A. OpenRouter (free models, or pay per use)
 
-The AI runs on your own computer with a free program called **Ollama**. No account, no key, nothing
-leaves your PC.
+OpenRouter gives you one key for hundreds of AI models. Some of them are free.
 
-1. Download Ollama from **https://ollama.com/download** and install it like any other program.
-   It then runs quietly in the background (you see a small llama icon near the clock).
-2. Open a terminal: press the **Windows key**, type `cmd`, and press **Enter**.
-3. Type this and press **Enter**. It downloads a model of about 2 GB, so it takes a few minutes:
+### 1. Make an account
+
+1. Go to **https://openrouter.ai** and press **Sign in** (top right).
+2. Sign up with Google, GitHub or your email.
+
+### 2. Free or paid? (you can skip this)
+
+- **Free:** do nothing. Free models have a name that ends in **`:free`**. You get about **50
+  requests a day** (20 a minute). You can see them all at **https://openrouter.ai/models?q=free**.
+- **More free requests:** add **$10 of credit** once at **https://openrouter.ai/settings/credits**.
+  Free models then allow about **1000 requests a day**, and you still pay nothing for them.
+- **Paid models:** with credit you can also use paid models. One request costs a tiny fraction of a
+  cent with the models below.
+
+### 3. Create a key
+
+1. Open **https://openrouter.ai/keys**.
+2. Press **Create key** (it may say **Create API key**). Give it a name, like `MusicApp`.
+3. Copy the key. It starts with `sk-or-`. **You only see it once**, so paste it into the app right
+   away (next step).
+
+### 4. Put the key in the app
+
+1. Open **Settings**. Find the **AI provider** section.
+2. Tap **OpenRouter**.
+3. Paste your key into **API key** and save it.
+4. Press **Test connection**. The app loads the model list and picks a free model for you.
+5. You see **Connected**. Done.
+
+### 5. Pick a model (optional)
+
+Under **Model**, free models are listed first. Good choices (checked December 2026):
+
+| Model | Cost | Notes |
+|---|---|---|
+| `google/gemma-4-31b-it:free` | Free | Good all-rounder. Also works with Library chat. |
+| `mistralai/mistral-small-3.2-24b-instruct` | Needs credit, very cheap | Fast and reliable. |
+| `google/gemini-2.5-flash-lite` | Needs credit, very cheap | Fast, good with music knowledge. |
+
+Free models come and go. If one disappears, press **Test connection** again and pick another free
+one from the list.
+
+---
+
+## B. Mistral
+
+Mistral is the AI the app was first built with. It gives very good answers.
+
+> **Heads-up:** Mistral's free plan ("Free mode", it used to be called "Experiment") **no longer
+> includes API use**. A new account can create a key, but the app then gets an error ("no API usage
+> left", HTTP 402) until you add credit. If you want free, use option A, C or D.
+
+1. Go to **https://console.mistral.ai** and sign up. Mistral may ask you to confirm your phone
+   number.
+2. Add a small amount of credit (pay-as-you-go) in the console's **Billing** page. A few euros lasts
+   a long time for music requests.
+3. Open **https://console.mistral.ai/api-keys** and press **Create new key**. Copy the key. You only
+   see it once.
+4. In the app, open **Settings → AI provider** and tap **Mistral AI**.
+5. Paste the key into **API key**, save it, and press **Test connection**. You see **Connected**.
+6. Under **Model**, keep **`mistral-small-latest`**. It is fast and good enough for music. Other
+   choices: `ministral-8b-latest` (cheaper, a bit simpler) or `mistral-medium-latest` (smarter,
+   costs more). The old `open-mistral-nemo` has been retired by Mistral, so don't use it.
+
+---
+
+## Trying it out (any option)
+
+1. Open the **AI** tab and tap **Discover songs**.
+2. Make sure **Discover** is selected at the top, then type a request. For example:
+
+   > upbeat songs like Mr. Brightside
+
+3. The AI answers with a short list of songs, for example "The Killers - Somebody Told Me",
+   "Arctic Monkeys - I Bet You Look Good on the Dancefloor", "Franz Ferdinand - Take Me Out"...
+4. Press **Download all** to get every song, or **Save playlist** to keep the whole list as a
+   playlist. To get just one song, tap it and choose **Download to playlist**. **Regenerate** gives
+   you a fresh list.
+
+Can't remember a title? Tap **Name that song** and describe it, like
+"that 90s song with the whistling and a guy in a hat". The AI guesses the exact song and shows
+matches to pick from.
+
+---
+
+## C. AI on your Android phone
+
+The phone runs a small AI by itself. No account, no key, works in flight mode.
+
+1. Open **Settings**. In **AI engine**, tap **On-device**.
+2. Tap **On-device models**.
+3. Pick a model by how much memory (RAM) your phone has. Not sure? Look in your phone's
+   **Settings → About phone**.
+
+   | Model | Download | Pick it if your phone has |
+   |---|---|---|
+   | **Qwen 2.5 · 0.5B** | about 550 MB | 4 GB of RAM, or it is older. Fastest. |
+   | **Qwen 2.5 · 1.5B** (Recommended) | about 1.6 GB | 6 GB of RAM or more. Most phones from the last few years. |
+   | **Phi-4 mini · 3.8B** | about 3.9 GB | 8 GB of RAM or more (flagship phones). Best answers. |
+
+   If a model says **"May be too big for this phone"**, pick a smaller one.
+4. Tap **Download**. **Use Wi-Fi**: these are big files. You can leave the app; it keeps downloading
+   in the background.
+5. When it says **Ready · runs offline**, tap **Use this model**.
+6. Go to the **AI** tab and ask for music.
+
+**Where is it stored?** Inside the app's own private storage on the phone. The Models screen shows
+how much space models use and how much is free. Uninstalling the app deletes them too.
+
+**Deleting a model:** open **Settings → On-device models** and tap **Delete** (or the bin icon) next
+to the model. You can download it again any time.
+
+**Note:** Library chat (the AI that can edit your playlists) needs option A or B. **Discover** and
+**Name that song** work with the phone model.
+
+---
+
+## D. AI on your Windows or Linux PC
+
+### Built into the app (newer versions)
+
+If your version of MusicApp shows **Settings → AI engine → On-device models** on the PC:
+
+1. Open it and pick a model. **Qwen 2.5 1.5B** is a good start for most PCs. Pick a smaller one on
+   an old or slow PC, a bigger one if you have 16 GB of RAM or more.
+2. Download it (use a fast connection; it is over 1 GB), then choose it.
+3. Ask for music in the **AI** tab.
+
+Don't see it? Use Ollama or LM Studio below. They work the same, just with a separate program.
+
+### Ollama (free program)
+
+1. Download Ollama from **https://ollama.com/download** and install it.
+   - **Windows:** run the installer. Ollama then runs in the background (small llama icon near the
+     clock).
+   - **Linux:** open a terminal and run the command shown on that page:
+     `curl -fsSL https://ollama.com/install.sh | sh`
+2. Open a terminal. On Windows: press the **Windows key**, type `cmd`, press **Enter**.
+3. Type this and press **Enter**. It downloads about 2 GB, so it takes a few minutes:
 
    ```
    ollama pull llama3.2
    ```
 
-   Older or slower PC? Use this smaller model instead (about 1 GB, faster, a bit less clever):
+   Older or slower PC? Use this smaller one instead (about 1 GB, faster, a bit less clever):
 
    ```
    ollama pull qwen2.5:1.5b
    ```
 
-4. Open **MusicApp → Settings → AI provider** and choose **Local model (Ollama / LM Studio)**.
-5. Press the **Ollama** button. The app tests the connection and picks your model for you.
-   You see "Connected to Ollama". If you downloaded more than one model, choose it under **Model**.
+4. In MusicApp, open **Settings → AI provider** and tap **Local model (Ollama / LM Studio)**.
+5. Tap the **Ollama** button. That fills in the address **`http://localhost:11434/v1`**.
+6. Press **Test connection**. You see **Connected**, and the app picks your model. If you downloaded
+   more than one, choose it under **Model**.
 
-That's it. Answers can take a little while on an older PC, especially the first one while the model
-loads.
+The first answer can take a while, because the model has to load.
 
-**"Ollama isn't running"?** Start Ollama from the Start menu and press **Test connection** again.
+**Removing an Ollama model:** run `ollama rm llama3.2` (use the name you downloaded).
 
-### Alternative: LM Studio
+### LM Studio (if you prefer buttons over a terminal)
 
-If you prefer a program with buttons instead of a terminal:
-
-1. Download **LM Studio** from **https://lmstudio.ai** and install it.
-2. In LM Studio, search for a model (for example "Llama 3.2 3B" or "Qwen2.5 1.5B") and download it.
-3. Go to the **Developer** tab and start the server (it should say *Running* on port 1234). Load your model.
-4. In **MusicApp → Settings → AI provider**, choose **Local model (Ollama / LM Studio)** and press
-   **LM Studio**. Then choose your model under **Model**.
-
-This works the same way on Linux (Ollama's download page has the Linux install command).
+1. Download LM Studio from **https://lmstudio.ai/download** and install it.
+2. In LM Studio, search for a model (for example "Qwen2.5 1.5B" or "Llama 3.2 3B") and download it.
+3. Go to the **Developer** tab, load your model and start the server. It should say *Running* on
+   port 1234.
+4. In MusicApp, open **Settings → AI provider → Local model (Ollama / LM Studio)** and tap
+   **LM Studio**. That fills in **`http://localhost:1234/v1`**.
+5. Press **Test connection**, then choose your model under **Model**.
 
 ---
 
-## Option 2: a model on your Android phone
+## Something went wrong?
 
-The phone can run a small AI by itself. No account, no key, works in flight mode.
-
-1. Open **MusicApp → Settings → AI engine** and choose **On-device**.
-2. Tap **On-device models** and download one:
-
-   | Model | Download | Pick it if |
-   |---|---|---|
-   | **Qwen 2.5 · 0.5B** | about 550 MB | Your phone is older or has 4 GB of memory. Fastest. |
-   | **Qwen 2.5 · 1.5B** (recommended) | about 1.6 GB | Most phones from the last few years (6 GB of memory or more). Noticeably better picks. |
-   | **Phi-4 mini · 3.8B** | about 3.9 GB | A flagship phone with 8 GB of memory or more. Best answers. |
-
-   Use Wi-Fi: these are big downloads.
-3. Go back to the AI tab and ask for music.
-
-Library chat (the AI that can edit your playlists) needs one of the other options. Discover and
-"Name that song" work with the on-device model.
+| What you see | What it means | What to do |
+|---|---|---|
+| "…rejected the API key" (401/403) | The key is wrong or was deleted. | Copy the key again with no spaces, or create a new one ([OpenRouter](https://openrouter.ai/keys), [Mistral](https://console.mistral.ai/api-keys)). Save, then **Test connection**. |
+| "out of credits" or "no API usage left" (402) | The account has no money on it. | OpenRouter: pick a model ending in `:free`. Mistral: add credit, or switch to OpenRouter's free models. |
+| "limit … reached" or "rate limit" (429) | Too many requests. Free models have a daily cap. | Wait a minute (or until tomorrow), or pick another free model under **Model**. |
+| "doesn't have the model … any more" (404) | The model was removed. | Press **Test connection** to reload the list, then pick another model. |
+| "Ollama isn't running" | The Ollama program is closed. | Start Ollama from the Start menu (Linux: `ollama serve`), then **Test connection**. |
+| "LM Studio's server isn't running" | The server is off. | In LM Studio's **Developer** tab, start the server. |
+| Phone or PC model is very slow, or the app closes while thinking | The model is too big for the device's memory. | Delete it and pick a smaller one (0.5B on the phone, `qwen2.5:1.5b` on the PC). Close other apps. |
+| "The local model gave an answer the app couldn't read" | Small models sometimes get confused. | Try again or rephrase. A bigger model is more reliable. |
+| Ollama on **another** PC can't be reached | That PC only listens to itself, or its firewall blocks it. | On that PC, set `OLLAMA_HOST=0.0.0.0:11434` ([how](https://docs.ollama.com/faq)), restart Ollama, and allow port 11434 in its firewall. In MusicApp, type `http://THAT-PC-NAME:11434/v1` as the **Server address**. |
 
 ---
 
-## Option 3: a free Mistral account
+## Privacy
 
-Mistral is the AI the app was built with. It gives the best answers.
-
-1. Go to **https://console.mistral.ai** and sign up.
-2. Choose the free **Experiment** plan when Mistral offers it. It may ask you to confirm your phone
-   number. (Mistral changes its plans from time to time; if there is no free plan for you, use option
-   1, 2 or 4 instead.)
-3. Open **https://console.mistral.ai/api-keys**, press **Create new key**, and copy the key.
-4. In **MusicApp → Settings → AI provider**, choose **Mistral AI**, paste the key, and press
-   **Test connection**.
-5. Under **Model**, keep **mistral-small-latest**. It is fast and good enough for music.
-
----
-
-## Option 4: OpenRouter (free models)
-
-OpenRouter gives you one key for many different AI models, and some of them are free.
-
-1. Go to **https://openrouter.ai** and sign up.
-2. Open **https://openrouter.ai/keys**, press **Create key**, and copy it.
-3. In **MusicApp → Settings → AI provider**, choose **OpenRouter**, paste the key, and press
-   **Test connection**. The app loads the model list and picks a free model for you.
-4. Free models are the ones whose name ends in **`:free`**. They are listed first under **Model**.
-
-Free models have a daily limit. If the app says the limit is reached, wait until tomorrow or pick
-another free model under **Model**.
+- **Your keys stay on your device, encrypted.** They are never uploaded anywhere except straight to
+  the AI service when you ask something.
+- **Keys and AI settings never sync.** If you use MusicApp on your phone and your PC, set up the AI
+  on each one (for example the phone model on the phone and Ollama on the PC, or the same OpenRouter
+  key pasted on both).
+- **Local AI (options C and D) never leaves your device.** Your requests are not sent anywhere.
+- **Cloud AI (options A and B)** sends what you type (and, for Library chat, the details it needs
+  about your songs) to OpenRouter or Mistral, so they can answer.
 
 ---
 
@@ -121,7 +236,3 @@ PC as the host:
 
 Done - the phone and PC now sync by themselves. More details (and a way to sync while the PC is off)
 are in [sync.md](sync.md).
-
-**API keys and AI settings never sync.** They stay on the device you typed them on. So each device
-needs its own AI setup: for example a local model (option 1) on the PC and an on-device model
-(option 2) on the phone, or the same Mistral/OpenRouter key pasted on both.

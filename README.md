@@ -106,9 +106,11 @@ other devices.
 
 ## Setup
 
-Open **Settings** in the app and pick an **AI provider** - Mistral, OpenRouter (has free models), or
-on Windows/Linux a local model via Ollama or LM Studio (no key at all; Android can run models on the
-phone instead). Step-by-step for each, written for non-technical friends: [docs/ai-setup.md](docs/ai-setup.md).
+Open **Settings** in the app and pick an **AI provider** - OpenRouter (has free `:free` models;
+quickest way to start), Mistral (needs prepaid credit: its free mode no longer includes API use), or
+on Windows/Linux a local model via Ollama or LM Studio (no key at all). Android can also run a model
+on the phone itself (**Settings → AI engine → On-device**). Step-by-step for each, with recommended
+models and a troubleshooting table, written for non-technical friends: [docs/ai-setup.md](docs/ai-setup.md).
 Optionally also enter:
 - A **YouTube Data API key** (optional) - a Google Cloud project with the YouTube Data API v3
   enabled. Leave blank to always use the quota-free on-device fallback.

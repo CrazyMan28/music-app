@@ -242,7 +242,7 @@ fun SettingsScreen(
                             },
                             onTest = { focusManager.clearFocus(); viewModel.testMistral() },
                             onRemove = { viewModel.removeMistralKey(); toast("Mistral key removed") },
-                            helper = "Get one at console.mistral.ai → API keys. Mistral's free Experiment plan (if offered to you) is enough.",
+                            helper = "Get one at console.mistral.ai → API keys. API use needs credit on your Mistral account; for free AI, pick OpenRouter.",
                         )
                         Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
                         ModelPicker(
