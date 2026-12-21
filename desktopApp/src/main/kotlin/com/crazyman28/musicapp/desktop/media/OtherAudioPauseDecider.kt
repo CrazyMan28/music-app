@@ -11,9 +11,14 @@ package com.crazyman28.musicapp.desktop.media
  *   a one-second preview never stop the music.
  * - Short silences inside one burst (between two songs, a quiet intro) of less than [quietGapMs]
  *   keep it the same burst; a burst triggers at most one pause.
- * - Only a burst that started after our own playback started pauses us. If the user presses play
- *   in MusicApp while something else is already playing, MusicApp is the newcomer and wins, just
- *   like on Android.
+ * - Only a source that was *not already there* when our own playback started pauses us. If the user
+ *   presses play in MusicApp while something else is playing, MusicApp is the newcomer and wins,
+ *   like on Android - and keeps winning for the whole stretch of playback: a podcast pause or the
+ *   gap between two videos is longer than [quietGapMs], and without this the other app's next
+ *   sentence would look like a new burst and pause us again. The memory is per stretch: once we
+ *   pause or stop, every source is a candidate again.
+ * - The OS glue can also mark sources as already there ([markAlreadyPresent]) when it cannot tell
+ *   history from news, e.g. right after the setting is turned on or the output device changes.
  * - Our own sources ([isOwnSource]) never count.
  */
 class OtherAudioPauseDecider(
@@ -27,8 +32,26 @@ class OtherAudioPauseDecider(
     /** Reports whether MusicApp itself is playing. */
     @Synchronized
     fun onOwnPlayback(isPlaying: Boolean, nowMs: Long) {
-        if (isPlaying && ownPlayingSince == null) ownPlayingSince = nowMs
-        if (!isPlaying) ownPlayingSince = null
+        if (isPlaying && ownPlayingSince == null) {
+            ownPlayingSince = nowMs
+            // Whatever is still inside a burst right now was here first.
+            present.clear()
+            bursts.forEach { (source, burst) -> if (nowMs - burst.lastActiveMs < quietGapMs) present += source }
+        }
+        if (!isPlaying && ownPlayingSince != null) {
+            ownPlayingSince = null
+            present.clear()
+        }
+    }
+
+    /**
+     * Treats [sourceIds] as already playing before us for the current stretch of our playback, so
+     * they never pause us. (While we are paused it changes nothing: whatever is still audible when
+     * playback starts counts as present anyway.)
+     */
+    @Synchronized
+    fun markAlreadyPresent(sourceIds: Collection<String>) {
+        present += sourceIds.filterNot(isOwnSource)
     }
 
     /** Reports one sample for [sourceId]; true means "pause MusicApp now". */
@@ -41,7 +64,7 @@ class OtherAudioPauseDecider(
         bursts[sourceId] = burst
 
         val ownStart = ownPlayingSince ?: return false
-        if (!enabled || burst.paused || burst.startMs < ownStart || nowMs - burst.startMs < sustainMs) return false
+        if (!enabled || sourceId in present || burst.paused || burst.startMs < ownStart || nowMs - burst.startMs < sustainMs) return false
         burst.paused = true
         return true
     }
@@ -50,6 +73,9 @@ class OtherAudioPauseDecider(
     private var ownPlayingSince: Long? = null
 
     private val bursts = mutableMapOf<String, Burst>()
+
+    /** Sources that were there before the current stretch of our playback; they never pause us. */
+    private val present = mutableSetOf<String>()
 
     /** One stretch of sound from another source. */
     private class Burst(val startMs: Long) {

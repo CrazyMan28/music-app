@@ -6,6 +6,7 @@ import com.crazyman28.musicapp.desktop.media.windows.WindowsAudioSessions
 import com.crazyman28.musicapp.desktop.media.windows.WindowsMediaKeyHook
 import com.crazyman28.musicapp.desktop.media.windows.WindowsSmtc
 import com.crazyman28.musicapp.playback.PlaybackManager
+import com.crazyman28.musicapp.playback.PlaybackUiState
 import com.crazyman28.musicapp.playback.VolumeControl
 import com.crazyman28.musicapp.util.OsFamily
 import com.sun.jna.Pointer
@@ -42,16 +43,22 @@ class DesktopMediaIntegration(
     private val closeables = mutableListOf<AutoCloseable>()
     private var watching: Job? = null
 
+    /** Feeds playback state to the media overlay; cancelled in [close] before the overlay's thread goes away. */
+    private var mirroring: Job? = null
+
     private fun command(command: MediaCommand) = onUi { command.applyTo(playback) }
 
     /** Starts what does not need the window: MPRIS on Linux, the audio-session watcher on Windows. */
     fun start() {
         when (os) {
             OsFamily.LINUX -> startLinux()
-            OsFamily.WINDOWS -> startOtherAudioWatch(
-                isOwnSource = { it == "pid:${ProcessHandle.current().pid()}" },
-                sampler = WindowsAudioSessions().also { closeables += it }::sample,
-            )
+            OsFamily.WINDOWS -> {
+                val sessions = WindowsAudioSessions().also { closeables += it }
+                startOtherAudioWatch(
+                    isOwnSource = { it == "pid:${ProcessHandle.current().pid()}" },
+                    sampler = sessions::sample,
+                )
+            }
             OsFamily.MAC -> Unit
         }
     }
@@ -65,12 +72,18 @@ class DesktopMediaIntegration(
             .isSuccess
         if (started) {
             closeables += smtc
-            scope.launch { playback.state.collect(smtc::update) }
+            mirrorPlayback(smtc::update)
         } else {
             runCatching { smtc.close() }
             runCatching { WindowsMediaKeyHook(::command).also { it.start(); closeables += it } }
                 .onFailure { log("Media keys unavailable: ${it.message}") }
         }
+    }
+
+    /** Sends every playback state to [update] until [close]. */
+    internal fun mirrorPlayback(update: (PlaybackUiState) -> Unit) {
+        mirroring?.cancel()
+        mirroring = scope.launch { playback.state.collect(update) }
     }
 
     private fun startLinux() {
@@ -93,11 +106,11 @@ class DesktopMediaIntegration(
         runCatching { server.start() }
             .onSuccess { closeables.add(0, server) }
             .onFailure { log("MPRIS unavailable: ${it.message}") }
-        val watcher = MprisPlayerWatcher(connection) { server.busName }
-        startOtherAudioWatch(isOwnSource = { it == server.busName }, sampler = watcher::sample)
+        val watcher = MprisPlayerWatcher(connection, ownMetadata = { MprisMetadata.metadata(playback.state.value) }) { server.busName }
+        startOtherAudioWatch(isOwnSource = { it == server.busName }, sampler = { AudioSourceSample(watcher.sample()) })
     }
 
-    private fun startOtherAudioWatch(isOwnSource: (String) -> Boolean, sampler: () -> Map<String, Boolean>) {
+    private fun startOtherAudioWatch(isOwnSource: (String) -> Boolean, sampler: () -> AudioSourceSample) {
         watching = OtherAudioPauseController(
             playback = playback,
             enabled = pauseForOtherApps,
@@ -109,6 +122,7 @@ class DesktopMediaIntegration(
     }
 
     override fun close() {
+        mirroring?.cancel()
         watching?.cancel()
         closeables.forEach { runCatching { it.close() } }
         closeables.clear()

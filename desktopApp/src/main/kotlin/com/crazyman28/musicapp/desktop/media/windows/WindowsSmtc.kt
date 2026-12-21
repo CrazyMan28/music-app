@@ -7,7 +7,6 @@ import com.sun.jna.Memory
 import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.Guid
 import com.sun.jna.ptr.IntByReference
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,7 +23,7 @@ class WindowsSmtc(
     private val hwnd: Pointer,
     private val onCommand: (MediaCommand) -> Unit,
 ) : AutoCloseable {
-    private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "MusicApp-SMTC").apply { isDaemon = true } }
+    private val thread = ComThread("MusicApp-SMTC")
     private var smtc: ComPtr? = null
     private var displayUpdater: ComPtr? = null
     private var music: ComPtr? = null
@@ -36,7 +35,7 @@ class WindowsSmtc(
 
     /** Throws when SMTC is unavailable (very old Windows, or an API mismatch); the caller falls back to a key hook. */
     fun start() {
-        thread.submit<Unit> {
+        val started = thread.trySubmit {
             WinRt.initializeMultithreaded()
             val interop = WinRt.activationFactory(SMTC_CLASS, IID_SMTC_INTEROP)
             try {
@@ -61,10 +60,14 @@ class WindowsSmtc(
             // MediaPlaybackType.Music, then the music properties to fill in on every song change.
             check(displayUpdater!!.call(7, 1), "put_Type")
             music = displayUpdater!!.callForPtr(12)
-        }.get(10, TimeUnit.SECONDS)
+        } ?: error("SMTC thread unavailable")
+        started.get(10, TimeUnit.SECONDS)
     }
 
-    /** Mirrors [state] into the overlay: status always, title/artist/art when the song changes. */
+    /**
+     * Mirrors [state] into the overlay: status always, title/artist/art when the song changes. A
+     * no-op after [close] (the thread is gone), so a state change racing the quit is harmless.
+     */
     fun update(state: PlaybackUiState) {
         if (smtc == null) return
         thread.execute {
@@ -116,7 +119,7 @@ class WindowsSmtc(
 
     override fun close() {
         runCatching {
-            thread.submit {
+            thread.trySubmit {
                 runCatching {
                     val token = buttonToken
                     if (token != null) smtc?.call(SLOT_REMOVE_BUTTON_PRESSED, token.getLong(0))
@@ -126,7 +129,7 @@ class WindowsSmtc(
                 displayUpdater?.release()
                 smtc?.release()
                 smtc = null
-            }.get(2, TimeUnit.SECONDS)
+            }?.get(2, TimeUnit.SECONDS)
         }
         thread.shutdown()
     }
@@ -139,15 +142,12 @@ class WindowsSmtc(
      */
     private inner class ButtonPressedHandler {
         private val queryInterface = ComQueryInterface { self, iid, out ->
-            // Everything but marshalling: the handler is free-threaded (agile), so IAgileObject and
-            // the delegate's own IID both get this object. IMarshal is refused so COM uses the
-            // free-threaded path instead of trying to marshal us.
-            if (Guid.GUID(iid) == IID_IMARSHAL) {
-                out.setPointer(0, Pointer.NULL)
-                E_NOINTERFACE
-            } else {
+            if (ButtonPressedDelegate.answersQueryInterface(Guid.GUID(iid))) {
                 out.setPointer(0, self)
                 S_OK
+            } else {
+                out.setPointer(0, Pointer.NULL)
+                E_NOINTERFACE
             }
         }
 
@@ -183,7 +183,6 @@ class WindowsSmtc(
         val IID_SMTC = guid("99fa3ff4-1742-42a6-902e-087d41f965ec")
         val IID_URI_FACTORY = guid("44a9796f-723e-4fdf-a218-033e75b0c084")
         val IID_STREAM_REFERENCE_STATICS = guid("857309dc-3fbf-4e7d-986f-ef3b1a07a964")
-        val IID_IMARSHAL = guid("00000003-0000-0000-c000-000000000046")
         const val E_NOINTERFACE = 0x80004002.toInt()
 
         // ISystemMediaTransportControls vtable slots (IInspectable takes 0-5).
@@ -198,6 +197,29 @@ class WindowsSmtc(
         const val SLOT_ADD_BUTTON_PRESSED = 32
         const val SLOT_REMOVE_BUTTON_PRESSED = 33
     }
+}
+
+/**
+ * Which interfaces the hand-built ButtonPressed handler admits to in QueryInterface. Its vtable only
+ * has IUnknown's three slots plus Invoke, so it may only answer for interfaces with exactly that
+ * shape: IUnknown, the delegate's own IID, and IAgileObject (a marker with no methods - the handler
+ * is free-threaded, which tells COM not to marshal it). Anything else (IMarshal, IWeakReferenceSource,
+ * IInspectable...) gets E_NOINTERFACE: answering with this object would make the caller jump into
+ * Invoke or past the end of the vtable and crash.
+ */
+internal object ButtonPressedDelegate {
+    private val IID_IUNKNOWN = guid("00000000-0000-0000-c000-000000000046")
+    private val IID_IAGILE_OBJECT = guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90")
+
+    /**
+     * TypedEventHandler<SystemMediaTransportControls, SystemMediaTransportControlsButtonPressedEventArgs>:
+     * the WinRT parameterized-interface IID (UUIDv5 over the pinterface signature with the IIDs of
+     * TypedEventHandler`2, ISystemMediaTransportControls and ...ButtonPressedEventArgs).
+     */
+    val IID_BUTTON_PRESSED_HANDLER: Guid.GUID = guid("0557e996-7b23-5bae-aa81-ea0d671143a4")
+
+    fun answersQueryInterface(iid: Guid.GUID): Boolean =
+        iid == IID_IUNKNOWN || iid == IID_IAGILE_OBJECT || iid == IID_BUTTON_PRESSED_HANDLER
 }
 
 // JNA callback shapes for the hand-built delegate (public so JNA's reflection can reach them).

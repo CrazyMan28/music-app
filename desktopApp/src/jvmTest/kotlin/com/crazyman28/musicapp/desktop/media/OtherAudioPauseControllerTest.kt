@@ -19,7 +19,7 @@ class OtherAudioPauseControllerTest {
         playback = playback,
         enabled = enabled,
         decider = OtherAudioPauseDecider(isOwnSource = { it == "me" }),
-        sampler = sampler,
+        sampler = { AudioSourceSample(sampler()) },
         now = { testScheduler.currentTime },
     )
 
@@ -71,5 +71,34 @@ class OtherAudioPauseControllerTest {
         job.cancel()
         assertEquals(emptyList(), playback.calls)
         assertEquals(false, (playback.state as MutableStateFlow<PlaybackUiState>).value.isPlaying)
+    }
+
+    @Test
+    fun `turning the setting on while another app plays does not pause us`() = runTest {
+        val playback = RecordingPlayback(isPlaying = true)
+        val enabled = MutableStateFlow(false)
+        val job = controller(playback, enabled) { mapOf("other" to true) }.start(this)
+        advanceTimeBy(2_000)
+        enabled.value = true
+        advanceTimeBy(5_000)
+        job.cancel()
+        assertEquals(emptyList(), playback.calls, "what was audible when the setting went on was already there")
+    }
+
+    @Test
+    fun `sources found right after an output device switch count as already present`() = runTest {
+        val playback = RecordingPlayback(isPlaying = true)
+        var tick = 0
+        val job = OtherAudioPauseController(
+            playback = playback,
+            enabled = MutableStateFlow(true),
+            decider = OtherAudioPauseDecider(isOwnSource = { it == "me" }),
+            // The other app shows up on the new device in the same sample that reports the switch.
+            sampler = { tick++; if (tick < 8) AudioSourceSample(emptyMap()) else AudioSourceSample(mapOf("other" to true), alreadyPresent = tick == 8) },
+            now = { testScheduler.currentTime },
+        ).start(this)
+        advanceTimeBy(6_000)
+        job.cancel()
+        assertEquals(emptyList(), playback.calls)
     }
 }
