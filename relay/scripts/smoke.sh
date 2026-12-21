@@ -44,7 +44,7 @@ done
 
 info="$(curl -sS --insecure -m 10 "$base/v1/info")" || fail "no answer from /v1/info"
 echo "$info" | grep -q '"kind":"relay"' || fail "unexpected /v1/info: $info"
-echo "$info" | grep -q '"protocol":1' || fail "unexpected protocol in /v1/info: $info"
+echo "$info" | grep -q '"protocol":2' || fail "unexpected protocol in /v1/info: $info"
 echo "ok: /v1/info answers over TLS"
 
 # The pin the app will check must be the SHA-256 of the certificate OpenSSL sees.
