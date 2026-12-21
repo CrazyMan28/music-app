@@ -118,6 +118,11 @@ internal object Ole {
         return ComPtr(out.value)
     }
 
+    /** Frees memory COM handed us (e.g. the string from IMMDevice::GetId). */
+    fun taskMemFree(pointer: Pointer?) {
+        if (pointer != null) runCatching { ole32.getFunction("CoTaskMemFree", Function.ALT_CONVENTION).invokeVoid(arrayOf(pointer)) }
+    }
+
     private const val CLSCTX_ALL = 0x17
 }
 

@@ -87,10 +87,19 @@ class ModelsViewModel(
         send("AI now uses ${model.name}")
     }
 
+    /**
+     * Frees the model in the engine first - whether or not it is the active one, since the engine
+     * keeps the last-used model warm for a while after a switch - and only then deletes the file.
+     */
     fun delete(model: InstalledModel) {
-        if (active.value?.id == model.id) engine.unload()
-        store.delete(model)
-        send("Deleted ${model.name}")
+        viewModelScope.launch {
+            engine.release(model.filePath)
+            val deleted = store.delete(model)
+            _messages.send(
+                if (deleted) "Deleted ${model.name}"
+                else "Couldn't delete ${model.name}. Close any app that is using the file and try again.",
+            )
+        }
     }
 
     fun sizeOf(model: InstalledModel): Long = store.sizeOf(model)

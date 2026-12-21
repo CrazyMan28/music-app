@@ -53,7 +53,8 @@ interface LocalModelStore {
     /** Stops a download and throws away the partial file. */
     fun cancel(id: String)
     fun dismissFailure(id: String)
-    fun delete(model: InstalledModel)
+    /** Deletes the model's file; false when it couldn't be deleted (Windows: something still has it open). */
+    suspend fun delete(model: InstalledModel): Boolean
 
     /** Copies a model file the user picked into app storage; returns an error message or null. */
     suspend fun importFile(file: PlatformFileRef): String?

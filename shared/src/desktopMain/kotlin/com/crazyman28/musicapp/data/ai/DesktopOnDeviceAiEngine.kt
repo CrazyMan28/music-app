@@ -6,6 +6,8 @@ import com.crazyman28.musicapp.data.localai.LlamaSession
 import com.crazyman28.musicapp.data.localai.LocalLlmException
 import com.crazyman28.musicapp.util.OsFamily
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,11 @@ import kotlinx.coroutines.withContext
  * first question (a few seconds), kept warm for [idleUnloadMs] so follow-ups are quick, then freed
  * so its RAM isn't held while music plays. Generation runs on a background thread, one at a time,
  * and stops promptly when the asking coroutine is cancelled (the user left or asked again).
+ *
+ * [close] is called on the Swing EDT when the app quits, possibly in the middle of an answer that
+ * holds [mutex] for the whole native generation. So it never waits on the mutex there: it raises
+ * [closing] (which the native loop's `isCancelled` reads, so llama.cpp stops within a token), frees
+ * the model on a background thread, and waits for that at most [CLOSE_WAIT_MS].
  */
 class DesktopOnDeviceAiEngine(
     override val activeModel: StateFlow<InstalledModel?>,
@@ -41,8 +48,12 @@ class DesktopOnDeviceAiEngine(
     private var loadedPath: String? = null
     private var idleJob: Job? = null
 
+    /** Set by [close]; stops the running generation and refuses new ones. */
+    @Volatile private var closing = false
+
     override suspend fun generate(model: InstalledModel, system: String, user: String): String = withContext(Dispatchers.IO) {
         mutex.withLock {
+            if (closing) throw CancellationException("The on-device AI engine is shutting down")
             idleJob?.cancel()
             try {
                 val llm = load(model)
@@ -53,10 +64,11 @@ class DesktopOnDeviceAiEngine(
                     maxTokens = answerTokens(model),
                     temperature = TEMPERATURE,
                     stop = model.format.stopStrings,
-                    isCancelled = { !job.isActive },
+                    isCancelled = { closing || !job.isActive },
                     onToken = { answer.append(it) },
                 )
                 currentCoroutineContext().ensureActive()
+                if (closing) throw CancellationException("The on-device AI engine is shutting down")
                 answer.toString().trim()
             } catch (e: CancellationException) {
                 throw e
@@ -112,6 +124,14 @@ class DesktopOnDeviceAiEngine(
         scope.launch { mutex.withLock { unloadLocked() } }
     }
 
+    /**
+     * Frees the model if it is the one in [filePath], and returns only once it is freed: llama.cpp
+     * memory-maps the GGUF, and Windows refuses to delete a mapped file. Waits for a running answer.
+     */
+    override suspend fun release(filePath: String) {
+        mutex.withLock { if (loadedPath == filePath) unloadLocked() }
+    }
+
     private fun unloadLocked() {
         runCatching { session?.close() }
         session = null
@@ -126,9 +146,19 @@ class DesktopOnDeviceAiEngine(
         }
     }
 
-    /** Frees the model and stops the idle timer; call when the app closes. */
+    /** Stops any answer, frees the model and stops the idle timer; call when the app closes. Never blocks for long. */
     override fun close() {
-        runBlocking { mutex.withLock { unloadLocked() } }
+        closing = true
+        idleJob?.cancel()
+        val freed = CountDownLatch(1)
+        Thread({
+            try {
+                runBlocking { mutex.withLock { unloadLocked() } }
+            } finally {
+                freed.countDown()
+            }
+        }, "MusicApp-AI-close").apply { isDaemon = true; start() }
+        freed.await(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS)
         scope.cancel()
     }
 
@@ -136,5 +166,8 @@ class DesktopOnDeviceAiEngine(
         const val TEMPERATURE = 0.7f
         const val MAX_ANSWER_TOKENS = 1024
         const val IDLE_UNLOAD_MS = 120_000L
+
+        /** How long quitting waits for the model to be freed; the OS reclaims it anyway when we exit. */
+        const val CLOSE_WAIT_MS = 500L
     }
 }

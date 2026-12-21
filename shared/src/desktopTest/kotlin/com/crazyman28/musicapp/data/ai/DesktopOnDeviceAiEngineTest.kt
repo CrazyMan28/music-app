@@ -150,6 +150,33 @@ class DesktopOnDeviceAiEngineTest {
         assertEquals(1, backend.loads.size)
     }
 
+    @Test
+    fun closingDuringAnAnswerDoesNotFreezeTheQuitAndStillFreesTheModel() = runBlocking {
+        val engine = engine()
+        backend.block = CountDownLatch(1)
+        val answer = async(Dispatchers.Default) { runCatching { engine.generate(qwen, "s", "long answer") } }
+        withContext(Dispatchers.IO) { assertTrue(backend.started.await(5, TimeUnit.SECONDS)) }
+        // close() runs on the Swing EDT when the user quits; it must come back quickly.
+        val closer = Thread { engine.close() }.apply { start() }
+        closer.join(1_000)
+        val returned = !closer.isAlive
+        answer.cancel() // let a stuck close() finish so the test can end
+        closer.join(5_000)
+        assertTrue(returned, "close() was still blocked on the running generation after 1 s")
+        assertTrue(backend.sawCancel, "the native loop was told to stop")
+        withTimeout(5_000) { while (backend.closed.get() == 0) delay(10) }
+    }
+
+    @Test
+    fun releasingTheLoadedModelsFileFreesItBeforeReturning() = runBlocking {
+        val engine = engine()
+        engine.generate(qwen, "s", "a")
+        engine.release(phi.filePath)
+        assertEquals(0, backend.closed.get(), "another model's file leaves the loaded one alone")
+        engine.release(qwen.filePath)
+        assertEquals(1, backend.closed.get(), "freed by the time release() returns, so the file can be deleted")
+    }
+
     private class Call(val prompt: String, val maxTokens: Int, val stop: List<String>)
 
     private class FakeBackend : LlamaBackend {

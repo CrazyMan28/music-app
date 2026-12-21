@@ -14,4 +14,11 @@ interface OnDeviceAiEngine {
 
     /** Frees the loaded model now (it is about to be deleted, or another one was picked). */
     fun unload() {}
+
+    /**
+     * Frees the model in [filePath] if it is loaded, returning once it is freed - call before
+     * deleting that file. Windows can't delete a file llama.cpp still has memory-mapped, and the
+     * engine may still hold a model that is no longer the active one. The default just unloads.
+     */
+    suspend fun release(filePath: String) = unload()
 }
