@@ -322,6 +322,19 @@ jobs:
             throw "The bundled VLC runtime is incomplete."
           }
 
+      - name: Bundle the Visual C++ runtime for local AI
+        shell: pwsh
+        run: |
+          # llama.cpp's jllama.dll needs these; vcomp140.dll (OpenMP) is missing on most PCs. They
+          # are Microsoft's redistributable files; WindowsRuntimeDlls loads them before jllama.dll.
+          $target = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/windows/vcruntime'
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') {
+            $source = Join-Path $env:SystemRoot "System32\$dll"
+            if (!(Test-Path -LiteralPath $source)) { throw "$dll is not on this runner" }
+            Copy-Item -LiteralPath $source -Destination $target -Force
+          }
+
       - name: Run Windows desktop unit tests
         run: .\gradlew.bat :desktopApp:test --stacktrace
 
@@ -405,6 +418,11 @@ jobs:
             $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
             $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 0x5C)
             Check ($subsystem -eq 2) "MusicApp.exe is a GUI program (subsystem $subsystem)"
+          }
+
+          # --- local AI: the Visual C++ runtime llama.cpp needs ships with the app ---
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') {
+            Check (Test-Path -LiteralPath (Join-Path $appImage "app\resources\vcruntime\$dll")) "app image bundles $dll for local AI"
           }
 
           # --- MSI: shortcuts start MusicApp.exe, and upgrades still find existing installs ---

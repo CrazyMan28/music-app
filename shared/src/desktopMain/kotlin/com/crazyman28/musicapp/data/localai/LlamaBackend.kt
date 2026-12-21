@@ -55,6 +55,7 @@ class LlamaCppBackend(
 
     private fun prepareNatives() = synchronized(LlamaCppBackend::class.java) {
         if (prepared) return
+        WindowsRuntimeDlls.preload()
         nativeDir?.let {
             it.mkdirs()
             System.setProperty("de.kherud.llama.tmpdir", it.absolutePath)
