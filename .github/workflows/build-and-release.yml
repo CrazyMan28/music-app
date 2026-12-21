@@ -45,39 +45,39 @@ jobs:
 
       # App JVM unit tests (download tags, import status, local model helpers).
       - name: App unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:testDebugUnitTest --stacktrace
 
       # Shared KMP tests: ranking, Mistral JSON encoding, download dedupe, backup codecs.
       # commonTest is executed via the desktop JVM target (android host tests are not enabled).
       - name: Shared desktop unit tests
-        run: ./gradlew :shared:desktopTest --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :shared:desktopTest --stacktrace
 
       # Desktop module tests are display-free, so they run here on Linux as well as on Windows.
       - name: Desktop app unit tests
-        run: ./gradlew :desktopApp:test --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :desktopApp:test --stacktrace
 
       # The wire protocol and the sync hub. The hub tests run a real TLS server on a loopback port.
       - name: Sync protocol and relay unit tests
-        run: ./gradlew :syncprotocol:test :relay:test --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :syncprotocol:test :relay:test --stacktrace
 
       # Starts the installed relay and checks it with curl and openssl (independent of the Kotlin tests).
       - name: Relay smoke test
         run: |
-          ./gradlew :relay:installDist --stacktrace
+          bash .github/scripts/gradle-retry.sh :relay:installDist --stacktrace
           bash relay/scripts/smoke.sh relay/build/install/musicapp-relay
 
       # The installer people run on a server, against a fake GitHub API and the real tarball. Needs root
       # (the installer insists) but only touches a temp directory; PATH is passed on so sudo finds Java.
       - name: Relay installer test
         run: |
-          ./gradlew :relay:distTar --stacktrace
+          bash .github/scripts/gradle-retry.sh :relay:distTar --stacktrace
           for script in relay/install.sh relay/packaging/*.sh relay/scripts/*.sh desktopApp/packaging/linux/*.sh; do
             bash -n "$script" && echo "syntax ok: $script"
           done
           sudo env "PATH=$PATH" bash relay/scripts/test-install.sh relay/build/distributions/musicapp-relay-*.tar.gz
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:assembleDebug --stacktrace
 
       - name: Upload APK build artifact
         # Convenience copy only (releases attach the APK themselves) - don't fail CI when the
@@ -116,7 +116,7 @@ jobs:
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
 
       - name: Build debug APK for the emulator
-        run: ./gradlew :app:assembleDebug -PextraAbi=x86_64 --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:assembleDebug -PextraAbi=x86_64 --stacktrace
 
       - name: Enable KVM
         run: |
@@ -159,6 +159,7 @@ jobs:
         run: |
           bash .github/scripts/test-fetch-discord-sdk.sh
           bash .github/scripts/test-android-smoke.sh
+          bash .github/scripts/test-gradle-retry.sh
 
       - name: Fetch Discord's Android SDK
         env:
@@ -186,7 +187,7 @@ jobs:
       - name: Build debug APK with Discord
         if: env.DISCORD_SOCIAL_SDK_AAR != ''
         run: |
-          ./gradlew :app:assembleDebug --stacktrace
+          bash .github/scripts/gradle-retry.sh :app:assembleDebug --stacktrace
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'libmusicapp_discord.so' || { echo "::error::The APK has no Discord bridge"; exit 1; }
 
       - name: Upload APK with Discord
@@ -255,7 +256,7 @@ jobs:
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1" > /dev/null || true
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:assembleDebug --stacktrace
 
       - name: Add APK to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -549,7 +550,7 @@ jobs:
       # packageReleaseDeb is finalized by patchDebDepends (portable Depends + VLC);
       # packageReleaseRpm builds from the app image with packaging/linux/musicapp.spec.
       - name: Package Linux desktop app
-        run: ./gradlew :desktopApp:createReleaseDistributable :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :desktopApp:createReleaseDistributable :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm --stacktrace
 
       - name: Verify Linux packages
         run: bash desktopApp/packaging/linux/verify-packages.sh desktopApp/build/compose/binaries/main-release
@@ -613,7 +614,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build the relay distribution
-        run: ./gradlew :relay:distTar --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :relay:distTar --stacktrace
 
       # install.sh refuses a release without this file: it is how a server checks what it downloaded.
       - name: Write the checksum
@@ -681,7 +682,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build the relay
-        run: ./gradlew :relay:installDist --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :relay:installDist --stacktrace
 
       # QEMU only runs the Dockerfile's short RUN step for the other architecture; the jars are the same.
       - name: Set up QEMU
