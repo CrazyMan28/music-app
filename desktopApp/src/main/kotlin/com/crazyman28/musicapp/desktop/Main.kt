@@ -11,6 +11,7 @@ import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.desktop.di.desktopModule
 import com.crazyman28.musicapp.desktop.sync.SyncHostController
 import com.crazyman28.musicapp.desktop.sync.SyncHostSection
+import com.crazyman28.musicapp.presence.DiscordPresenceController
 import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
@@ -31,12 +32,16 @@ fun main() {
     koin.get<SyncCoordinator>().start()
     val syncHost = koin.get<SyncHostController>()
     syncHost.startIfEnabled()
+    // "Listening to ..." on Discord. Sends nothing unless the user turned it on in Settings.
+    val discordPresence = koin.get<DiscordPresenceController>().also { it.start() }
 
     application {
         Window(
             onCloseRequest = {
                 // Stop serving cleanly so the hub's database is closed before the process ends.
                 syncHost.shutdown()
+                // Clear "Listening to ..." now rather than when Discord notices the process is gone.
+                discordPresence.shutdown()
                 exitApplication()
             },
             title = "MusicApp",

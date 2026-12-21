@@ -1,0 +1,183 @@
+package com.crazyman28.musicapp.presence
+
+import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.data.settings.MemoryStore
+import com.crazyman28.musicapp.playback.PlaybackUiState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Records what would have been sent to Discord. */
+private class FakeTransport(var failing: Boolean = false) : DiscordPresenceTransport {
+    override val status = MutableStateFlow<DiscordStatus>(DiscordStatus.Disconnected)
+    override val connectSignsIn = false
+    val log = mutableListOf<String>()
+    val shown = mutableListOf<ListeningActivity>()
+
+    override suspend fun connect(interactive: Boolean) {
+        log += "connect(interactive=$interactive)"
+        if (failing) error("Discord exploded")
+        status.value = DiscordStatus.Connected("tester")
+    }
+
+    override suspend fun setActivity(activity: ListeningActivity) {
+        if (failing) error("Discord exploded")
+        log += "set:${activity.title}:${if (activity.paused) "paused" else "playing"}"
+        shown += activity
+    }
+
+    override suspend fun clearActivity() {
+        if (failing) error("Discord exploded")
+        log += "clear"
+    }
+
+    override suspend fun stop() {
+        log += "stop"
+        status.value = DiscordStatus.Disconnected
+    }
+
+    override suspend fun unlink() {
+        log += "unlink"
+        status.value = DiscordStatus.Disconnected
+    }
+
+    override fun shutdown() {
+        log += "shutdown"
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DiscordPresenceControllerTest {
+    private val song = PlaybackUiState(
+        connected = true, songId = 1L, title = "Song One", artist = "Artist",
+        isPlaying = true, positionMs = 0L, durationMs = 180_000L,
+    )
+
+    /** Owns the controller's coroutines; [close] cancels them at the end of each test. */
+    private class Rig(scope: TestScope, enabled: Boolean, linked: Boolean, failing: Boolean = false) : AutoCloseable {
+        private val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        private val job = SupervisorJob()
+        var clock = 1_000_000L
+        val playback = MutableStateFlow(PlaybackUiState(connected = true))
+        val prefs = AppPreferences(MemoryStore()).apply {
+            setDiscordPresenceEnabled(enabled)
+            setDiscordLinked(linked)
+        }
+        val transport = FakeTransport(failing)
+        val controller = DiscordPresenceController(
+            playback = playback as StateFlow<PlaybackUiState>,
+            preferences = prefs,
+            transport = transport,
+            scope = CoroutineScope(dispatcher + job),
+            dispatcher = dispatcher,
+            now = { clock },
+        ).also { it.start() }
+
+        override fun close() = job.cancel()
+    }
+
+    @Test
+    fun followsPlayPauseSeekTrackChangeAndStop() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            advanceUntilIdle()
+            rig.playback.value = song
+            advanceUntilIdle()
+            rig.clock += 5_000
+            rig.playback.value = song.copy(positionMs = 5_000) // normal progress: nothing new to send
+            advanceUntilIdle()
+            rig.playback.value = song.copy(positionMs = 5_000, isPlaying = false)
+            advanceUntilIdle()
+            rig.playback.value = song.copy(positionMs = 90_000) // resumed after seeking
+            advanceUntilIdle()
+            rig.playback.value = song.copy(songId = 2L, title = "Song Two", positionMs = 0)
+            advanceUntilIdle()
+            rig.playback.value = PlaybackUiState(connected = true) // stop
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(
+                    "connect(interactive=false)",
+                    "clear", // anything left from a previous run
+                    "set:Song One:playing",
+                    "set:Song One:paused",
+                    "set:Song One:playing",
+                    "set:Song Two:playing",
+                    "clear",
+                ),
+                rig.transport.log,
+            )
+            assertEquals(rig.clock - 90_000, rig.transport.shown[2].startedAtMs)
+        }
+    }
+
+    @Test
+    fun sendsNothingWhileTheSwitchIsOff() = runTest {
+        Rig(this, enabled = false, linked = true).use { rig ->
+            rig.playback.value = song
+            advanceUntilIdle()
+            assertTrue(rig.transport.shown.isEmpty())
+            assertTrue("connect(interactive=false)" !in rig.transport.log)
+        }
+    }
+
+    @Test
+    fun turningTheSwitchOffClearsAndCloses() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            rig.playback.value = song
+            advanceUntilIdle()
+            rig.prefs.setDiscordPresenceEnabled(false)
+            advanceUntilIdle()
+            val afterOff = rig.transport.log.dropWhile { it != "set:Song One:playing" }.drop(1)
+            assertEquals(listOf("clear", "stop"), afterOff)
+            rig.playback.value = song.copy(songId = 3L, title = "Song Three")
+            advanceUntilIdle()
+            assertTrue(rig.transport.shown.none { it.title == "Song Three" })
+        }
+    }
+
+    @Test
+    fun disconnectUnlinksAndForgets() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            rig.playback.value = song
+            advanceUntilIdle()
+            rig.controller.disconnect()
+            advanceUntilIdle()
+            assertTrue("unlink" in rig.transport.log)
+            assertEquals(false, rig.prefs.discordLinked.value)
+        }
+    }
+
+    @Test
+    fun connectButtonLinksAndSignsInInteractively() = runTest {
+        Rig(this, enabled = true, linked = false).use { rig ->
+            advanceUntilIdle()
+            rig.controller.connect()
+            advanceUntilIdle()
+            assertEquals(true, rig.prefs.discordLinked.value)
+            assertTrue("connect(interactive=true)" in rig.transport.log)
+        }
+    }
+
+    @Test
+    fun aBrokenDiscordNeverReachesThePlayer() = runTest {
+        Rig(this, enabled = true, linked = true, failing = true).use { rig ->
+            rig.playback.value = song
+            advanceUntilIdle()
+            rig.transport.status.value = DiscordStatus.Connected(null) // pretend it came up, then every call fails
+            rig.playback.value = song.copy(isPlaying = false)
+            advanceUntilIdle()
+            rig.controller.shutdown()
+            // No exception escaped; the player state is untouched.
+            assertEquals(false, rig.playback.value.isPlaying)
+        }
+    }
+}

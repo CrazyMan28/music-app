@@ -1,5 +1,11 @@
 package com.crazyman28.musicapp.desktop.di
 
+import com.crazyman28.musicapp.presence.DiscordPresenceController
+import com.crazyman28.musicapp.presence.DiscordPresenceTransport
+import com.crazyman28.musicapp.presence.desktopDiscordTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.crazyman28.musicapp.data.ai.DesktopOnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.OnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.SongAi
@@ -100,6 +106,15 @@ val desktopModule = module {
     single<SpotifyImportRepository> { DesktopSpotifyImportRepository(get(), get(), get(), get()) }
     single { BackupRepository(get(), get()) }
     single<PlaybackManager> { DesktopPlaybackManager(get()) }
+    single<DiscordPresenceTransport> { desktopDiscordTransport() }
+    single {
+        DiscordPresenceController(
+            playback = get<PlaybackManager>().state,
+            preferences = get(),
+            transport = get(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
+    }
     single { PendingSongQueryHolder() }
     single<OnDeviceAiEngine> { DesktopOnDeviceAiEngine() }
     single { SongAi(get(), get(), get(), get()) }
