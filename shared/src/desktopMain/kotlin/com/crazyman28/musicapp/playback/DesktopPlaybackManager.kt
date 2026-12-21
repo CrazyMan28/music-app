@@ -32,7 +32,7 @@ import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
  */
 class DesktopPlaybackManager(
     private val playlistRepository: PlaylistRepository,
-) : PlaybackManager {
+) : PlaybackManager, VolumeControl {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var playerInitializationError: Throwable? = null
 
@@ -65,9 +65,28 @@ class DesktopPlaybackManager(
     private val _state = MutableStateFlow(PlaybackUiState(connected = true))
     override val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    private val volumeLevel = VolumeLevel()
+    override val volume: StateFlow<Int> = volumeLevel.value
+
+    /**
+     * The app's own volume, applied to libVLC (whose 100 is unity gain). Setting it never loads
+     * libVLC: until something plays, the value is only remembered and applied on the next start.
+     */
+    override fun setVolume(volume: Int) {
+        volumeLevel.set(volume)
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        if (mediaPlayerFactory == null) return
+        runCatching { player?.audio()?.setVolume(volumeLevel.value.value) }
+    }
+
     private fun registerListeners(mediaPlayer: MediaPlayer) {
         mediaPlayer.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
+                // libVLC can reset the volume when new media starts; re-apply ours.
+                mediaPlayer.submit { runCatching { mediaPlayer.audio().setVolume(volumeLevel.value.value) } }
                 _state.value = _state.value.copy(isPlaying = true, isBuffering = false)
                 startPositionTicker()
             }

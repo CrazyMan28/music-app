@@ -38,6 +38,22 @@ class DesktopSecurePrefs(
         get() = props.getProperty(KEY_YOUTUBE)?.takeIf { it.isNotBlank() }
         set(value) = set(KEY_YOUTUBE, value)
 
+    override var openRouterApiKey: String?
+        get() = props.getProperty(KEY_OPENROUTER)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_OPENROUTER, value)
+
+    override var openRouterModel: String?
+        get() = props.getProperty(KEY_OPENROUTER_MODEL)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_OPENROUTER_MODEL, value)
+
+    override var localServerUrl: String
+        get() = props.getProperty(KEY_LOCAL_SERVER_URL)?.takeIf { it.isNotBlank() } ?: DEFAULT_LOCAL_SERVER_URL
+        set(value) = set(KEY_LOCAL_SERVER_URL, value)
+
+    override var localServerModel: String?
+        get() = props.getProperty(KEY_LOCAL_SERVER_MODEL)?.takeIf { it.isNotBlank() }
+        set(value) = set(KEY_LOCAL_SERVER_MODEL, value)
+
     override var defaultPlaylistId: Long?
         get() = props.getProperty(KEY_DEFAULT_PLAYLIST)?.toLongOrNull()
         set(value) = set(KEY_DEFAULT_PLAYLIST, value?.toString())
@@ -119,6 +135,10 @@ class DesktopSecurePrefs(
         const val KEY_MISTRAL = "mistral_api_key"
         const val KEY_MISTRAL_MODEL = "mistral_model"
         const val KEY_YOUTUBE = "youtube_api_key"
+        const val KEY_OPENROUTER = "openrouter_api_key"
+        const val KEY_OPENROUTER_MODEL = "openrouter_model"
+        const val KEY_LOCAL_SERVER_URL = "local_server_url"
+        const val KEY_LOCAL_SERVER_MODEL = "local_server_model"
         const val KEY_DEFAULT_PLAYLIST = "default_playlist_id"
         const val KEY_SYNC_CONNECTION = "sync_connection"
         const val KEY_SYNC_CURSOR = "sync_cursor"

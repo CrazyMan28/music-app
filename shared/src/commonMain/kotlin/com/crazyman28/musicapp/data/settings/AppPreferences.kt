@@ -5,12 +5,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class AiEngine(val label: String) {
-    CLOUD("Cloud · Mistral"),
+    CLOUD("Cloud AI"),
     ON_DEVICE("On-device"),
     ;
 
     companion object {
         fun fromName(name: String?): AiEngine = entries.firstOrNull { it.name == name } ?: CLOUD
+    }
+}
+
+/** Light, dark, or whatever the operating system is set to. Synced, like the accent. */
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+    ;
+
+    companion object {
+        fun fromName(name: String?): ThemeMode = entries.firstOrNull { it.name == name } ?: SYSTEM
     }
 }
 
@@ -46,8 +58,37 @@ class AppPreferences(
     private val _artworkBackdrop = MutableStateFlow(prefs.getBoolean(KEY_ARTWORK_BACKDROP, true))
     val artworkBackdrop: StateFlow<Boolean> = _artworkBackdrop.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(ThemeMode.fromName(prefs.getString(KEY_THEME_MODE, null)))
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.putString(KEY_THEME_MODE, mode.name)
+        _themeMode.value = mode
+    }
+
+    private val _discordPresenceEnabled = MutableStateFlow(prefs.getBoolean(KEY_DISCORD_PRESENCE, false))
+    /**
+     * "Share what I'm listening to on Discord". Off by default: nothing is sent until the user turns it
+     * on. Synced, so turning it off on one device turns it off everywhere.
+     */
+    val discordPresenceEnabled: StateFlow<Boolean> = _discordPresenceEnabled.asStateFlow()
+
+    fun setDiscordPresenceEnabled(enabled: Boolean) {
+        prefs.putBoolean(KEY_DISCORD_PRESENCE, enabled)
+        _discordPresenceEnabled.value = enabled
+    }
+
+    private val _discordLinked = MutableStateFlow(prefs.getBoolean(KEY_DISCORD_LINKED, false))
+    /** Whether the user pressed Connect Discord on this device. Local to this device, never synced. */
+    val discordLinked: StateFlow<Boolean> = _discordLinked.asStateFlow()
+
+    fun setDiscordLinked(linked: Boolean) {
+        prefs.putBoolean(KEY_DISCORD_LINKED, linked)
+        _discordLinked.value = linked
+    }
+
     private val _aiEngine = MutableStateFlow(AiEngine.fromName(prefs.getString(KEY_AI_ENGINE, null)))
-    /** Which AI powers Discover / Name that song: Mistral in the cloud, or a model on this phone. */
+    /** Which AI powers Discover / Name that song: the [aiProvider] (cloud or local server), or a model on this phone. */
     val aiEngine: StateFlow<AiEngine> = _aiEngine.asStateFlow()
 
     fun setAiEngine(engine: AiEngine) {
@@ -62,6 +103,16 @@ class AppPreferences(
     fun setActiveLocalModel(id: String?) {
         prefs.putString(KEY_ACTIVE_LOCAL_MODEL, id)
         _activeLocalModel.value = id
+    }
+
+    // ---- AI provider (device-specific, never synced) ----------------------------------------
+    private val _aiProvider = MutableStateFlow(AiProvider.fromName(prefs.getString(KEY_AI_PROVIDER, null)))
+    /** Which service the cloud engine talks to. Local to this device: each device has its own keys/server. */
+    val aiProvider: StateFlow<AiProvider> = _aiProvider.asStateFlow()
+
+    fun setAiProvider(provider: AiProvider) {
+        prefs.putString(KEY_AI_PROVIDER, provider.name)
+        _aiProvider.value = provider
     }
 
     private val _syncWifiOnly = MutableStateFlow(prefs.getBoolean(KEY_SYNC_WIFI_ONLY, true))
@@ -150,5 +201,9 @@ class AppPreferences(
         const val KEY_ACTIVE_LOCAL_MODEL = "active_local_model"
         const val KEY_SYNC_WIFI_ONLY = "sync_wifi_only"
         const val KEY_SYNC_AUTO = "sync_auto"
+        const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_DISCORD_PRESENCE = "discord_presence"
+        const val KEY_DISCORD_LINKED = "discord_linked"
+        const val KEY_AI_PROVIDER = "ai_provider"
     }
 }

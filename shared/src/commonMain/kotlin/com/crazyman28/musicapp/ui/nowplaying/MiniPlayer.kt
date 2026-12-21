@@ -76,7 +76,7 @@ fun MiniPlayer(
         modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.sm)
-            .shadow(24.dp, Shapes.card, ambientColor = Color.Black, spotColor = Color.Black)
+            .shadow(24.dp, Shapes.card, ambientColor = colors.shadow, spotColor = colors.shadow)
             .clip(Shapes.card)
             .background(container)
             .pointerInput(Unit) {
@@ -154,12 +154,12 @@ fun MiniPlayer(
                 CircleIconButton(Icons.Rounded.SkipNext, "Next song", onClick = onNext)
             }
             // Progress hairline.
-            Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.08f))) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(colors.textHigh.copy(alpha = 0.08f))) {
                 Box(
                     Modifier
                         .fillMaxWidth(state.progress)
                         .height(2.dp)
-                        .background(Color.White.copy(alpha = 0.85f)),
+                        .background(colors.textHigh.copy(alpha = 0.85f)),
                 )
             }
         }

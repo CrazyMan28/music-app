@@ -95,10 +95,10 @@ fun SongRow(
                         .fillMaxSize()
                         .graphicsLayer { alpha = overlayAlpha }
                         .clip(Shapes.artworkSmall)
-                        .background(Color.Black.copy(alpha = 0.45f)),
+                        .background(MusicTheme.colors.mediaScrim.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    EqualizerBars(animating = isPlaying, color = Color.White, modifier = Modifier.size(20.dp))
+                    EqualizerBars(animating = isPlaying, color = MusicTheme.colors.onMedia, modifier = Modifier.size(20.dp))
                 }
             }
         }

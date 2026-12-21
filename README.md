@@ -78,21 +78,65 @@ Background: [docs/spotify-import-research.md](docs/spotify-import-research.md).
 
 ## Sync across devices
 
-Songs and their audio, playlists, liked songs, labels, AI chats and appearance settings can be kept the
+Songs and their audio, playlists, liked songs, labels, AI chats, appearance settings (theme and accent)
+and the Discord sharing switch can be kept the
 same on your phone and computers, with no cloud account. Either let one computer host sync
 (**Settings → Sync → Host sync on this computer**, then scan the QR code it shows from your phone), or
 install the [relay](relay/README.md) on a server so sync works while your computers are off. API keys
 never sync. Setup, security and troubleshooting: [docs/sync.md](docs/sync.md).
 
+## Show what you're listening to on Discord
+
+Turn on **Settings → Discord → Share what I'm listening to on Discord** and your Discord profile shows
+"Listening to MusicApp" with the song, artist, cover and time. On Windows and Linux it uses the Discord
+app running on the same computer (nothing to sign in to); on Android you press **Connect** once and
+allow MusicApp in Discord. It is off by default, sends nothing while off, and never gets in the way of
+playback when Discord isn't there. Developer Portal steps and building Android with Discord's SDK:
+[docs/discord-setup.md](docs/discord-setup.md).
+
+## On the computer
+
+A wide window gets a sidebar, a player bar along the bottom (volume, queue, mini player) and
+multi-column lists. The window opens where you left it.
+
+- **Media keys and headphone buttons** work even when MusicApp is in the background: on Windows
+  through the system media controls (the volume flyout and lock screen show the song too), on Linux
+  through MPRIS (GNOME/KDE media widgets, `playerctl`).
+- **Keyboard**: Space play/pause · ←/→ seek 5 s · Ctrl+←/→ previous/next · Ctrl+↑/↓ volume ·
+  Ctrl+F search · Ctrl+M mini player. Typing in a text box is never interrupted.
+- **Another app starts playing sound → MusicApp pauses**, like on a phone (Settings → Desktop; on by
+  default). Short system sounds don't count.
+- **Tray icon** with play/pause, next, previous and the mini player. Settings → Desktop → *Close to
+  tray* keeps the music playing when you close the window.
+- **Drag audio files or folders onto the window** to add them to your library.
+
+| Wide window | Mini player | Dropping files |
+|---|---|---|
+| ![Wide desktop layout](docs/screenshots/desktop-wide.png) | ![Mini player](docs/screenshots/desktop-mini-player.png) | ![Drop overlay](docs/screenshots/desktop-drop-overlay.png) |
+
+## Light and dark
+
+**Settings → Appearance → Theme**: *System* (follows the phone or computer), *Light* or *Dark*, on
+every platform. The player screen stays dark over the album art in both. The choice syncs with your
+other devices.
+
+| Light | Dark |
+|---|---|
+| ![Settings in light mode](docs/screenshots/desktop-settings-light.png) | ![Settings in dark mode](docs/screenshots/desktop-settings-dark.png) |
+
 ## Setup
 
-Open **Settings** in the app and enter:
-- A **Mistral API key** ([console.mistral.ai](https://console.mistral.ai)) - required for AI song search.
+Open **Settings** in the app and pick an **AI provider** - OpenRouter (has free `:free` models;
+quickest way to start), Mistral (needs prepaid credit: its free mode no longer includes API use), or
+on Windows/Linux a local model via Ollama or LM Studio (no key at all). Android can also run a model
+on the phone itself (**Settings → AI engine → On-device**). Step-by-step for each, with recommended
+models and a troubleshooting table, written for non-technical friends: [docs/ai-setup.md](docs/ai-setup.md).
+Optionally also enter:
 - A **YouTube Data API key** (optional) - a Google Cloud project with the YouTube Data API v3
   enabled. Leave blank to always use the quota-free on-device fallback.
 
 Keys are stored with `EncryptedSharedPreferences` on-device only - never committed to this repo,
-never baked into the APK, never sent anywhere except directly to Mistral/Google's APIs.
+never baked into the APK, never sent anywhere except directly to the AI provider's and Google's APIs.
 
 ## Building
 
@@ -112,8 +156,12 @@ locally on the matching OS:
 
 The desktop target is isolated from the Android module and uses JetBrains Compose Multiplatform,
 so it runs natively without AndroidX Compose platform stubs. The version of every artifact comes from
-`appVersion` in `gradle.properties`. The Linux packaging (including why the RPM is built from its own
-spec) is described in [desktopApp/packaging/linux](desktopApp/packaging/linux).
+`appVersion` in `gradle.properties`. The desktop app is called MusicApp everywhere (`MusicApp.exe`,
+the installers, Start menu, taskbar and Task Manager) and uses the phone's launcher icon; the icon
+files in `desktopApp/packaging/icons` are generated from the Android icon by
+`python3 desktopApp/packaging/icons/generate-icons.py` (needs Pillow), which also writes the
+Discord Rich Presence logo to `docs/discord/musicapp_logo.png`. The Linux packaging (including why
+the RPM is built from its own spec) is described in [desktopApp/packaging/linux](desktopApp/packaging/linux).
 
 Every push also builds automatically via GitHub Actions and publishes the debug APK, the Windows and
 Linux packages and the relay as a [Release](../../releases) - open this repo in the GitHub mobile app,

@@ -95,12 +95,15 @@ import androidx.compose.ui.unit.dp
 import org.koin.compose.viewmodel.koinViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.ai.AiReadiness
+import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
+import com.crazyman28.musicapp.data.mistral.AiProviderMessages
 import com.crazyman28.musicapp.data.model.SongRecommendation
 import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.ui.common.Availability
 import com.crazyman28.musicapp.ui.common.DownloadActionButton
 import com.crazyman28.musicapp.ui.common.LocalNotificationPermission
 import com.crazyman28.musicapp.ui.common.availabilityOf
+import com.crazyman28.musicapp.ui.common.trackTextInputFocus
 import com.crazyman28.musicapp.ui.components.ActionSheet
 import com.crazyman28.musicapp.ui.components.Artwork
 import com.crazyman28.musicapp.ui.components.CircleIconButton
@@ -196,17 +199,17 @@ fun AskScreen(
             // Full hero while idle; a compact header once there's something to look at.
             AiHero(
                 compact = uiState.isLoading || recs != null,
-                engineLabel = (uiState.readiness as? AiReadiness.Ready)?.let { r -> if (r.engine == AiEngine.ON_DEVICE) r.modelName ?: "On-device" else "Mistral" },
+                engineLabel = (uiState.readiness as? AiReadiness.Ready)?.let { r -> if (r.engine == AiEngine.ON_DEVICE) r.modelName ?: "On-device" else r.provider?.shortName ?: "Cloud AI" },
                 onDevice = uiState.onDevice,
                 onEngineClick = { if (uiState.onDevice) navigator.openModels() else navigator.openSettings() },
                 onBack = onBack,
             )
         }
-        when (uiState.readiness) {
-            AiReadiness.MissingKey -> item(key = "key") {
+        when (val readiness = uiState.readiness) {
+            is AiReadiness.MissingKey -> item(key = "key") {
                 InfoBanner(
                     title = "Connect an AI provider",
-                    text = "Add your Mistral API key, or download a model to run AI offline on your phone.",
+                    text = AiProviderMessages.setupHint(readiness.provider, offerOnDevice = onDeviceAiSupported()),
                     icon = Icons.Rounded.Key,
                     tint = colors.warning,
                     modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
@@ -435,7 +438,7 @@ private fun AiHero(
                     )
                 }
                 Box(Modifier.size(28.dp).clip(Shapes.pill).background(colors.accentGradient), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(Spacing.sm))
                 Text("AI DISCOVERY", style = EyebrowStyle, color = colors.accentSecondary)
@@ -528,7 +531,7 @@ private fun PromptComposer(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, capitalization = KeyboardCapitalization.Sentences),
                 keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
                 maxLines = 5,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = Spacing.sm),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = Spacing.sm).trackTextInputFocus(),
                 decorationBox = { inner ->
                     Box {
                         if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = colors.textLow)
@@ -565,9 +568,9 @@ private fun SendButton(enabled: Boolean, loading: Boolean, onClick: () -> Unit) 
             if (isLoading) {
                 val spin = rememberInfiniteTransition(label = "sendSpin")
                 val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle })
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle })
             } else {
-                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (enabled) Color.White else colors.textLow)
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (enabled) colors.onAccent else colors.textLow)
             }
         }
     }
@@ -601,7 +604,7 @@ private fun AiThinking(onDevice: Boolean) {
                     style = Stroke(width = 4.dp.toPx()),
                 )
             }
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.accent, modifier = Modifier.size(26.dp))
         }
         Spacer(Modifier.height(Spacing.md))
         AnimatedContent(
@@ -708,10 +711,10 @@ private fun RecommendationCard(
                         .padding(4.dp)
                         .size(20.dp)
                         .clip(Shapes.pill)
-                        .background(Color.Black.copy(alpha = 0.6f)),
+                        .background(colors.mediaScrim.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = colors.onMedia)
                 }
             }
             Spacer(Modifier.width(Spacing.md))

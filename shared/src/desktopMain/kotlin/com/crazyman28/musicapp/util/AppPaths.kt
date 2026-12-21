@@ -39,6 +39,12 @@ class AppPaths(
     /** Home of the sync hub's identity, database and blobs when this computer hosts sync. */
     val hubDir: File get() = File(dataDir, "hub")
 
+    /** Downloaded and imported GGUF models for the built-in on-device AI. */
+    val modelsDir: File get() = File(dataDir, "models")
+
+    /** Where llama.cpp's native library is unpacked: the system temp folder may forbid running code. */
+    val nativeDir: File get() = File(dataDir, "native")
+
     /** Creates the data directory (owner-only on POSIX) and returns it. */
     fun createDataDir(): File = dataDir.ensureOwnerOnlyDirectory()
 
@@ -50,6 +56,16 @@ class AppPaths(
     fun createHubDir(): File {
         createDataDir()
         return hubDir.ensureOwnerOnlyDirectory()
+    }
+
+    fun createModelsDir(): File {
+        createDataDir()
+        return modelsDir.apply { mkdirs() }
+    }
+
+    fun createNativeDir(): File {
+        createDataDir()
+        return nativeDir.ensureOwnerOnlyDirectory()
     }
 
     fun createSecretsDir(): File {

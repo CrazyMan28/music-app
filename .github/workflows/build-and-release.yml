@@ -45,39 +45,39 @@ jobs:
 
       # App JVM unit tests (download tags, import status, local model helpers).
       - name: App unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:testDebugUnitTest --stacktrace
 
       # Shared KMP tests: ranking, Mistral JSON encoding, download dedupe, backup codecs.
       # commonTest is executed via the desktop JVM target (android host tests are not enabled).
       - name: Shared desktop unit tests
-        run: ./gradlew :shared:desktopTest --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :shared:desktopTest --stacktrace
 
       # Desktop module tests are display-free, so they run here on Linux as well as on Windows.
       - name: Desktop app unit tests
-        run: ./gradlew :desktopApp:test --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :desktopApp:test --stacktrace
 
       # The wire protocol and the sync hub. The hub tests run a real TLS server on a loopback port.
       - name: Sync protocol and relay unit tests
-        run: ./gradlew :syncprotocol:test :relay:test --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :syncprotocol:test :relay:test --stacktrace
 
       # Starts the installed relay and checks it with curl and openssl (independent of the Kotlin tests).
       - name: Relay smoke test
         run: |
-          ./gradlew :relay:installDist --stacktrace
+          bash .github/scripts/gradle-retry.sh :relay:installDist --stacktrace
           bash relay/scripts/smoke.sh relay/build/install/musicapp-relay
 
       # The installer people run on a server, against a fake GitHub API and the real tarball. Needs root
       # (the installer insists) but only touches a temp directory; PATH is passed on so sudo finds Java.
       - name: Relay installer test
         run: |
-          ./gradlew :relay:distTar --stacktrace
+          bash .github/scripts/gradle-retry.sh :relay:distTar --stacktrace
           for script in relay/install.sh relay/packaging/*.sh relay/scripts/*.sh desktopApp/packaging/linux/*.sh; do
             bash -n "$script" && echo "syntax ok: $script"
           done
           sudo env "PATH=$PATH" bash relay/scripts/test-install.sh relay/build/distributions/musicapp-relay-*.tar.gz
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:assembleDebug --stacktrace
 
       - name: Upload APK build artifact
         # Convenience copy only (releases attach the APK themselves) - don't fail CI when the
@@ -88,6 +88,116 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 3
+
+  # Runs the real APK on an emulator: launches it in light and dark mode, opens Settings and switches
+  # Discord sharing on in a build without Discord's SDK. Fails on any crash; screenshots are uploaded.
+  android-emulator:
+    name: Android emulator smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Install Android SDK platform 37
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+
+      - name: Build debug APK for the emulator
+        run: bash .github/scripts/gradle-retry.sh :app:assembleDebug -PextraAbi=x86_64 --stacktrace
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash .github/scripts/android-smoke.sh
+
+      - name: Upload emulator screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-screenshots
+          path: android-smoke/*.png
+          retention-days: 14
+
+  # Android with Discord Rich Presence compiled in. Discord's SDK isn't redistributable, so it comes
+  # from a private repository (docs/discord-setup.md); without the DISCORD_SDK_TOKEN secret this job
+  # only says so and passes.
+  android-discord-sdk:
+    name: Android build with Discord SDK
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test the CI scripts
+        run: |
+          bash .github/scripts/test-fetch-discord-sdk.sh
+          bash .github/scripts/test-android-smoke.sh
+          bash .github/scripts/test-gradle-retry.sh
+
+      - name: Fetch Discord's Android SDK
+        env:
+          DISCORD_SDK_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
+          DISCORD_SDK_REPO: ${{ vars.DISCORD_SDK_REPO }}
+        run: bash .github/scripts/fetch-discord-sdk.sh
+
+      - name: Set up JDK 17
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK platform 37, NDK and CMake
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" > /dev/null || true
+
+      - name: Build debug APK with Discord
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        run: |
+          bash .github/scripts/gradle-retry.sh :app:assembleDebug --stacktrace
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'libmusicapp_discord.so' || { echo "::error::The APK has no Discord bridge"; exit 1; }
+
+      - name: Upload APK with Discord
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk-with-discord
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7
 
   # Creates the build-N release exactly once, pinned to the commit that was built. The platform
   # jobs below only attach assets to it, so they can no longer race to create the release and a
@@ -108,7 +218,7 @@ jobs:
           prerelease: true
           generate_release_notes: true
 
-  # Full release packaging only on mainline pushes (not on every PR).
+  # The release APK only on mainline pushes (the test job already builds and uploads it for PRs).
   release-android:
     name: Release Android APK
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -136,8 +246,17 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      # Releases get Discord Rich Presence when this repository can reach Discord's SDK.
+      - name: Fetch Discord's Android SDK
+        env:
+          DISCORD_SDK_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
+          DISCORD_SDK_REPO: ${{ vars.DISCORD_SDK_REPO }}
+        run: |
+          bash .github/scripts/fetch-discord-sdk.sh
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1" > /dev/null || true
+
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :app:assembleDebug --stacktrace
 
       - name: Add APK to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -149,9 +268,13 @@ jobs:
           files: app/build/outputs/apk/debug/*.apk
           fail_on_unmatched_files: true
 
+  # Packaging runs on pull requests too, so installer/branding breakage shows up before merging; only
+  # attaching to the release needs a push. prepare-release is skipped on PRs, hence the explicit if.
   build-windows:
     name: Windows package
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
     needs: [test, prepare-release]
     runs-on: windows-latest
     steps:
@@ -202,6 +325,19 @@ jobs:
             throw "The bundled VLC runtime is incomplete."
           }
 
+      - name: Bundle the Visual C++ runtime for local AI
+        shell: pwsh
+        run: |
+          # llama.cpp's jllama.dll needs these; vcomp140.dll (OpenMP) is missing on most PCs. They
+          # are Microsoft's redistributable files; WindowsRuntimeDlls loads them before jllama.dll.
+          $target = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/windows/vcruntime'
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') {
+            $source = Join-Path $env:SystemRoot "System32\$dll"
+            if (!(Test-Path -LiteralPath $source)) { throw "$dll is not on this runner" }
+            Copy-Item -LiteralPath $source -Destination $target -Force
+          }
+
       - name: Run Windows desktop unit tests
         run: .\gradlew.bat :desktopApp:test --stacktrace
 
@@ -240,6 +376,116 @@ jobs:
           $portableArchive = Join-Path $portableDirectory "MusicApp-$appVersion-windows-x64.zip"
           Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
 
+      # The things that make Windows show "MusicApp" with its icon instead of a generic Java app.
+      # Every check reads the build outputs; nothing is installed on the runner.
+      - name: Verify Windows branding
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          $failures = [System.Collections.Generic.List[string]]::new()
+          function Check([bool] $ok, [string] $what) {
+            if ($ok) { Write-Host "ok:   $what" } else { Write-Host "FAIL: $what"; $failures.Add($what) }
+          }
+
+          # Share of pixels in the logo's orange (#EF5311) or dark paper (#1D1712). Java's default icon has few.
+          function LogoShare([System.Drawing.Icon] $icon) {
+            $bitmap = $icon.ToBitmap()
+            $logo = 0
+            for ($x = 0; $x -lt $bitmap.Width; $x++) {
+              for ($y = 0; $y -lt $bitmap.Height; $y++) {
+                $p = $bitmap.GetPixel($x, $y)
+                if ($p.A -gt 200 -and (([math]::Abs($p.R - 0xEF) -lt 50 -and [math]::Abs($p.G - 0x53) -lt 50 -and $p.B -lt 80) -or ($p.R -lt 60 -and $p.G -lt 50 -and $p.B -lt 45))) { $logo++ }
+              }
+            }
+            return $logo / ($bitmap.Width * $bitmap.Height)
+          }
+
+          # --- app image (also the portable zip) ---
+          $appImage = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/compose/binaries/main-release/app/MusicApp'
+          $exe = Join-Path $appImage 'MusicApp.exe'
+          Check (Test-Path -LiteralPath $exe) "app image launcher is MusicApp.exe"
+          $rootJava = Get-ChildItem -LiteralPath $appImage -File -Filter 'java*.exe' -ErrorAction SilentlyContinue
+          Check ($null -eq $rootJava) "no java.exe/javaw.exe next to the launcher"
+          if (Test-Path -LiteralPath $exe) {
+            $info = (Get-Item -LiteralPath $exe).VersionInfo
+            Write-Host "MusicApp.exe: FileDescription='$($info.FileDescription)' ProductName='$($info.ProductName)' CompanyName='$($info.CompanyName)'"
+            # Task Manager lists the process by FileDescription.
+            Check ($info.FileDescription -eq 'MusicApp') "MusicApp.exe FileDescription is 'MusicApp'"
+            $share = LogoShare ([System.Drawing.Icon]::ExtractAssociatedIcon($exe))
+            Write-Host ("MusicApp.exe icon: {0:P0} MusicApp logo (orange/dark)" -f $share)
+            Check ($share -gt 0.3) "MusicApp.exe embeds the MusicApp icon, not Java's"
+            # console = false: the launcher must be a GUI program (PE subsystem 2), or a console
+            # window opens next to the app.
+            $bytes = [System.IO.File]::ReadAllBytes($exe)
+            $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
+            $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 0x5C)
+            Check ($subsystem -eq 2) "MusicApp.exe is a GUI program (subsystem $subsystem)"
+          }
+
+          # --- local AI: the Visual C++ runtime llama.cpp needs ships with the app ---
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') {
+            Check (Test-Path -LiteralPath (Join-Path $appImage "app\resources\vcruntime\$dll")) "app image bundles $dll for local AI"
+          }
+
+          # --- MSI: shortcuts start MusicApp.exe, and upgrades still find existing installs ---
+          $msi = Get-ChildItem -Path 'desktopApp/build/compose/binaries/main-release/msi/*.msi' | Select-Object -First 1
+          Check ($null -ne $msi) "an MSI was built"
+          if ($null -ne $msi) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($msi.FullName, 0))
+            function Query([string] $sql, [int] $columns) {
+              $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @($sql))
+              $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+              $rows = @()
+              while ($true) {
+                $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+                if ($null -eq $record) { break }
+                # A plain [int] per column: ForEach-Object's $_ reaches COM wrapped in a PSObject,
+                # which Windows Installer rejects with DISP_E_TYPEMISMATCH.
+                $row = @()
+                for ([int] $i = 1; $i -le $columns; $i++) {
+                  $row += [string] $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, [object[]] @($i))
+                }
+                $rows += , $row
+              }
+              $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+              return , $rows
+            }
+            function Property([string] $name) {
+              $rows = Query "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = '$name'" 1
+              if ($rows.Count -gt 0) { return $rows[0][0] } else { return $null }
+            }
+            Check ((Property 'ProductName') -eq 'MusicApp') "MSI ProductName is MusicApp"
+            $upgradeCode = (Property 'UpgradeCode') -replace '[{}]', ''
+            Check ($upgradeCode -eq '8F2B6B2E-6C1A-4E7A-9C3A-2A1E6F7D9B10') "MSI UpgradeCode unchanged ($upgradeCode)"
+            Check ($null -ne (Property 'ARPPRODUCTICON')) "MSI has an Add/Remove Programs icon"
+
+            $shortcuts = Query 'SELECT `Name`, `Target` FROM `Shortcut`' 2
+            Check ($shortcuts.Count -gt 0) "MSI creates shortcuts ($($shortcuts.Count))"
+            foreach ($shortcut in $shortcuts) {
+              $name = ($shortcut[0] -split '\|')[-1]
+              $target = $shortcut[1]
+              $fileName = $null
+              if ($target -match '^\[#(.+)\]$') {
+                $files = Query "SELECT ``FileName`` FROM ``File`` WHERE ``File`` = '$($Matches[1])'" 1
+                if ($files.Count -gt 0) { $fileName = ($files[0][0] -split '\|')[-1] }
+              }
+              Check ($fileName -eq 'MusicApp.exe') "shortcut '$name' starts MusicApp.exe (target $target -> $fileName)"
+            }
+            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($database) | Out-Null
+            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
+          }
+
+          # The EXE installer's own icon is informational: it is jpackage's wrapper around the MSI.
+          $setup = Get-ChildItem -Path 'desktopApp/build/compose/binaries/main-release/exe/*.exe' | Select-Object -First 1
+          if ($null -ne $setup) {
+            Write-Host ("EXE installer icon: {0:P0} MusicApp logo (orange/dark)" -f (LogoShare ([System.Drawing.Icon]::ExtractAssociatedIcon($setup.FullName))))
+          }
+
+          if ($failures.Count -gt 0) { throw "$($failures.Count) Windows branding check(s) failed" }
+          Write-Host 'all Windows branding checks passed'
+
       - name: Upload Windows installers
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -252,6 +498,7 @@ jobs:
             desktopApp/build/portable/*.zip
 
       - name: Add Windows installers to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -266,7 +513,9 @@ jobs:
 
   build-linux:
     name: Linux packages
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
     needs: [test, prepare-release]
     runs-on: ubuntu-latest
     steps:
@@ -301,7 +550,7 @@ jobs:
       # packageReleaseDeb is finalized by patchDebDepends (portable Depends + VLC);
       # packageReleaseRpm builds from the app image with packaging/linux/musicapp.spec.
       - name: Package Linux desktop app
-        run: ./gradlew :desktopApp:createReleaseDistributable :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :desktopApp:createReleaseDistributable :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm --stacktrace
 
       - name: Verify Linux packages
         run: bash desktopApp/packaging/linux/verify-packages.sh desktopApp/build/compose/binaries/main-release
@@ -328,6 +577,7 @@ jobs:
             desktopApp/build/portable/*.tar.gz
 
       - name: Add Linux packages to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -364,7 +614,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build the relay distribution
-        run: ./gradlew :relay:distTar --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :relay:distTar --stacktrace
 
       # install.sh refuses a release without this file: it is how a server checks what it downloaded.
       - name: Write the checksum
@@ -432,7 +682,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build the relay
-        run: ./gradlew :relay:installDist --stacktrace
+        run: bash .github/scripts/gradle-retry.sh :relay:installDist --stacktrace
 
       # QEMU only runs the Dockerfile's short RUN step for the other architecture; the jars are the same.
       - name: Set up QEMU

@@ -1,4 +1,5 @@
 [versions]
+androidxBrowser = "1.9.0"
 agp = "9.4.1"
 kotlin = "2.3.21"
 ksp = "2.3.12"
@@ -27,12 +28,18 @@ coroutines = "1.10.2"
 koin = "4.2.2"
 ktor = "3.6.0"
 vlcj = "4.12.1"
+# llama.cpp for on-device AI on Windows/Linux; the jar bundles the CPU natives for both.
+javaLlamaCpp = "4.2.0"
+# The JNA that vlcj 4.12 brings; the desktop app calls Win32/WinRT through the same copy.
+jna = "5.16.0"
+dbusJava = "5.1.1"
 zxing = "3.5.4"
 slf4j = "2.0.17"
 codeScanner = "16.1.0"
 compose-multiplatform = "1.12.1"
 
 [libraries]
+androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "androidxBrowser" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
@@ -97,7 +104,13 @@ ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref =
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
+java-llama-cpp = { group = "de.kherud", name = "llama", version.ref = "javaLlamaCpp" }
+jna-jpms = { group = "net.java.dev.jna", name = "jna-jpms", version.ref = "jna" }
+jna-platform-jpms = { group = "net.java.dev.jna", name = "jna-platform-jpms", version.ref = "jna" }
+dbus-java-core = { group = "com.github.hypfvieh", name = "dbus-java-core", version.ref = "dbusJava" }
+dbus-java-transport-native-unixsocket = { group = "com.github.hypfvieh", name = "dbus-java-transport-native-unixsocket", version.ref = "dbusJava" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
 ktor-server-netty = { group = "io.ktor", name = "ktor-server-netty", version.ref = "ktor" }

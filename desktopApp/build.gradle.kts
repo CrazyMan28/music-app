@@ -41,13 +41,28 @@ dependencies {
     implementation(libs.koin.compose.viewmodel)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.okhttp.core)
+    // Windows media overlay (SMTC), media-key hook and audio-session watching go through Win32/WinRT.
+    implementation(libs.jna.jpms)
+    implementation(libs.jna.platform.jpms)
+    // MPRIS on Linux: media keys, the GNOME/KDE media widget and "another player started".
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.transport.native.unixsocket)
+    // Shell32 for the Windows taskbar identity (WindowsIdentity.kt). vlcj in :shared already ships
+    // these exact artifacts at runtime; declaring them puts the API on the compile classpath.
+    implementation("net.java.dev.jna:jna-jpms:5.16.0")
+    implementation("net.java.dev.jna:jna-platform-jpms:5.16.0")
 
     testImplementation(kotlin("test"))
+    // Semantics-level tests of the desktop shell (sidebar, player bar, mini player, drop overlay).
+    testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation(libs.kotlinx.coroutines.test)
     // Decodes the QR code the app draws, to prove a phone could scan it.
     testImplementation(libs.zxing.core)
     // shared keeps NewPipeExtractor as implementation; tests that exercise JS decryption need it.
     testImplementation(libs.newpipe.extractor)
 }
+
+val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 
 compose.desktop {
     application {
@@ -59,10 +74,15 @@ compose.desktop {
             // no TargetFormat.Rpm: jpackage's RPM can't declare dependencies, so the RPM is built by
             // the packageReleaseRpm task below from packaging/linux/musicapp.spec instead.
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
+            // Also the launcher's file name: MusicApp.exe on Windows, bin/MusicApp on Linux.
             packageName = "MusicApp"
             packageVersion = providers.gradleProperty("appVersion").get()
             vendor = "CrazyMan28"
-            description = "Describe a song and MusicApp finds, downloads and plays it"
+            copyright = "Copyright (c) CrazyMan28"
+            // jpackage writes the description into MusicApp.exe's FileDescription, and that is the
+            // name Task Manager, the taskbar's jump list and "Open with" show for the process. So on
+            // Windows it is just the app name; elsewhere it is the package summary.
+            description = if (isWindowsHost) "MusicApp" else "Describe a song and MusicApp finds, downloads and plays it"
             // jlink only ships modules it can prove are needed. NewPipeExtractor runs YouTube
             // signature/nsig decryption through Mozilla Rhino, which needs jdk.dynalink at
             // runtime - without it, some songs fail with NoClassDefFoundError while others
@@ -83,15 +103,30 @@ compose.desktop {
                 "jdk.dynalink",
                 // Named by suggestRuntimeModules once the sync hub (Ktor/Netty) is on the classpath.
                 "jdk.jfr",
+                // Total RAM for the Models screen's "may be too big for this computer" hint
+                // (com.sun.management); without it the hint is simply left out.
+                "jdk.management",
+                // dbus-java reads the user id for D-Bus authentication from
+                // com.sun.security.auth.module.UnixSystem. Without this module the packaged app has
+                // no MPRIS, so Linux media keys and desktop media widgets do nothing.
+                "jdk.security.auth",
                 "jdk.unsupported",
             )
             windows {
+                // Embedded in MusicApp.exe (window, taskbar, Explorer), the installers and the Start
+                // menu/desktop shortcuts. Regenerate with packaging/icons/generate-icons.py.
+                iconFile.set(layout.projectDirectory.file("packaging/icons/MusicApp.ico"))
                 menuGroup = "MusicApp"
                 shortcut = true
+                dirChooser = true
                 perUserInstall = true
+                console = false
+                // Never change: it is how the MSI recognises (and upgrades) an existing install.
                 upgradeUuid = "8f2b6b2e-6c1a-4e7a-9c3a-2a1e6f7d9b10"
             }
             linux {
+                // Lands in the app image as lib/MusicApp.png; the menu entries point at it.
+                iconFile.set(layout.projectDirectory.file("packaging/icons/MusicApp.png"))
                 // Debian package names must be lowercase.
                 packageName = "musicapp"
                 // jpackage renders this as "Maintainer: <vendor> <debMaintainer>", so it is the bare address.

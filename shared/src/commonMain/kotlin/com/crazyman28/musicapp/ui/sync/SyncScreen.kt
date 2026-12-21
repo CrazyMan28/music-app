@@ -321,7 +321,7 @@ private fun SyncSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         checked = checked,
         onCheckedChange = onCheckedChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
+            checkedThumbColor = MusicTheme.colors.onAccent,
             checkedTrackColor = colors.accent,
             uncheckedThumbColor = colors.textMedium,
             uncheckedTrackColor = colors.surfaceHighest,

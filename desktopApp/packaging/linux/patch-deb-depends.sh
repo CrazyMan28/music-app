@@ -6,13 +6,14 @@
 #     Debian 12 and Ubuntu 22.04 do not have, so the package would not install there. Every
 #     "<name>t64" becomes the alternative "<name>t64 | <name>".
 #  2. Compose does not expose jpackage's --linux-package-deps, so the VLC runtime that playback
-#     needs (libVLC and the base plugins that decode AAC/M4A) is added here.
+#     needs (libVLC and the base plugins that decode AAC/M4A) is added here, and so is libgomp1
+#     (GCC's OpenMP runtime), which the built-in on-device AI engine (llama.cpp) links against.
 #
 # Usage: patch-deb-depends.sh <directory containing .deb files>
 set -euo pipefail
 
 dir="${1:?usage: $0 <directory containing .deb files>}"
-extra="libvlc5, vlc-plugin-base"
+extra="libvlc5, vlc-plugin-base, libgomp1"
 
 shopt -s nullglob
 debs=("$dir"/*.deb)

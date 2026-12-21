@@ -63,6 +63,13 @@ class AppPathsTest {
     }
 
     @Test
+    fun `on-device models and the AI engine's native library live inside the data directory`() {
+        val paths = AppPaths(os = "Windows 11", home = "C:/Users/me", env = { null })
+        assertEquals(File(paths.dataDir, "models"), paths.modelsDir)
+        assertEquals(File(paths.dataDir, "native"), paths.nativeDir)
+    }
+
+    @Test
     fun `owner only helpers never leave secrets readable by others on POSIX`() {
         val root = Files.createTempDirectory("music-app-paths").toFile()
         try {

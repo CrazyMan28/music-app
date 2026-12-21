@@ -26,6 +26,12 @@ cfg="$app/lib/app/MusicApp.cfg"
 if grep -q 'navigation-compose-jvmstubs' "$cfg"; then fail "launcher config contains the Android/common navigation stub"; else pass "no navigation stub in launcher config"; fi
 check "launcher config has the Swing coroutine dispatcher" grep -q 'kotlinx-coroutines-swing' "$cfg"
 
+# --- branding -----------------------------------------------------------------------------------
+# jpackage copies nativeDistributions.linux.iconFile here; both menu entries point at this path.
+check "app image ships the MusicApp icon" test -s "$app/lib/MusicApp.png"
+here="$(cd "$(dirname "$0")" && pwd)"
+check "menu entry uses the MusicApp icon" grep -qx 'Icon=/opt/musicapp/lib/MusicApp.png' "$here/musicapp.desktop"
+
 # --- .deb ---------------------------------------------------------------------------------------
 shopt -s nullglob
 debs=("$root"/deb/*.deb)
@@ -39,6 +45,7 @@ if [ ${#debs[@]} -ge 1 ]; then
   bare_t64="$(echo "$depends" | tr ',' '\n' | sed 's/^ *//' | grep 't64' | grep -v '|' || true)"
   [ -z "$bare_t64" ] && pass "deb has no t64-only dependency" || fail "deb has t64-only dependencies: $bare_t64"
   check "deb ships the launcher" bash -c "dpkg-deb -c '$deb' | grep -q ' ./opt/musicapp/bin/MusicApp\$'"
+  check "deb ships the icon" bash -c "dpkg-deb -c '$deb' | grep -q ' ./opt/musicapp/lib/MusicApp.png\$'"
 fi
 
 # --- .rpm ---------------------------------------------------------------------------------------
@@ -54,7 +61,7 @@ if [ ${#rpms[@]} -ge 1 ]; then
   [ "$(rpm -qp --recommends "$rpmfile")" = "vlc" ] && pass "rpm recommends vlc" || fail "rpm does not recommend vlc"
   echo "$requires" | grep -qx 'vlc' && fail "rpm hard-requires vlc" || pass "rpm does not hard-require vlc"
   listing="$(rpm -qpl "$rpmfile")"
-  for path in /opt/musicapp/bin/MusicApp /usr/bin/musicapp /usr/share/applications/musicapp.desktop; do
+  for path in /opt/musicapp/bin/MusicApp /opt/musicapp/lib/MusicApp.png /usr/bin/musicapp /usr/share/applications/musicapp.desktop; do
     echo "$listing" | grep -qx "$path" && pass "rpm ships $path" || fail "rpm does not ship $path"
   done
 fi

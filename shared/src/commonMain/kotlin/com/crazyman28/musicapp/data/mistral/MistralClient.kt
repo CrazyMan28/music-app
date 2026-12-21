@@ -2,6 +2,7 @@ package com.crazyman28.musicapp.data.mistral
 
 import com.crazyman28.musicapp.data.model.AiRecommendations
 import com.crazyman28.musicapp.data.model.SongQuery
+import com.crazyman28.musicapp.data.settings.AiProvider
 import com.crazyman28.musicapp.util.NetworkResult
 
 internal const val SONG_QUERY_SYSTEM_PROMPT = """
@@ -35,8 +36,12 @@ Respond with ONLY a JSON object (no prose, no markdown fences):
 - Don't repeat an artist more than twice unless the user asked for a specific artist.
 """
 
-/** Talks to the Mistral chat-completions API. Concrete implementation lives in jvmCommonMain
- * (it uses Ktor's OkHttp engine, shared with NewPipeExtractor/the raw download client). */
+/**
+ * Talks to an OpenAI-compatible chat-completions API: Mistral, OpenRouter or a local server
+ * (Ollama / LM Studio), whichever Settings > AI provider selects (see [AiEndpoints]). The name is
+ * historical - Mistral was the only provider at first. The implementation lives in jvmCommonMain
+ * (it uses Ktor's OkHttp engine, shared with NewPipeExtractor/the raw download client).
+ */
 interface MistralClient {
     suspend fun resolveSongQuery(userText: String): NetworkResult<SongQuery>
 
@@ -53,8 +58,18 @@ interface MistralClient {
     ): NetworkResult<ChatMessage>
 
     /**
-     * Verifies [apiKey] (which may be unsaved) by listing models. Returns the chat-capable model
-     * ids on success so Settings can offer them in the model picker.
+     * Verifies a value the user typed (which may be unsaved) for [provider]: an API key for Mistral
+     * and OpenRouter, a server URL for the local server. On success returns the models it can use,
+     * best choice first for OpenRouter (free models) and the local server, so Settings can offer them
+     * in the model picker.
      */
-    suspend fun testKey(apiKey: String): NetworkResult<List<String>>
+    suspend fun testConnection(provider: AiProvider, keyOrUrl: String): NetworkResult<AiConnectionInfo>
 }
+
+/** What a successful connection test found. */
+data class AiConnectionInfo(
+    /** Usable model ids, in the order the picker should show them. */
+    val models: List<String>,
+    /** How many of [models] cost nothing (OpenRouter only; they come first). */
+    val freeModelCount: Int? = null,
+)

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Merged into the app only when the build has Discord's Social SDK (see app/build.gradle.kts and
+    docs/discord-setup.md). Discord's sign-in opens the Discord app, or a browser, and returns here on
+    discord-<APP_ID>:/authorize/callback - the exact redirect registered in the Developer Portal.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="com.discord.socialsdk.AuthenticationActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="discord-${discordAppId}" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,5 +1,8 @@
 <resources>
     <color name="purple_primary">#FF8B5CF6</color>
-    <color name="black">#FF0C0B12</color>
+    <!-- The logo's dark paper; regenerate the icons with desktopApp/packaging/icons/generate-icons.py. -->
+    <color name="ic_launcher_background">#FF1D1712</color>
+    <!-- Matches the Compose light background (LightPalette.Paper1). -->
+    <color name="window_background">#FFFFFFFF</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

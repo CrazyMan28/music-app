@@ -12,4 +12,6 @@ class AndroidOnDeviceAiEngine(
     override val activeModel: StateFlow<InstalledModel?> get() = localModels.activeModel
     override suspend fun generate(model: InstalledModel, system: String, user: String): String =
         localLlm.generate(model, system, user)
+
+    override fun unload() = localLlm.unload()
 }

@@ -1,5 +1,12 @@
 package com.crazyman28.musicapp.ui.settings
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import com.crazyman28.musicapp.data.settings.ThemeMode
+import com.crazyman28.musicapp.ui.components.PillChip
 import com.crazyman28.musicapp.util.todayDateString
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -32,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -93,10 +102,14 @@ import com.crazyman28.musicapp.ui.components.ProgressRing
 import com.crazyman28.musicapp.ui.components.GradientButton
 import com.crazyman28.musicapp.ui.components.InfoBanner
 import com.crazyman28.musicapp.ui.components.LargeHeader
+import com.crazyman28.musicapp.ui.components.PillChip
 import com.crazyman28.musicapp.ui.components.TonalButton
 import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.data.settings.AiEngine
+import com.crazyman28.musicapp.data.settings.AiProvider
+import com.crazyman28.musicapp.data.mistral.AiEndpoints
 import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
+import com.crazyman28.musicapp.data.ai.thisDeviceNoun
 import com.crazyman28.musicapp.ui.shell.LocalAppNavigator
 import com.crazyman28.musicapp.data.sync.SyncController
 import com.crazyman28.musicapp.ui.shell.LocalBottomChromePadding
@@ -116,6 +129,7 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accent by viewModel.accent.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val backdrop by viewModel.artworkBackdrop.collectAsStateWithLifecycle()
     val aiEngine by viewModel.aiEngine.collectAsStateWithLifecycle()
     val localModel by viewModel.activeLocalModel.collectAsStateWithLifecycle()
@@ -125,6 +139,7 @@ fun SettingsScreen(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val colors = MusicTheme.colors
+    val platformSection = LocalPlatformSettingsSection.current
 
     fun toast(text: String) = scope.launch { snackbar.showSnackbar(text) }
 
@@ -160,6 +175,7 @@ fun SettingsScreen(
         // ---- AI engine -----------------------------------------------------------------------
         if (onDeviceAiSupported()) {
         item(key = "engine") {
+            val aiProvider by viewModel.aiProvider.collectAsStateWithLifecycle()
             SettingsSection(title = "AI engine") {
                 AiEngine.entries.forEachIndexed { i, option ->
                     if (i > 0) Hairline()
@@ -167,8 +183,8 @@ fun SettingsScreen(
                         icon = if (option == AiEngine.CLOUD) Icons.Rounded.Cloud else Icons.Rounded.WifiOff,
                         title = option.label,
                         subtitle = when (option) {
-                            AiEngine.CLOUD -> "Best answers · needs internet and the API key below"
-                            AiEngine.ON_DEVICE -> localModel?.let { "Offline on your phone · ${it.name}" } ?: "Offline on your phone · no model yet"
+                            AiEngine.CLOUD -> "Best answers · uses ${aiProvider.label} below"
+                            AiEngine.ON_DEVICE -> localModel?.let { "Offline on this $thisDeviceNoun · ${it.name}" } ?: "Offline on this $thisDeviceNoun · no model yet"
                         },
                         onClick = { viewModel.setAiEngine(option) },
                         trailing = { EngineRadio(selected = aiEngine == option) },
@@ -188,36 +204,136 @@ fun SettingsScreen(
 
         // ---- AI provider ---------------------------------------------------------------------
         item(key = "ai") {
+            val aiProvider by viewModel.aiProvider.collectAsStateWithLifecycle()
             SettingsSection(title = "AI provider") {
-                ProviderHeader(
-                    icon = Icons.Rounded.AutoAwesome,
-                    name = "Mistral AI",
-                    description = "Powers AI discovery and “Name that song” when the engine is set to Cloud.",
-                    configured = uiState.savedMistralKey.isNotBlank(),
-                    configuredLabel = "Connected",
-                    missingLabel = "Not set up",
-                )
-                KeyEditor(
-                    label = "API key",
-                    placeholder = "Paste your Mistral key",
-                    value = uiState.mistralApiKey,
-                    onValueChange = viewModel::onMistralKeyChanged,
-                    dirty = uiState.mistralDirty,
-                    configured = uiState.savedMistralKey.isNotBlank(),
-                    test = uiState.mistralTest,
-                    onSave = {
-                        viewModel.saveMistralKey(); focusManager.clearFocus(); toast(if (uiState.mistralApiKey.isBlank()) "Mistral key removed" else "Mistral key saved")
-                    },
-                    onTest = { focusManager.clearFocus(); viewModel.testMistral() },
-                    onRemove = { viewModel.removeMistralKey(); toast("Mistral key removed") },
-                    helper = "Get one at console.mistral.ai → API keys.",
-                )
-                Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
-                ModelPicker(
-                    selected = uiState.mistralModel,
-                    options = uiState.availableModels,
-                    onSelect = { viewModel.onMistralModelChanged(it); toast("Model set to $it") },
-                )
+                viewModel.availableProviders.forEachIndexed { i, option ->
+                    if (i > 0) Hairline()
+                    SettingsRow(
+                        icon = option.icon,
+                        title = option.label,
+                        subtitle = when (option) {
+                            AiProvider.MISTRAL -> "Fast and accurate · needs an API key"
+                            AiProvider.OPENROUTER -> "Many AI models, several of them free · one API key"
+                            AiProvider.LOCAL_SERVER -> "Runs on this computer · free, private, no key"
+                        },
+                        onClick = { viewModel.setAiProvider(option) },
+                        trailing = { EngineRadio(selected = aiProvider == option) },
+                    )
+                }
+                Box(Modifier.padding(top = Spacing.xs).fillMaxWidth().height(1.dp).background(colors.hairline))
+                when (aiProvider) {
+                    AiProvider.MISTRAL -> {
+                        ProviderHeader(
+                            icon = AiProvider.MISTRAL.icon,
+                            name = "Mistral AI",
+                            description = "Powers AI discovery, “Name that song” and library chat.",
+                            configured = uiState.savedMistralKey.isNotBlank(),
+                            configuredLabel = "Connected",
+                            missingLabel = "Not set up",
+                        )
+                        KeyEditor(
+                            label = "API key",
+                            placeholder = "Paste your Mistral key",
+                            value = uiState.mistralApiKey,
+                            onValueChange = viewModel::onMistralKeyChanged,
+                            dirty = uiState.mistralDirty,
+                            configured = uiState.savedMistralKey.isNotBlank(),
+                            test = uiState.mistralTest,
+                            onSave = {
+                                viewModel.saveMistralKey(); focusManager.clearFocus(); toast(if (uiState.mistralApiKey.isBlank()) "Mistral key removed" else "Mistral key saved")
+                            },
+                            onTest = { focusManager.clearFocus(); viewModel.testMistral() },
+                            onRemove = { viewModel.removeMistralKey(); toast("Mistral key removed") },
+                            helper = "Get one at console.mistral.ai → API keys. API use needs credit on your Mistral account; for free AI, pick OpenRouter.",
+                        )
+                        Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
+                        ModelPicker(
+                            selected = uiState.mistralModel,
+                            options = uiState.availableModels,
+                            onSelect = { viewModel.onMistralModelChanged(it); toast("Model set to $it") },
+                            hint = "Small is fastest, Large is the most accurate. Testing your key loads every model it can use.",
+                        )
+                    }
+                    AiProvider.OPENROUTER -> {
+                        ProviderHeader(
+                            icon = AiProvider.OPENROUTER.icon,
+                            name = "OpenRouter",
+                            description = "One key for hundreds of AI models. Models ending in “:free” cost nothing (they have a daily limit).",
+                            configured = uiState.savedOpenRouterKey.isNotBlank() && uiState.openRouterModel.isNotBlank(),
+                            configuredLabel = "Connected",
+                            missingLabel = "Not set up",
+                        )
+                        KeyEditor(
+                            label = "API key",
+                            placeholder = "Paste your OpenRouter key",
+                            value = uiState.openRouterApiKey,
+                            onValueChange = viewModel::onOpenRouterKeyChanged,
+                            dirty = uiState.openRouterDirty,
+                            configured = uiState.savedOpenRouterKey.isNotBlank(),
+                            test = uiState.openRouterTest,
+                            onSave = {
+                                viewModel.saveOpenRouterKey(); focusManager.clearFocus(); toast(if (uiState.openRouterApiKey.isBlank()) "OpenRouter key removed" else "OpenRouter key saved")
+                            },
+                            onTest = { focusManager.clearFocus(); viewModel.testOpenRouter() },
+                            onRemove = { viewModel.removeOpenRouterKey(); toast("OpenRouter key removed") },
+                            helper = "Sign up at openrouter.ai, then create a key at openrouter.ai/keys.",
+                        )
+                        Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
+                        ModelPicker(
+                            selected = uiState.openRouterModel.ifBlank { "Test your key to load models" },
+                            options = uiState.openRouterModelOptions,
+                            onSelect = { viewModel.onOpenRouterModelChanged(it); toast("Model set to $it") },
+                            hint = "Free models are listed first. Testing your key loads the current list and picks a free one if you haven't chosen.",
+                        )
+                    }
+                    AiProvider.LOCAL_SERVER -> {
+                        ProviderHeader(
+                            icon = AiProvider.LOCAL_SERVER.icon,
+                            name = "Local model",
+                            description = "Runs an AI model on this computer with Ollama or LM Studio. Free and private; slower on older PCs.",
+                            configured = uiState.localServerModel.isNotBlank(),
+                            configuredLabel = "Connected",
+                            missingLabel = "Not set up",
+                        )
+                        Row(
+                            Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            val server = AiEndpoints.normalizeBaseUrl(uiState.localServerUrl)
+                            PillChip(
+                                label = "Ollama",
+                                selected = server == AiEndpoints.OLLAMA_URL,
+                                onClick = { focusManager.clearFocus(); viewModel.useLocalServerPreset(AiEndpoints.OLLAMA_URL) },
+                            )
+                            PillChip(
+                                label = "LM Studio",
+                                selected = server == AiEndpoints.LM_STUDIO_URL,
+                                onClick = { focusManager.clearFocus(); viewModel.useLocalServerPreset(AiEndpoints.LM_STUDIO_URL) },
+                            )
+                        }
+                        KeyEditor(
+                            label = "Server address",
+                            placeholder = AiEndpoints.OLLAMA_URL,
+                            value = uiState.localServerUrl,
+                            onValueChange = viewModel::onLocalServerUrlChanged,
+                            dirty = uiState.localServerDirty,
+                            configured = false,
+                            test = uiState.localServerTest,
+                            onSave = { viewModel.saveLocalServerUrl(); focusManager.clearFocus(); toast("Server address saved") },
+                            onTest = { focusManager.clearFocus(); viewModel.testLocalServer() },
+                            onRemove = null,
+                            helper = "No server yet? Install Ollama from ollama.com/download, then run “ollama pull llama3.2” in a terminal.",
+                            secret = false,
+                        )
+                        Box(Modifier.padding(horizontal = Spacing.lg).fillMaxWidth().height(1.dp).background(colors.hairline))
+                        ModelPicker(
+                            selected = uiState.localServerModel.ifBlank { "Test the connection to load models" },
+                            options = uiState.localServerModelOptions,
+                            onSelect = { viewModel.onLocalServerModelChanged(it); toast("Model set to $it") },
+                            hint = "Bigger models answer better but slower. With Ollama, add more with “ollama pull <name>”.",
+                        )
+                    }
+                }
             }
         }
 
@@ -357,9 +473,46 @@ fun SettingsScreen(
             }
         }
 
+        platformSection?.let { section -> item(key = "platform") { section() } }
+
+        item(key = "discord") { DiscordSettingsSection() }
+
         // ---- Appearance ----------------------------------------------------------------------
         item(key = "appearance") {
             SettingsSection(title = "Appearance") {
+                Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RowIcon(Icons.Rounded.Contrast)
+                        Spacer(Modifier.width(Spacing.md))
+                        Column(Modifier.weight(1f)) {
+                            Text("Theme", style = MaterialTheme.typography.titleSmall, color = colors.textHigh)
+                            Text(
+                                if (themeMode == ThemeMode.SYSTEM) "Follows your device's light or dark setting" else themeMode.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMedium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Spacing.md))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        modifier = Modifier.padding(start = 48.dp).selectableGroup(),
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            PillChip(
+                                label = mode.label,
+                                selected = themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                icon = when (mode) {
+                                    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                    ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                    ThemeMode.DARK -> Icons.Rounded.DarkMode
+                                },
+                            )
+                        }
+                    }
+                }
+                Hairline()
                 Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RowIcon(Icons.Rounded.Palette)
@@ -387,7 +540,7 @@ fun SettingsScreen(
                             checked = backdrop,
                             onCheckedChange = viewModel::setArtworkBackdrop,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = colors.onAccent,
                                 checkedTrackColor = colors.accent,
                                 uncheckedThumbColor = colors.textMedium,
                                 uncheckedTrackColor = colors.surfaceHighest,
@@ -443,6 +596,13 @@ fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) 
     }
 }
 
+private val AiProvider.icon: ImageVector
+    get() = when (this) {
+        AiProvider.MISTRAL -> Icons.Rounded.AutoAwesome
+        AiProvider.OPENROUTER -> Icons.Rounded.Public
+        AiProvider.LOCAL_SERVER -> Icons.Rounded.Computer
+    }
+
 @Composable
 private fun EngineRadio(selected: Boolean) {
     val colors = MusicTheme.colors
@@ -453,7 +613,7 @@ private fun EngineRadio(selected: Boolean) {
             .then(if (selected) Modifier.background(colors.accent) else Modifier.border(2.dp, colors.textLow, Shapes.pill)),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MusicTheme.colors.onAccent, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -560,8 +720,9 @@ private fun KeyEditor(
     test: ConnectionTest,
     onSave: () -> Unit,
     onTest: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
     helper: String,
+    secret: Boolean = true,
 ) {
     val colors = MusicTheme.colors
     Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.lg)) {
@@ -570,7 +731,7 @@ private fun KeyEditor(
             onValueChange = onValueChange,
             label = label,
             placeholder = placeholder,
-            secret = true,
+            secret = secret,
             onImeAction = { if (dirty) onSave() },
         )
         Spacer(Modifier.height(Spacing.xs))
@@ -606,7 +767,7 @@ private fun KeyEditor(
                 loading = test is ConnectionTest.Running,
                 contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
             )
-            if (configured && !dirty) {
+            if (configured && !dirty && onRemove != null) {
                 Spacer(Modifier.weight(1f))
                 Text(
                     "Remove",
@@ -629,12 +790,12 @@ private fun TestLine(icon: ImageVector, text: String, color: Color) {
 }
 
 @Composable
-private fun ModelPicker(selected: String, options: List<String>, onSelect: (String) -> Unit) {
+private fun ModelPicker(selected: String, options: List<String>, onSelect: (String) -> Unit, hint: String) {
     Column(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.lg)) {
         SelectField(label = "Model", value = selected, options = options, onSelect = onSelect)
         Spacer(Modifier.height(Spacing.xs))
         Text(
-            "Small is fastest, Large is the most accurate. Testing your key loads every model it can use.",
+            hint,
             style = MaterialTheme.typography.bodySmall,
             color = MusicTheme.colors.textLow,
             modifier = Modifier.padding(start = Spacing.xs),
@@ -689,7 +850,7 @@ private fun SelectField(label: String, value: String, options: List<String>, onS
 
 @Composable
 private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () -> Unit) {
-    val ring by animateColorAsState(if (selected) Color.White else Color.Transparent, label = "swatchRing")
+    val ring by animateColorAsState(if (selected) MusicTheme.colors.textHigh else Color.Transparent, label = "swatchRing")
     Box(
         Modifier
             .size(44.dp)
@@ -697,7 +858,7 @@ private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () ->
             .border(2.dp, ring, CircleShape)
             .padding(4.dp)
             .clip(CircleShape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(option.primary, option.secondary)))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(option.primaryFor(MusicTheme.colors.isDark), option.secondaryFor(MusicTheme.colors.isDark))))
             .pressable(onClick = onClick, role = Role.RadioButton, pressedScale = 0.9f)
             .semantics {
                 contentDescription = "${option.label} accent"
@@ -705,7 +866,7 @@ private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () ->
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MusicTheme.colors.onAccent, modifier = Modifier.size(18.dp))
     }
 }
 

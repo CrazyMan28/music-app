@@ -15,7 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /**
- * Multi-turn library chat: persists every turn locally, calls Mistral with tools, executes
+ * Multi-turn library chat: persists every turn locally, calls the selected AI provider with tools, executes
  * library actions, and loops until the model returns a final assistant message.
  */
 class LibraryChatAssistant(
@@ -58,7 +58,7 @@ class LibraryChatAssistant(
                         result
                     } else {
                         // Mid tool-loop failure: close the turn so history stays API-valid.
-                        val text = "Something went wrong talking to Mistral: ${result.message}"
+                        val text = "Something went wrong: ${result.message}"
                         chatRepository.appendMessage(sessionId, role = "assistant", content = text)
                         NetworkResult.Success(TurnResult(text, usedTools, pendingConfirm))
                     }

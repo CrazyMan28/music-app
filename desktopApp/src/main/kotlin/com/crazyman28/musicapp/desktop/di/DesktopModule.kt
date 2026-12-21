@@ -1,13 +1,24 @@
 package com.crazyman28.musicapp.desktop.di
 
+import com.crazyman28.musicapp.presence.DiscordPresenceController
+import com.crazyman28.musicapp.presence.DiscordPresenceTransport
+import com.crazyman28.musicapp.presence.desktopDiscordTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.crazyman28.musicapp.data.ai.DesktopOnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.OnDeviceAiEngine
 import com.crazyman28.musicapp.data.ai.SongAi
+import com.crazyman28.musicapp.data.ai.totalRamGb
 import com.crazyman28.musicapp.data.aichat.LibraryChatAssistant
 import com.crazyman28.musicapp.data.aichat.LibraryChatToolExecutor
 import com.crazyman28.musicapp.data.backup.BackupRepository
 import com.crazyman28.musicapp.data.db.AppDatabase
 import com.crazyman28.musicapp.data.db.buildAppDatabase
+import com.crazyman28.musicapp.data.localai.DesktopLocalModelStore
+import com.crazyman28.musicapp.data.localai.LlamaCppBackend
+import com.crazyman28.musicapp.data.localai.LocalModelStore
+import com.crazyman28.musicapp.data.localimport.LocalLibraryImporter
 import com.crazyman28.musicapp.data.mistral.MistralClient
 import com.crazyman28.musicapp.data.mistral.MistralClientImpl
 import com.crazyman28.musicapp.data.network.AppHttpClient
@@ -33,6 +44,7 @@ import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
 import com.crazyman28.musicapp.playback.DesktopPlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackManager
+import com.crazyman28.musicapp.playback.VolumeControl
 import com.crazyman28.musicapp.ui.aichat.AiChatListViewModel
 import com.crazyman28.musicapp.ui.aichat.AiChatViewModel
 import com.crazyman28.musicapp.ui.ask.AskViewModel
@@ -41,10 +53,12 @@ import com.crazyman28.musicapp.ui.candidates.CandidatePickerViewModel
 import com.crazyman28.musicapp.ui.candidates.PendingSongQueryHolder
 import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.library.LibraryViewModel
+import com.crazyman28.musicapp.ui.models.ModelsViewModel
 import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.desktop.settings.DesktopSettings
 import com.crazyman28.musicapp.desktop.sync.SyncHostController
 import com.crazyman28.musicapp.sync.MusicLibraryPaths
 import com.crazyman28.musicapp.sync.SyncEngine
@@ -86,7 +100,7 @@ val desktopModule = module {
     single<KeyValueStore> { DesktopKeyValueStore() }
     single { AppPreferences(get()) }
     single<SecurePrefs> { DesktopSecurePrefs(appStorageDir()) }
-    single<MistralClient> { MistralClientImpl(get()) }
+    single<MistralClient> { MistralClientImpl(get(), get()) }
     single { NewPipeSearchSource() }
     single { NewPipeStreamResolver() }
     single<YouTubeSearchRepository> { YouTubeSearchRepositoryImpl(get()) }
@@ -99,9 +113,27 @@ val desktopModule = module {
     single<DownloadRepository> { DesktopDownloadRepository(get(), get(), get()) }
     single<SpotifyImportRepository> { DesktopSpotifyImportRepository(get(), get(), get(), get()) }
     single { BackupRepository(get(), get()) }
-    single<PlaybackManager> { DesktopPlaybackManager(get()) }
+    single { DesktopPlaybackManager(get()) }
+    single<PlaybackManager> { get<DesktopPlaybackManager>() }
+    single<VolumeControl> { get<DesktopPlaybackManager>() }
+    single { DesktopSettings(get()) }
+    // Drag-and-drop import: dropped songs land in the same music folder as downloads.
+    single { LocalLibraryImporter(get(), { AppPaths.default.createMusicDir() }) }
+    single<DiscordPresenceTransport> { desktopDiscordTransport() }
+    single {
+        DiscordPresenceController(
+            playback = get<PlaybackManager>().state,
+            preferences = get(),
+            transport = get(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
+    }
     single { PendingSongQueryHolder() }
-    single<OnDeviceAiEngine> { DesktopOnDeviceAiEngine() }
+    // Built-in on-device AI: GGUF models in the app data folder, run by llama.cpp.
+    single { DesktopLocalModelStore(AppPaths.default.createModelsDir(), get()) }
+    single<LocalModelStore> { get<DesktopLocalModelStore>() }
+    single { DesktopOnDeviceAiEngine(get<LocalModelStore>().activeModel, LlamaCppBackend(nativeDir = AppPaths.default.createNativeDir())) }
+    single<OnDeviceAiEngine> { get<DesktopOnDeviceAiEngine>() }
     single { SongAi(get(), get(), get(), get()) }
 
     viewModel { ArtistViewModel(get(), get(), get()) }
@@ -114,6 +146,7 @@ val desktopModule = module {
     viewModel { PlayerViewModel(get(), get(), get()) }
     viewModel { PlaylistDetailViewModel(get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { ModelsViewModel(get(), get(), get(), totalRamGb()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
 }
 

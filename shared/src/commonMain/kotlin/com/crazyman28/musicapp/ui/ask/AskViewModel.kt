@@ -140,7 +140,7 @@ class AskViewModel(
         }
     }
 
-    /** Bypass path for when Mistral is unavailable/rate-limited: user types title/artist directly. */
+    /** Bypass path for when the AI is unavailable/rate-limited: user types title/artist directly. */
     fun submitManual(title: String, artist: String, onReady: () -> Unit) {
         if (title.isBlank()) return
         val query = SongQuery(

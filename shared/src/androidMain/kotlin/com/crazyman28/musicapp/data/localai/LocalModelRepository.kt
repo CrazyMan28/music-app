@@ -11,6 +11,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.util.AndroidFileRef
+import com.crazyman28.musicapp.util.PlatformFileRef
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,51 +28,34 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-
-sealed interface ModelDownload {
-    val id: String
-    data class Running(override val id: String, val bytes: Long, val total: Long) : ModelDownload {
-        val fraction: Float? get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
-    }
-    data class Queued(override val id: String) : ModelDownload
-    data class Failed(override val id: String, val message: String) : ModelDownload
-}
-
-/** Progress of copying a model file the user picked into app storage. */
-data class ModelImport(val name: String, val bytes: Long, val total: Long)
-
-/** Sidecar stored next to custom models, since their file names say nothing reliable. */
-@Serializable
-internal data class CustomModelMeta(val name: String, val format: String, val maxTokens: Int = DEFAULT_MAX_TOKENS)
-
-internal const val DEFAULT_MAX_TOKENS = 1280
 
 class LocalModelRepository(
     private val context: Context,
     private val appPreferences: AppPreferences,
-) {
+) : LocalModelStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val workManager = WorkManager.getInstance(context)
 
     val modelsDir: File get() = File(context.filesDir, MODELS_DIR).apply { mkdirs() }
 
-    private val _installed = MutableStateFlow<List<InstalledModel>>(emptyList())
-    val installed: StateFlow<List<InstalledModel>> = _installed.asStateFlow()
+    override val runtime: ModelRuntime = ModelRuntime.MEDIAPIPE
+    override val catalog: List<LocalModelSpec> = LocalModelCatalog.mediaPipe
+    override val freeSpaceMargin: Long = FREE_SPACE_MARGIN
 
-    /** The model the AI screen will use; falls back to any installed model if the pick was deleted. */
-    val activeModel: StateFlow<InstalledModel?> = combine(_installed, appPreferences.activeLocalModel) { models, id ->
+    private val _installed = MutableStateFlow<List<InstalledModel>>(emptyList())
+    override val installed: StateFlow<List<InstalledModel>> = _installed.asStateFlow()
+
+    override val activeModel: StateFlow<InstalledModel?> = combine(_installed, appPreferences.activeLocalModel) { models, id ->
         models.firstOrNull { it.id == id } ?: models.firstOrNull()
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _import = MutableStateFlow<ModelImport?>(null)
-    val import: StateFlow<ModelImport?> = _import.asStateFlow()
+    override val import: StateFlow<ModelImport?> = _import.asStateFlow()
 
     private val dismissedFailures = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Running/queued/failed downloads by model id. Finished ones just show up in [installed]. */
-    val downloads: Flow<Map<String, ModelDownload>> = combine(
+    override val downloads: Flow<Map<String, ModelDownload>> = combine(
         workManager.getWorkInfosByTagFlow(ModelDownloadWorker.TAG),
         dismissedFailures,
     ) { infos, dismissed ->
@@ -100,17 +85,17 @@ class LocalModelRepository(
         refresh()
     }
 
-    fun refresh() {
+    override fun refresh() {
         scope.launch { _installed.value = scan() }
     }
 
     private fun scan(): List<InstalledModel> {
         val dir = modelsDir
-        val catalog = LocalModelCatalog.models.mapNotNull { spec ->
+        val catalog = LocalModelCatalog.mediaPipe.mapNotNull { spec ->
             val file = File(dir, spec.fileName)
             if (file.isFile) InstalledModel(spec.id, spec.name, file.absolutePath, spec.format, spec.maxTokens, custom = false) else null
         }
-        val catalogFiles = LocalModelCatalog.models.map { it.fileName }.toSet()
+        val catalogFiles = LocalModelCatalog.mediaPipe.map { it.fileName }.toSet()
         val custom = dir.listFiles().orEmpty()
             .filter { it.isFile && it.name !in catalogFiles && it.extension in MODEL_EXTENSIONS }
             .map { file ->
@@ -130,19 +115,18 @@ class LocalModelRepository(
         return catalog + custom
     }
 
-    fun setActive(id: String) = appPreferences.setActiveLocalModel(id)
+    override fun setActive(id: String) = appPreferences.setActiveLocalModel(id)
 
-    fun download(spec: LocalModelSpec) = enqueue(spec.id, spec.url, spec.fileName, spec.name, meta = null, expectedBytes = spec.sizeBytes)
+    override fun download(spec: LocalModelSpec) = enqueue(spec.id, spec.url, spec.fileName, spec.name, meta = null, expectedBytes = spec.sizeBytes)
 
     /** Downloads any MediaPipe `.task` / `.litertlm` bundle from a direct link. */
-    fun downloadFromUrl(url: String): String? {
+    override fun downloadFromUrl(url: String): String? {
         val clean = url.trim()
         val uri = runCatching { Uri.parse(clean) }.getOrNull()
         if (uri?.scheme !in setOf("http", "https") || uri?.host.isNullOrBlank()) return "That doesn't look like a web link."
         val fileName = uri!!.lastPathSegment?.substringAfterLast('/')?.let(::sanitizeFileName)
-        if (fileName == null || File(fileName).extension !in MODEL_EXTENSIONS) {
-            return "Link must point to a .task or .litertlm model file."
-        }
+        if (fileName == null) return "Link must point to a .task or .litertlm model file."
+        ModelFiles.fileProblem(fileName, runtime)?.let { return it }
         val meta = CustomModelMeta(name = File(fileName).nameWithoutExtension, format = ChatFormat.guessFromFileName(fileName).name)
         enqueue(fileName, clean, fileName, meta.name, meta, expectedBytes = 0L)
         return null
@@ -170,8 +154,7 @@ class LocalModelRepository(
         workManager.enqueueUniqueWork(uniqueName(id), ExistingWorkPolicy.REPLACE, request)
     }
 
-    /** Stops a download and throws away the partial file. */
-    fun cancel(id: String) {
+    override fun cancel(id: String) {
         workManager.cancelUniqueWork(uniqueName(id))
         val fileName = LocalModelCatalog.byId(id)?.fileName ?: id
         scope.launch {
@@ -180,19 +163,22 @@ class LocalModelRepository(
         }
     }
 
-    fun dismissFailure(id: String) {
+    override fun dismissFailure(id: String) {
         dismissedFailures.value = dismissedFailures.value + id
         workManager.pruneWork()
     }
 
-    fun delete(model: InstalledModel) {
-        scope.launch {
-            File(model.filePath).delete()
-            File(model.filePath + META_SUFFIX).delete()
-            if (appPreferences.activeLocalModel.value == model.id) appPreferences.setActiveLocalModel(null)
-            _installed.value = scan()
-        }
+    override suspend fun delete(model: InstalledModel): Boolean = withContext(Dispatchers.IO) {
+        val file = File(model.filePath)
+        if (!file.delete() && file.exists()) return@withContext false
+        File(model.filePath + META_SUFFIX).delete()
+        if (appPreferences.activeLocalModel.value == model.id) appPreferences.setActiveLocalModel(null)
+        _installed.value = scan()
+        true
     }
+
+    override suspend fun importFile(file: PlatformFileRef): String? =
+        importFile((file as AndroidFileRef).uri)
 
     /** Copies a model file picked with the system file picker into app storage. */
     suspend fun importFile(uri: Uri): String? = withContext(Dispatchers.IO) {
@@ -209,9 +195,7 @@ class LocalModelRepository(
             }
         }
         val fileName = sanitizeFileName(displayName ?: "model.task")
-        if (File(fileName).extension !in MODEL_EXTENSIONS) {
-            return@withContext "Pick a MediaPipe model file (.task or .litertlm)."
-        }
+        ModelFiles.fileProblem(fileName, runtime)?.let { return@withContext it }
         if (size > 0 && size + FREE_SPACE_MARGIN > modelsDir.usableSpace) {
             return@withContext "Not enough free space - this model needs ${formatBytes(size)}."
         }
@@ -258,15 +242,17 @@ class LocalModelRepository(
         }
     }
 
-    fun storageUsed(): Long = modelsDir.listFiles().orEmpty().sumOf { it.length() }
+    override fun storageUsed(): Long = modelsDir.listFiles().orEmpty().sumOf { it.length() }
 
-    fun freeSpace(): Long = modelsDir.usableSpace
+    override fun freeSpace(): Long = modelsDir.usableSpace
+
+    override fun sizeOf(model: InstalledModel): Long = model.sizeBytes()
 
     companion object {
         const val MODELS_DIR = "models"
         const val META_SUFFIX = ".meta.json"
         const val ID_TAG_PREFIX = "model_id:"
-        val MODEL_EXTENSIONS = setOf("task", "litertlm")
+        val MODEL_EXTENSIONS = ModelRuntime.MEDIAPIPE.extensions
 
         /** Room left over after a model lands, so the phone isn't pushed to zero free space. */
         const val FREE_SPACE_MARGIN = 300L * 1024 * 1024
@@ -275,14 +261,6 @@ class LocalModelRepository(
 
         fun uniqueName(id: String) = "model_$id"
 
-        fun sanitizeFileName(name: String): String =
-            name.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifBlank { "model.task" }.take(120)
+        fun sanitizeFileName(name: String): String = ModelFiles.sanitizeFileName(name)
     }
-}
-
-fun formatBytes(bytes: Long): String = when {
-    bytes >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1_000_000_000.0)
-    bytes >= 1_000_000L -> "${bytes / 1_000_000L} MB"
-    bytes >= 1_000L -> "${bytes / 1_000L} KB"
-    else -> "$bytes B"
 }

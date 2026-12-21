@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.crazyman28.musicapp.ui.theme.MusicTheme
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -72,7 +73,7 @@ fun Artwork(
         Icon(
             imageVector = placeholderIcon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.55f),
+            tint = MusicTheme.colors.onMedia.copy(alpha = 0.55f),
             modifier = Modifier.fillMaxSize(0.38f),
         )
         if (request != null) {
@@ -160,7 +161,7 @@ fun GradientIconTile(
         modifier = modifier.clip(shape).background(brush),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.fillMaxSize(iconFraction))
+        Icon(icon, contentDescription = null, tint = MusicTheme.colors.onMedia, modifier = Modifier.fillMaxSize(iconFraction))
     }
 }
 

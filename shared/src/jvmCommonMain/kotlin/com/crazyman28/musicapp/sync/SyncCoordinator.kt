@@ -147,6 +147,8 @@ class SyncCoordinator(
             preferences.artworkBackdrop.drop(1).map { },
             preferences.recentSearches.drop(1).map { },
             preferences.recentPrompts.drop(1).map { },
+            preferences.themeMode.drop(1).map { },
+            preferences.discordPresenceEnabled.drop(1).map { },
         )
     }
 }

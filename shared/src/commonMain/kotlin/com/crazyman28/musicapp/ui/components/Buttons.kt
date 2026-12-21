@@ -142,8 +142,8 @@ fun PlayPauseButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
-    container: Color = Color.White,
-    tint: Color = Color.Black,
+    container: Color = MusicTheme.colors.inverseSurface,
+    tint: Color = MusicTheme.colors.onInverseSurface,
     elevated: Boolean = true,
 ) {
     Box(

@@ -595,6 +595,50 @@ class SyncDurabilityTest {
     }
 
     @Test
+    fun `theme and the Discord sharing choice sync, but the Discord sign-in stays on its device`() = withSync { hub, (a, b), _ ->
+        a.pairOk(hub)
+        b.pairOk(hub)
+        a.prefs.setThemeMode(com.crazyman28.musicapp.data.settings.ThemeMode.LIGHT)
+        a.prefs.setDiscordPresenceEnabled(true)
+        a.prefs.setDiscordLinked(true)
+        a.syncOk()
+
+        b.syncOk()
+
+        assertEquals(com.crazyman28.musicapp.data.settings.ThemeMode.LIGHT, b.prefs.themeMode.value)
+        assertTrue(b.prefs.discordPresenceEnabled.value)
+        assertFalse(b.prefs.discordLinked.value, "B never signed in to Discord, so it must not start sharing")
+        assertFalse("discord_linked" in TestHubInspection.recordKeys(hub.host, RecordTypes.PREF))
+    }
+
+    @Test
+    fun `a newer app's settings do not disturb an older app, and an older app's records still apply`() = withSync { hub, (a, b), clock ->
+        a.pairOk(hub)
+        b.pairOk(hub)
+        // A future build syncs a pref this build has never heard of, plus a bad value for a known one.
+        hub.host.store.push(
+            "future-device",
+            listOf(
+                SyncRecord(RecordTypes.PREF, "some_future_setting", clock.advance(), "future-device", fields = buildJsonObject { put("value", "on") }),
+                SyncRecord(RecordTypes.PREF, SyncedPreferences.THEME_MODE, clock.advance(), "future-device", fields = buildJsonObject { put("value", "SEPIA") }),
+            ),
+        )
+        // ...while an old (protocol 1) app only ever sends the five original prefs.
+        b.prefs.setAccent("Aqua")
+        b.syncOk()
+
+        a.syncOk()
+
+        assertEquals("Aqua", a.prefs.accent.value, "records from an older app apply as before")
+        assertEquals(com.crazyman28.musicapp.data.settings.ThemeMode.SYSTEM, a.prefs.themeMode.value, "an unknown value leaves the setting alone")
+        assertFalse(a.prefs.discordPresenceEnabled.value, "nothing about Discord arrived, so it stays off")
+        a.prefs.setAccent("Violet")
+        a.syncOk() // and sync keeps working afterwards
+        b.syncOk()
+        assertEquals("Violet", b.prefs.accent.value)
+    }
+
+    @Test
     fun `api keys can never reach the hub`() = withSync { hub, (a), _ ->
         a.pairOk(hub)
         a.addSong("aaaaaaaaaaa")
