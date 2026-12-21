@@ -96,6 +96,9 @@ if (discordSdkAar != null) {
     }
 }
 
+// Robolectric's framework jar; see the Test task setup at the end of this file.
+val robolectricAndroidAll: Configuration by configurations.creating
+
 dependencies {
     implementation(project(":shared"))
     implementation(libs.koin.android)
@@ -158,10 +161,24 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.work.testing)
 
+    robolectricAndroidAll(libs.robolectric.android.all)
+
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+}
+
+// Robolectric's Android framework jar (SDK 35, the one the tests run on), fetched by Gradle - cached
+// and retried like every other dependency - instead of by Robolectric over plain HTTP in the middle
+// of a test run, where one failed download fails every Robolectric test.
+tasks.withType<Test>().configureEach {
+    val androidAll = robolectricAndroidAll
+    inputs.files(androidAll).withPropertyName("robolectricAndroidAll").withNormalizer(ClasspathNormalizer::class)
+    systemProperty("robolectric.offline", "true")
+    jvmArgumentProviders += CommandLineArgumentProvider {
+        listOf("-Drobolectric.dependency.dir=${androidAll.singleFile.parentFile.absolutePath}")
+    }
 }
