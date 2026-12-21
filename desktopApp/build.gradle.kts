@@ -55,6 +55,7 @@ dependencies {
     testImplementation(kotlin("test"))
     // Semantics-level tests of the desktop shell (sidebar, player bar, mini player, drop overlay).
     testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation(libs.kotlinx.coroutines.test)
     // Decodes the QR code the app draws, to prove a phone could scan it.
     testImplementation(libs.zxing.core)
     // shared keeps NewPipeExtractor as implementation; tests that exercise JS decryption need it.
@@ -102,6 +103,10 @@ compose.desktop {
                 "jdk.dynalink",
                 // Named by suggestRuntimeModules once the sync hub (Ktor/Netty) is on the classpath.
                 "jdk.jfr",
+                // dbus-java reads the user id for D-Bus authentication from
+                // com.sun.security.auth.module.UnixSystem. Without this module the packaged app has
+                // no MPRIS, so Linux media keys and desktop media widgets do nothing.
+                "jdk.security.auth",
                 "jdk.unsupported",
             )
             windows {

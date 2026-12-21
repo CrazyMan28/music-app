@@ -14,6 +14,7 @@ import com.crazyman28.musicapp.data.aichat.LibraryChatToolExecutor
 import com.crazyman28.musicapp.data.backup.BackupRepository
 import com.crazyman28.musicapp.data.db.AppDatabase
 import com.crazyman28.musicapp.data.db.buildAppDatabase
+import com.crazyman28.musicapp.data.localimport.LocalLibraryImporter
 import com.crazyman28.musicapp.data.mistral.MistralClient
 import com.crazyman28.musicapp.data.mistral.MistralClientImpl
 import com.crazyman28.musicapp.data.network.AppHttpClient
@@ -39,6 +40,7 @@ import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
 import com.crazyman28.musicapp.playback.DesktopPlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackManager
+import com.crazyman28.musicapp.playback.VolumeControl
 import com.crazyman28.musicapp.ui.aichat.AiChatListViewModel
 import com.crazyman28.musicapp.ui.aichat.AiChatViewModel
 import com.crazyman28.musicapp.ui.ask.AskViewModel
@@ -51,6 +53,7 @@ import com.crazyman28.musicapp.ui.nowplaying.PlayerViewModel
 import com.crazyman28.musicapp.ui.playlist.PlaylistDetailViewModel
 import com.crazyman28.musicapp.ui.search.SearchViewModel
 import com.crazyman28.musicapp.ui.settings.SettingsViewModel
+import com.crazyman28.musicapp.desktop.settings.DesktopSettings
 import com.crazyman28.musicapp.desktop.sync.SyncHostController
 import com.crazyman28.musicapp.sync.MusicLibraryPaths
 import com.crazyman28.musicapp.sync.SyncEngine
@@ -105,7 +108,12 @@ val desktopModule = module {
     single<DownloadRepository> { DesktopDownloadRepository(get(), get(), get()) }
     single<SpotifyImportRepository> { DesktopSpotifyImportRepository(get(), get(), get(), get()) }
     single { BackupRepository(get(), get()) }
-    single<PlaybackManager> { DesktopPlaybackManager(get()) }
+    single { DesktopPlaybackManager(get()) }
+    single<PlaybackManager> { get<DesktopPlaybackManager>() }
+    single<VolumeControl> { get<DesktopPlaybackManager>() }
+    single { DesktopSettings(get()) }
+    // Drag-and-drop import: dropped songs land in the same music folder as downloads.
+    single { LocalLibraryImporter(get(), { AppPaths.default.createMusicDir() }) }
     single<DiscordPresenceTransport> { desktopDiscordTransport() }
     single {
         DiscordPresenceController(

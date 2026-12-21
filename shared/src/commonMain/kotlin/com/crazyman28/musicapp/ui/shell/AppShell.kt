@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -110,6 +111,11 @@ fun AppShell(
                 navigator.openSearch()
             }
         }
+    }
+
+    val messages = desktop?.messages
+    if (messages != null) {
+        LaunchedEffect(messages) { messages.collect { snackbarHost.showSnackbar(it) } }
     }
 
     CompositionLocalProvider(
@@ -251,7 +257,9 @@ private fun WideShell(
                         onOpenSync = { navController.navigate(Destination.Sync.route) { launchSingleTop = true } },
                         onToggleMiniPlayer = desktop.onToggleMiniPlayer,
                     )
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                    // Clipped because header glows (accentGlow) deliberately paint past their bounds;
+                    // on a phone that is off-screen, here it would bleed over the sidebar.
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                         CompositionLocalProvider(LocalShellContentWidth provides maxWidth) {
                             MusicAppNavGraph(navController = navController, modelsScreen = modelsScreen, syncHostSection = syncHostSection)
                         }

@@ -2,6 +2,7 @@ package com.crazyman28.musicapp.ui.shell
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -33,10 +35,10 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +49,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -74,6 +78,7 @@ import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -90,6 +95,8 @@ class DesktopShellOptions(
     val searchRequests: StateFlow<Int>? = null,
     /** Drawn over everything, e.g. the drag-and-drop target. */
     val overlay: @Composable () -> Unit = {},
+    /** One-line results to show in the app's snackbar, e.g. "Added 3 songs" after a drop. */
+    val messages: Flow<String>? = null,
 )
 
 /**
@@ -363,6 +370,7 @@ fun DesktopPlayerBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VolumeSlider(volume: Int, onVolumeChange: (Int) -> Unit) {
     val colors = MusicTheme.colors
@@ -387,16 +395,25 @@ private fun VolumeSlider(volume: Int, onVolumeChange: (Int) -> Unit) {
         iconSize = 20.dp,
         tint = colors.textMedium,
     )
+    // Material's default slider track is thick and heavy next to the 4dp seek bar, so the track and
+    // thumb are drawn to match SeekBar while the Slider still provides dragging, keys and semantics.
+    val active = colors.textHigh
+    val inactive = colors.textHigh.copy(alpha = 0.14f)
     Slider(
         value = volume.toFloat(),
         onValueChange = { onVolumeChange(it.roundToInt()) },
         valueRange = 0f..100f,
         modifier = Modifier.width(112.dp).semantics { contentDescription = "Volume" },
-        colors = SliderDefaults.colors(
-            thumbColor = colors.textHigh,
-            activeTrackColor = colors.textHigh,
-            inactiveTrackColor = colors.textHigh.copy(alpha = 0.14f),
-        ),
+        thumb = { Box(Modifier.size(12.dp).background(active, CircleShape)) },
+        track = { state ->
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val span = state.valueRange.endInclusive - state.valueRange.start
+                val fraction = ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+                val radius = CornerRadius(size.height / 2)
+                drawRoundRect(inactive, cornerRadius = radius)
+                drawRoundRect(active, size = Size(size.width * fraction, size.height), cornerRadius = radius)
+            }
+        },
     )
 }
 

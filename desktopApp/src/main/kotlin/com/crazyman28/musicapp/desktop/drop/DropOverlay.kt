@@ -37,7 +37,8 @@ fun DropOverlay(visible: Boolean, modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(colors.background.copy(alpha = 0.86f))
+                // Nearly opaque: bright accent buttons behind a lighter scrim fight with the headline.
+                .background(colors.background.copy(alpha = 0.94f))
                 .padding(Spacing.xxl)
                 .border(3.dp, colors.accent, Shapes.card),
             contentAlignment = Alignment.Center,
