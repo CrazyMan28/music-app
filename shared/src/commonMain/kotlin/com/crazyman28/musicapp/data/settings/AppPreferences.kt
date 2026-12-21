@@ -14,11 +14,16 @@ enum class AiEngine(val label: String) {
     }
 }
 
-/** Light, dark, or whatever the operating system is set to. Synced, like the accent. */
+/**
+ * Light, dark, whatever the operating system is set to, or the original purple look. Light and dark
+ * are neutral (white and gray / black and gray). Synced, like the accent; a device that doesn't know a
+ * mode yet falls back to System.
+ */
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
+    PURPLE("Purple"),
     ;
 
     companion object {

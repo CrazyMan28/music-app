@@ -18,4 +18,11 @@ class AiProviderMessagesTest {
         assertTrue("console.mistral.ai" in message, message)
         assertTrue("OpenRouter" in message, message)
     }
+
+    @Test
+    fun aRejectedMistralKeySaysWhereToMakeANewOne() {
+        val message = AiProviderMessages.httpError(mistral, 401)
+
+        assertTrue("console.mistral.ai/api-keys" in message, message)
+    }
 }

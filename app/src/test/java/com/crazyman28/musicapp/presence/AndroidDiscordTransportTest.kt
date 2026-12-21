@@ -2,7 +2,10 @@ package com.crazyman28.musicapp.presence
 
 import android.app.Application
 import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -123,6 +126,26 @@ class AndroidDiscordTransportTest {
     }
 
     @Test
+    fun `a background reconnect while the user is signing in does not kill the sign-in`() = runBlocking {
+        // Pressing Connect also marks the device linked, which makes the controller call a
+        // non-interactive connect while the user is still in Discord approving the sign-in.
+        val bridge = FakeBridge(holdAuthorize = true)
+        val tokens = MemoryTokens()
+        val t = transport(bridge, tokens)
+
+        val signIn = launch(Dispatchers.Default) { t.connect(interactive = true) }
+        withTimeout(3_000) { while ("authorize" !in bridge.callsSnapshot()) delay(5) }
+
+        t.connect(interactive = false)
+        bridge.finishAuthorize()
+        withTimeout(3_000) { signIn.join() }
+
+        assertEquals(DiscordStatus.Connected("Hans"), t.status.value)
+        assertTrue("release" !in bridge.callsSnapshot())
+        assertEquals("refresh-1", tokens.stored?.refreshToken)
+    }
+
+    @Test
     fun `a cancelled sign-in is a problem, not a crash`() = runBlocking {
         val t = transport(FakeBridge(authorizeFails = true))
         t.connect(interactive = true)
@@ -179,6 +202,8 @@ class AndroidDiscordTransportTest {
     /** Answers like the SDK: callbacks only arrive from inside [runCallbacks]. */
     private class FakeBridge(
         private val authorizeFails: Boolean = false,
+        /** Like the real sign-in: no answer until the user approves in Discord ([finishAuthorize]). */
+        private val holdAuthorize: Boolean = false,
         private val refreshFails: Boolean = false,
         var refreshOffline: Boolean = false,
     ) : DiscordBridge {
@@ -206,8 +231,21 @@ class AndroidDiscordTransportTest {
             ready.forEach { it() }
         }
 
+        private var heldAuthorize: ((Result<AuthorizationCode>) -> Unit)? = null
+
+        fun callsSnapshot(): List<String> = synchronized(queued) { calls.toList() }
+
+        fun finishAuthorize() = later {
+            heldAuthorize?.invoke(Result.success(AuthorizationCode("code", "discord-1:/authorize/callback", "verifier")))
+            heldAuthorize = null
+        }
+
         override fun authorize(done: (Result<AuthorizationCode>) -> Unit) {
             calls += "authorize"
+            if (holdAuthorize) {
+                heldAuthorize = done
+                return
+            }
             later {
                 done(
                     if (authorizeFails) Result.failure(DiscordBridgeException("cancelled"))
@@ -267,6 +305,9 @@ class AndroidDiscordTransportTest {
 
         override fun release() {
             calls += "release"
+            // Like NativeDiscordBridge: anything still waiting is answered with a failure.
+            heldAuthorize?.invoke(Result.failure(DiscordBridgeException("Discord was closed")))
+            heldAuthorize = null
         }
     }
 

@@ -73,21 +73,52 @@ one from the list.
 
 Mistral is the AI the app was first built with. It gives very good answers.
 
-> **Heads-up:** Mistral's free plan ("Free mode", it used to be called "Experiment") **no longer
-> includes API use**. A new account can create a key, but the app then gets an error ("no API usage
-> left", HTTP 402) until you add credit. If you want free, use option A, C or D.
+> **Heads-up: Mistral's API is not free.** Mistral's **Free mode** only covers its own chat apps
+> (Vibe and Studio). A free account *can* create a key, but every request from MusicApp then fails
+> with **HTTP 402** ("no API usage") until you add **prepaid credit** (or have a Pro/Team plan).
+> A few euros lasts a very long time for music requests. If you want free, use option A, C or D.
 
-1. Go to **https://console.mistral.ai** and sign up. Mistral may ask you to confirm your phone
-   number.
-2. Add a small amount of credit (pay-as-you-go) in the console's **Billing** page. A few euros lasts
-   a long time for music requests.
-3. Open **https://console.mistral.ai/api-keys** and press **Create new key**. Copy the key. You only
-   see it once.
-4. In the app, open **Settings → AI provider** and tap **Mistral AI**.
-5. Paste the key into **API key**, save it, and press **Test connection**. You see **Connected**.
-6. Under **Model**, keep **`mistral-small-latest`**. It is fast and good enough for music. Other
+### 1. Make an account
+
+1. Go to **https://console.mistral.ai**.
+2. Press **Sign up** and use Google, Microsoft, Apple or your email. With email, open the
+   confirmation link Mistral sends you.
+3. If it asks for a **workspace** or **organization** name, type anything (for example
+   `MusicApp`).
+
+### 2. Add credit (needed for the API)
+
+1. In the console, open **Billing** (left menu, or under **Admin / Organization**).
+2. Choose **Pay-as-you-go** and add a payment card.
+3. Buy a small amount of **credits**, for example **€5**. Requests from MusicApp then take a tiny
+   amount from it.
+
+### 3. Create the key
+
+1. Open **https://console.mistral.ai/api-keys** (or **API Keys** in the left menu).
+2. Press **New key** (older screens say **Create new key**).
+3. **Name:** `MusicApp`. **Expiration:** pick "never", or a date far away. Leave everything else as
+   it is.
+4. Press **Create** and **copy the key right away**: Mistral shows it **only once**. If you lose it,
+   just make a new one.
+
+### 4. Put the key in the app
+
+1. Open **Settings**. In **AI engine**, make sure **Cloud AI** is selected.
+2. Under **AI provider**, tap **Mistral AI**.
+3. Paste the key into **API key**.
+4. Press **Test connection**. You see **Connected**.
+5. Under **Model**, keep **`mistral-small-latest`**. It is fast and good enough for music. Other
    choices: `ministral-8b-latest` (cheaper, a bit simpler) or `mistral-medium-latest` (smarter,
    costs more). The old `open-mistral-nemo` has been retired by Mistral, so don't use it.
+
+### If it doesn't work
+
+| What the app says | What it means | Fix |
+|---|---|---|
+| **HTTP 402** / "needs credit" | The account has no credit for the API | Do step 2 (add credit) |
+| **HTTP 401** / "rejected the key" | The key is wrong, deleted or expired | Make a new key (step 3) and paste it again |
+| **HTTP 429** / "too many requests" | You sent a lot of requests quickly | Wait a minute and try again |
 
 ---
 

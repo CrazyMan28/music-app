@@ -73,6 +73,7 @@ import com.crazyman28.musicapp.ui.shell.DesktopShellOptions
 import com.crazyman28.musicapp.ui.theme.AccentOption
 import com.crazyman28.musicapp.ui.theme.MusicAppTheme
 import com.crazyman28.musicapp.ui.theme.isDarkTheme
+import com.crazyman28.musicapp.ui.theme.isPurple
 import com.crazyman28.musicapp.util.AppPaths
 import com.crazyman28.musicapp.util.OsFamily
 import com.sun.jna.Native
@@ -273,7 +274,7 @@ fun main() {
             KoinContext {
                 val accent by appPreferences.accent.collectAsState()
                 val themeMode by appPreferences.themeMode.collectAsState()
-                MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = themeMode.isDarkTheme()) {
+                MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = themeMode.isDarkTheme(), purple = themeMode.isPurple) {
                     CompositionLocalProvider(
                         LocalPlatformSettingsSection provides { DesktopSettingsSection(desktopSettings, trayAvailable) },
                     ) {
@@ -368,7 +369,7 @@ private fun MiniPlayerWindow(
     ) {
         val accent by appPreferences.accent.collectAsState()
         val themeMode by appPreferences.themeMode.collectAsState()
-        MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = themeMode.isDarkTheme()) {
+        MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = themeMode.isDarkTheme(), purple = themeMode.isPurple) {
             WindowDraggableArea {
                 MiniPlayerContent(
                     state = state,

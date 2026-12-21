@@ -15,6 +15,7 @@ import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
 import com.crazyman28.musicapp.ui.theme.MusicAppTheme
 import com.crazyman28.musicapp.ui.theme.isDarkTheme
+import com.crazyman28.musicapp.ui.theme.isPurple
 import org.koin.android.ext.android.inject
 
 class MainActivity : ComponentActivity() {
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = dark) {
+            MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = dark, purple = themeMode.isPurple) {
                 AppShell(appPreferences)
             }
         }
