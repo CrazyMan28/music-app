@@ -266,7 +266,7 @@ class LocalModelRepository(
         const val MODELS_DIR = "models"
         const val META_SUFFIX = ".meta.json"
         const val ID_TAG_PREFIX = "model_id:"
-        val MODEL_EXTENSIONS = setOf("task", "litertlm")
+        val MODEL_EXTENSIONS = ModelRuntime.MEDIAPIPE.extensions
 
         /** Room left over after a model lands, so the phone isn't pushed to zero free space. */
         const val FREE_SPACE_MARGIN = 300L * 1024 * 1024
@@ -275,14 +275,6 @@ class LocalModelRepository(
 
         fun uniqueName(id: String) = "model_$id"
 
-        fun sanitizeFileName(name: String): String =
-            name.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifBlank { "model.task" }.take(120)
+        fun sanitizeFileName(name: String): String = ModelFiles.sanitizeFileName(name)
     }
-}
-
-fun formatBytes(bytes: Long): String = when {
-    bytes >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1_000_000_000.0)
-    bytes >= 1_000_000L -> "${bytes / 1_000_000L} MB"
-    bytes >= 1_000L -> "${bytes / 1_000L} KB"
-    else -> "$bytes B"
 }
