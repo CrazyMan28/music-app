@@ -28,7 +28,7 @@ object AiProviderMessages {
         return when (endpoint.provider) {
             AiProvider.MISTRAL -> when (code) {
                 401, 403 -> "Mistral rejected the API key (HTTP $code). Check it in Settings."
-                402 -> "Mistral says this key has no API usage left (HTTP 402). Activate the free plan or add credits in console.mistral.ai, or switch to OpenRouter's free models."
+                402 -> "Mistral needs credit for API use (HTTP 402). Add credit in console.mistral.ai under Billing, or switch to OpenRouter's free models."
                 429 -> "Mistral rate limit reached - wait a moment and try again."
                 in 500..599 -> "Mistral is having trouble right now (HTTP $code)."
                 else -> "Mistral request failed (HTTP $code)${body.shortDetail()}."
