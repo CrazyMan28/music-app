@@ -62,4 +62,5 @@ data class DiscordTokens(val accessToken: String, val refreshToken: String, val 
     override fun toString() = "DiscordTokens(<redacted>, expiresAtMs=$expiresAtMs)"
 }
 
-class DiscordBridgeException(message: String) : Exception(message)
+/** [retryable]: Discord says the same call may work later (network trouble, rate limit), so keep the sign-in. */
+class DiscordBridgeException(message: String, val retryable: Boolean = false) : Exception(message)

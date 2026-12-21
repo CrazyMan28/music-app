@@ -4,7 +4,9 @@ import android.app.Application
 import java.util.concurrent.Executors
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,7 +34,8 @@ class AndroidDiscordTransportTest {
         bridge: FakeBridge? = FakeBridge(),
         tokens: MemoryTokens = MemoryTokens(),
         appId: String = "1584451436337696870",
-    ) = AndroidDiscordTransport(appId, bridge, tokens, dispatcher, now = { now }, pumpIntervalMs = 5, signInTimeoutMs = 2_000, requestTimeoutMs = 2_000)
+        retryMs: Long = 200,
+    ) = AndroidDiscordTransport(appId, bridge, tokens, dispatcher, now = { now }, pumpIntervalMs = 5, signInTimeoutMs = 2_000, requestTimeoutMs = 2_000, retryMs = retryMs)
 
     @Test
     fun `without the SDK it says so and does nothing`() = runBlocking {
@@ -93,6 +96,33 @@ class AndroidDiscordTransportTest {
     }
 
     @Test
+    fun `being offline keeps the sign-in and reconnects by itself later`() = runBlocking {
+        val bridge = FakeBridge(refreshOffline = true)
+        val tokens = MemoryTokens(DiscordTokens("old", "refresh-0", expiresAtMs = now - 1))
+        val t = transport(bridge, tokens)
+
+        t.connect(interactive = false)
+        assertTrue(t.status.value is DiscordStatus.Problem)
+        assertEquals("refresh-0", tokens.stored?.refreshToken)
+
+        bridge.refreshOffline = false // back online
+        withTimeout(3_000) { t.status.first { it is DiscordStatus.Connected } }
+        assertTrue("authorize" !in bridge.calls)
+    }
+
+    @Test
+    fun `a dropped connection reconnects by itself`() = runBlocking {
+        val bridge = FakeBridge()
+        val t = transport(bridge)
+        t.connect(interactive = true)
+
+        bridge.emitStatus(DiscordBridge.Status.DISCONNECTED, "Network")
+
+        withTimeout(3_000) { t.status.first { it is DiscordStatus.Connected } }
+        assertEquals(2, bridge.calls.count { it == "connect" })
+    }
+
+    @Test
     fun `a cancelled sign-in is a problem, not a crash`() = runBlocking {
         val t = transport(FakeBridge(authorizeFails = true))
         t.connect(interactive = true)
@@ -125,7 +155,7 @@ class AndroidDiscordTransportTest {
     @Test
     fun `losing the connection is reported`() = runBlocking {
         val bridge = FakeBridge()
-        val t = transport(bridge)
+        val t = transport(bridge, retryMs = 60_000)
         t.connect(interactive = true)
 
         bridge.emitStatus(DiscordBridge.Status.DISCONNECTED, "Network")
@@ -150,6 +180,7 @@ class AndroidDiscordTransportTest {
     private class FakeBridge(
         private val authorizeFails: Boolean = false,
         private val refreshFails: Boolean = false,
+        var refreshOffline: Boolean = false,
     ) : DiscordBridge {
         val calls = mutableListOf<String>()
         val presences = mutableListOf<ListeningActivity>()
@@ -192,7 +223,15 @@ class AndroidDiscordTransportTest {
 
         override fun refreshToken(applicationId: Long, refreshToken: String, done: (Result<DiscordTokens>) -> Unit) {
             calls += "refresh:$refreshToken"
-            later { done(if (refreshFails) Result.failure(DiscordBridgeException("invalid_grant")) else Result.success(nextTokens())) }
+            later {
+                done(
+                    when {
+                        refreshOffline -> Result.failure(DiscordBridgeException("network", retryable = true))
+                        refreshFails -> Result.failure(DiscordBridgeException("invalid_grant"))
+                        else -> Result.success(nextTokens())
+                    },
+                )
+            }
         }
 
         private fun nextTokens(): DiscordTokens {

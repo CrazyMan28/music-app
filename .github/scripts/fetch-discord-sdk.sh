@@ -17,17 +17,37 @@ rm -rf "$dir"
 git -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$DISCORD_SDK_TOKEN" | base64 -w0)" \
   clone --depth 1 "https://github.com/$repo.git" "$dir"
 
-# Either the .aar itself or Discord's download zip with it inside.
-aar=$(find "$dir" -name 'discord_partner_sdk.aar' | head -1)
+find_aar() { find "$1" -iname '*discord*partner*sdk*.aar' -o -iname 'discord_partner_sdk*.aar' 2>/dev/null | head -1; }
+
+# 1. The .aar committed to the repository (it is well under GitHub's 100 MB file limit).
+aar=$(find_aar "$dir")
+
+# 2. Otherwise a zip in the repository, or the .aar / Discord's full SDK zip (752 MB, too big to
+#    commit) attached to the repository's latest release.
 if [ -z "$aar" ]; then
   zip=$(find "$dir" -name '*.zip' | head -1)
-  if [ -n "$zip" ]; then
-    unzip -q -o "$zip" -d "$dir/unzipped"
-    aar=$(find "$dir/unzipped" -name 'discord_partner_sdk.aar' | head -1)
+  if [ -z "$zip" ]; then
+    api="https://api.github.com/repos/$repo/releases/latest"
+    asset=$(curl -fsSL -H "Authorization: Bearer $DISCORD_SDK_TOKEN" -H "Accept: application/vnd.github+json" "$api" |
+      python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin).get("assets",[]) if x["name"].endswith((".aar",".zip"))]; print(a[0]["url"], a[0]["name"]) if a else None' || true)
+    if [ -n "$asset" ]; then
+      url=${asset%% *}; name=${asset#* }
+      echo "Downloading $name from the latest release of $repo"
+      curl -fsSL -H "Authorization: Bearer $DISCORD_SDK_TOKEN" -H "Accept: application/octet-stream" -o "$dir/$name" "$url"
+      case "$name" in *.aar) aar="$dir/$name" ;; *.zip) zip="$dir/$name" ;; esac
+    fi
+  fi
+  if [ -z "$aar" ] && [ -n "$zip" ]; then
+    # Only the Android .aar is needed; don't unpack the other platforms.
+    inner=$(unzip -Z1 "$zip" | grep -iE '(discord.*partner.*sdk|discord_partner_sdk)[^/]*\.aar$' | head -1 || true)
+    if [ -n "$inner" ]; then
+      unzip -q -o "$zip" "$inner" -d "$dir/unzipped"
+      aar=$(find_aar "$dir/unzipped")
+    fi
   fi
 fi
 if [ -z "$aar" ]; then
-  echo "::error::$repo has no discord_partner_sdk.aar (or a zip containing it)"
+  echo "::error::Found no Discord Android SDK (.aar) in $repo: commit discord_partner_sdk.aar, or attach it or the SDK zip to a release"
   exit 1
 fi
 echo "Using Discord's Android SDK from $repo"

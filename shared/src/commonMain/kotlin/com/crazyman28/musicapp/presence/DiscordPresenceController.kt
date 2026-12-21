@@ -4,11 +4,14 @@ import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import com.crazyman28.musicapp.util.currentTimeMillis
 import com.crazyman28.musicapp.util.logError
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -44,6 +47,7 @@ class DiscordPresenceController(
     private val decider = PresenceDecider()
     private val calls = Mutex()
     private var started = false
+    @Volatile private var signIn: Job? = null
 
     fun start() {
         if (started) return
@@ -57,10 +61,10 @@ class DiscordPresenceController(
                     guarded("connect") { transport.connect(interactive = false) }
                 } else {
                     guarded("stop") {
+                        decider.forget()
                         transport.clearActivity()
                         transport.stop()
                     }
-                    decider.forget()
                 }
             }
         }
@@ -71,37 +75,59 @@ class DiscordPresenceController(
             combine(active, connected, playback) { on, isConnected, state -> Triple(on, isConnected, state) }
                 .conflate()
                 .collect { (on, isConnected, state) ->
-                    if (isConnected && !wasConnected) decider.forget() // a fresh connection shows nothing yet
+                    val fresh = isConnected && !wasConnected
                     wasConnected = isConnected
                     if (!isConnected) return@collect
-                    val desired = if (on) PresenceMapper.map(state, now()) else null
-                    val action = decider.next(desired)
-                    if (action == PresenceAction.Nothing) return@collect
-                    val sent = guarded("update") {
+                    var acted = false
+                    // The decider is only ever touched under the lock, so a stop or disconnect can't race it.
+                    guarded("update") {
+                        if (fresh) decider.forget() // a fresh connection shows nothing yet
+                        val desired = if (on) PresenceMapper.map(state, now()) else null
+                        val action = decider.next(desired)
+                        if (action == PresenceAction.Nothing) return@guarded
+                        acted = true
                         when (action) {
                             is PresenceAction.Show -> transport.setActivity(action.activity)
                             PresenceAction.Clear -> transport.clearActivity()
                             PresenceAction.Nothing -> Unit
                         }
+                        decider.applied(action)
                     }
-                    if (sent) decider.applied(action)
-                    delay(minIntervalMs)
+                    if (acted) delay(minIntervalMs)
                 }
         }
     }
 
-    /** The Connect Discord button: links this device and signs in if needed. */
+    /**
+     * The Connect Discord button: links this device and signs in if needed. On Android the sign-in can
+     * take minutes (the user is in Discord or a browser), so it runs outside the lock: switching sharing
+     * off or pressing Disconnect meanwhile still works, and Disconnect cancels the sign-in.
+     */
     fun connect() {
         preferences.setDiscordLinked(true)
-        scope.launch(dispatcher) { guarded("connect") { transport.connect(interactive = true) } }
+        if (signIn?.isActive == true) return
+        signIn = scope.launch(dispatcher) {
+            try {
+                transport.connect(interactive = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                logError(TAG, "Discord connect failed; playback is unaffected", t)
+            }
+        }
     }
 
     /** The Disconnect button: clears the status and forgets the link. */
     fun disconnect() {
         preferences.setDiscordLinked(false)
+        val pending = signIn
+        signIn = null
         scope.launch(dispatcher) {
-            guarded("unlink") { transport.unlink() }
-            decider.forget()
+            pending?.cancelAndJoin()
+            guarded("unlink") {
+                decider.forget()
+                transport.unlink()
+            }
         }
     }
 

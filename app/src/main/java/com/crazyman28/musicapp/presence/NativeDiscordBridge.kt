@@ -31,7 +31,7 @@ internal class NativeDiscordBridge private constructor() : DiscordBridge {
         nativeAuthorize(register { ok, values, error ->
             done(
                 if (ok && values != null && values.size == 3) Result.success(AuthorizationCode(values[0], values[1], values[2]))
-                else Result.failure(DiscordBridgeException(error ?: "sign-in failed")),
+                else Result.failure(failure(values, error ?: "sign-in failed")),
             )
         }, applicationId)
     }
@@ -100,17 +100,21 @@ internal class NativeDiscordBridge private constructor() : DiscordBridge {
     private fun tokenCallback(done: (Result<DiscordTokens>) -> Unit): (Boolean, Array<String>?, String?) -> Unit = { ok, values, error ->
         val expiresInSeconds = values?.getOrNull(2)?.toLongOrNull()
         done(
-            if (ok && values != null && values.size == 3 && expiresInSeconds != null) {
+            if (ok && values != null && values.size == 3 && expiresInSeconds != null && expiresInSeconds > 0) {
                 Result.success(DiscordTokens(values[0], values[1], System.currentTimeMillis() + expiresInSeconds * 1000))
             } else {
-                Result.failure(DiscordBridgeException(error ?: "no token"))
+                Result.failure(failure(values, error ?: "no token"))
             },
         )
     }
 
-    private fun unitCallback(done: (Result<Unit>) -> Unit): (Boolean, Array<String>?, String?) -> Unit = { ok, _, error ->
-        done(if (ok) Result.success(Unit) else Result.failure(DiscordBridgeException(error ?: "failed")))
+    private fun unitCallback(done: (Result<Unit>) -> Unit): (Boolean, Array<String>?, String?) -> Unit = { ok, values, error ->
+        done(if (ok) Result.success(Unit) else Result.failure(failure(values, error ?: "failed")))
     }
+
+    /** On failure the native side sends {"retryable"} when Discord says trying again may work. */
+    private fun failure(values: Array<String>?, message: String) =
+        DiscordBridgeException(message, retryable = values?.contains("retryable") == true)
 
     private external fun nativeStart(applicationId: Long)
     private external fun nativeRunCallbacks()

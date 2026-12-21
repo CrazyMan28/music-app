@@ -17,7 +17,9 @@ object PresenceMapper {
         val songId = state.songId ?: return null
         val title = fit(state.displayTitle.ifBlank { state.title }.ifBlank { "Unknown song" })
         val artist = state.artist.trim().ifBlank { "Unknown artist" }
-        val paused = !state.isPlaying
+        // A player buffering after a seek or track change is about to play: showing "Paused" for that
+        // moment would flicker and spend Discord's small update allowance.
+        val paused = !state.isPlaying && !state.isBuffering
         val position = state.positionMs.coerceAtLeast(0L)
         val started = if (paused) null else nowMs - position
         val ends = if (paused || started == null || state.durationMs <= 0L) null else started + state.durationMs

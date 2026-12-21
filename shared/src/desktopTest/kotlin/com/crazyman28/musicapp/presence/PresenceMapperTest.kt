@@ -3,6 +3,7 @@ package com.crazyman28.musicapp.presence
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -65,5 +66,15 @@ class PresenceMapperTest {
         assertNull(PresenceMapper.map(playing.copy(artworkUrl = "file:///data/cover.jpg"), now)!!.artworkUrl)
         assertNull(PresenceMapper.map(playing.copy(artworkUrl = "http://example.com/a.jpg"), now)!!.artworkUrl)
         assertNull(PresenceMapper.map(playing.copy(artworkUrl = null), now)!!.artworkUrl)
+    }
+
+    @Test
+    fun bufferingIsNotShownAsPaused() {
+        val buffering = PresenceMapper.map(
+            PlaybackUiState(songId = 3, title = "Song", artist = "Artist", isPlaying = false, isBuffering = true, positionMs = 1_000, durationMs = 10_000),
+            nowMs = 50_000,
+        )!!
+        assertFalse(buffering.paused)
+        assertEquals(49_000, buffering.startedAtMs)
     }
 }

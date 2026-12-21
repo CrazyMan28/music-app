@@ -48,14 +48,19 @@ doesn't use one.
 6. **Rich Presence → Art Assets**: upload [`docs/discord/musicapp_logo.png`](discord/musicapp_logo.png)
    (1024×1024) with the name **`musicapp_logo`**. It is shown when a song has no cover art, and as the
    small badge when it has.
-7. **Downloads** (Social SDK): download the latest **Android** SDK zip.
+7. **Downloads** (Social SDK): download the latest C++ SDK zip (`DiscordSocialSdk-<version>.zip`);
+   its Android library is what the app needs.
 
 ## Building Android with Discord
 
 The SDK must not go into this public repository.
 
-1. Create a **private** repository, e.g. `CrazyMan28/discord-social-sdk`, and put the Android zip (or
-   `discord_partner_sdk.aar` taken out of it) in it.
+1. Create a **private** repository, e.g. `CrazyMan28/discord-social-sdk`. Discord's download
+   (`DiscordSocialSdk-<version>.zip`, about 750 MB with every platform) is too big to commit, since GitHub
+   refuses files over 100 MB, so either:
+   - open the zip, find the Android library (`discord_partner_sdk.aar`) and commit **only that file**, or
+   - create a **Release** in the private repository and attach the whole zip (or the `.aar`) to it;
+     CI downloads it from the latest release and takes the `.aar` out.
 2. Create a fine-grained GitHub token with **Contents: Read-only** on that repository only.
 3. In this repository: **Settings → Secrets and variables → Actions**:
    - secret **`DISCORD_SDK_TOKEN`** = that token

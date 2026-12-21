@@ -9,12 +9,15 @@
 #define DISCORDPP_IMPLEMENTATION
 #include "discordpp.h"
 
+#include "utf.h"
+
 #include <android/log.h>
 #include <jni.h>
 
 #include <memory>
 #include <optional>
 #include <string>
+#include <cstdint>
 #include <vector>
 
 namespace {
@@ -33,12 +36,22 @@ JNIEnv* Env() {
     return env;
 }
 
+// JNI's *UTF* functions use Java's "modified UTF-8", which encodes emoji as surrogate pairs - not
+// valid UTF-8 for the SDK, and rejected by CheckJNI in the other direction. Convert from and to
+// UTF-16 by hand instead.
 std::string ToString(JNIEnv* env, jstring value) {
     if (value == nullptr) return {};
-    const char* chars = env->GetStringUTFChars(value, nullptr);
-    std::string out(chars != nullptr ? chars : "");
-    if (chars != nullptr) env->ReleaseStringUTFChars(value, chars);
+    const jsize length = env->GetStringLength(value);
+    const jchar* chars = env->GetStringChars(value, nullptr);
+    if (chars == nullptr) return {};
+    std::string out = musicapp::Utf16ToUtf8(reinterpret_cast<const char16_t*>(chars), static_cast<size_t>(length));
+    env->ReleaseStringChars(value, chars);
     return out;
+}
+
+jstring ToJString(JNIEnv* env, const std::string& text) {
+    std::u16string utf16 = musicapp::Utf8ToUtf16(text);
+    return env->NewString(reinterpret_cast<const jchar*>(utf16.data()), static_cast<jsize>(utf16.size()));
 }
 
 std::optional<std::string> ToOptional(JNIEnv* env, jstring value) {
@@ -57,32 +70,44 @@ void Deliver(jlong id, bool ok, const std::vector<std::string>& values, const st
     JNIEnv* env = Env();
     if (env == nullptr || gBridge == nullptr) return;
     jobjectArray array = nullptr;
-    if (ok) {
+    if (!values.empty()) {
         jclass stringClass = env->FindClass("java/lang/String");
         array = env->NewObjectArray(static_cast<jsize>(values.size()), stringClass, nullptr);
         for (size_t i = 0; i < values.size(); ++i) {
-            jstring item = env->NewStringUTF(values[i].c_str());
+            jstring item = ToJString(env, values[i]);
             env->SetObjectArrayElement(array, static_cast<jsize>(i), item);
             env->DeleteLocalRef(item);
         }
         env->DeleteLocalRef(stringClass);
     }
-    jstring jerror = ok ? nullptr : env->NewStringUTF(error.empty() ? "unknown error" : error.c_str());
+    jstring jerror = ok ? nullptr : ToJString(env, error.empty() ? "unknown error" : error);
     env->CallVoidMethod(gBridge, gOnResult, id, static_cast<jboolean>(ok), array, jerror);
     ClearPendingException(env);
     if (array != nullptr) env->DeleteLocalRef(array);
     if (jerror != nullptr) env->DeleteLocalRef(jerror);
 }
 
+// A failed call carries {"retryable"} when Discord says trying again later may work (network trouble,
+// rate limits), so the app keeps the sign-in instead of throwing it away.
+void DeliverFailure(jlong id, const discordpp::ClientResult& result) {
+    std::vector<std::string> flags;
+    if (result.Retryable()) flags.emplace_back("retryable");
+    Deliver(id, false, flags, result.Error());
+}
+
 void DeliverResult(jlong id, const discordpp::ClientResult& result) {
-    Deliver(id, result.Successful(), {}, result.Error());
+    if (result.Successful()) {
+        Deliver(id, true, {}, {});
+    } else {
+        DeliverFailure(id, result);
+    }
 }
 
 discordpp::Client::TokenExchangeCallback TokenCallback(jlong id) {
     return [id](discordpp::ClientResult result, std::string accessToken, std::string refreshToken,
                 discordpp::AuthorizationTokenType, int32_t expiresIn, std::string) {
         if (!result.Successful()) {
-            Deliver(id, false, {}, result.Error());
+            DeliverFailure(id, result);
             return;
         }
         Deliver(id, true, {accessToken, refreshToken, std::to_string(expiresIn)}, {});
@@ -119,7 +144,7 @@ Java_com_crazyman28_musicapp_presence_NativeDiscordBridge_nativeStart(JNIEnv* en
         if (env == nullptr || gBridge == nullptr) return;
         jstring jerror = nullptr;
         if (error != discordpp::Client::Error::None) {
-            jerror = env->NewStringUTF(discordpp::Client::ErrorToString(error).c_str());
+            jerror = ToJString(env, discordpp::Client::ErrorToString(error));
         }
         env->CallVoidMethod(gBridge, gOnStatus, static_cast<jint>(status), jerror);
         ClearPendingException(env);
@@ -146,7 +171,7 @@ Java_com_crazyman28_musicapp_presence_NativeDiscordBridge_nativeAuthorize(JNIEnv
     std::string codeVerifier = verifier.Verifier();
     gClient->Authorize(args, [id, codeVerifier](discordpp::ClientResult result, std::string code, std::string redirectUri) {
         if (!result.Successful()) {
-            Deliver(id, false, {}, result.Error());
+            DeliverFailure(id, result);
             return;
         }
         Deliver(id, true, {code, redirectUri, codeVerifier}, {});
@@ -199,7 +224,7 @@ Java_com_crazyman28_musicapp_presence_NativeDiscordBridge_nativeCurrentUserName(
     if (!gClient) return nullptr;
     auto user = gClient->GetCurrentUserV2();
     if (!user) return nullptr;
-    return env->NewStringUTF(user->DisplayName().c_str());
+    return ToJString(env, user->DisplayName());
 }
 
 JNIEXPORT void JNICALL

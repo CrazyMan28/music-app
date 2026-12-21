@@ -12,9 +12,10 @@ mkdir -p "$OUT"
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb shell cat /sdcard/ui.xml 2>/dev/null || true; }
 
 # Center of the first node whose text starts with $1, or nothing.
+# Never fails: under `set -e -o pipefail` a missing match must yield "" so callers can report it.
 center_of() {
-  dump | tr '>' '\n' | grep -m1 "text=\"$1" | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' |
-    awk '{ printf "%d %d", ($1 + $3) / 2, ($2 + $4) / 2 }'
+  { dump | tr '>' '\n' | grep "text=\"$1" | head -n1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' |
+    awk '{ printf "%d %d", ($1 + $3) / 2, ($2 + $4) / 2 }'; } 2>/dev/null || true
 }
 
 tap_text() {
@@ -58,7 +59,8 @@ for mode in light dark; do
 
   tap_text "Settings"
   alive "opening Settings in $mode mode"
-  scroll_to "Share what I"
+  # The row under the switch explains there's no SDK; scroll until it is on screen too.
+  scroll_to "include Discord"
   adb exec-out screencap -p > "$OUT/android-settings-$mode.png"
 done
 
@@ -69,7 +71,9 @@ sleep 3
 alive "switching Discord sharing on without the SDK"
 adb exec-out screencap -p > "$OUT/android-discord-without-sdk.png"
 
-if adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG"; then
+# Only MusicApp's own crashes count: the emulator's system apps crash now and then on their own.
+if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep -q "Process: $PKG" || adb logcat -d | grep -q "ANR in $PKG"; then
+  adb logcat -d | grep -A30 "FATAL EXCEPTION" | tail -60
   echo "::error::MusicApp crashed or froze during the smoke test"
   exit 1
 fi

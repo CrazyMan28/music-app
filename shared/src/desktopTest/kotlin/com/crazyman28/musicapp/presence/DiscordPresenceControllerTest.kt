@@ -14,10 +14,11 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Records what would have been sent to Discord. */
-private class FakeTransport(var failing: Boolean = false) : DiscordPresenceTransport {
+private class FakeTransport(var failing: Boolean = false, val signInNeverEnds: Boolean = false) : DiscordPresenceTransport {
     override val status = MutableStateFlow<DiscordStatus>(DiscordStatus.Disconnected)
     override val connectSignsIn = false
     val log = mutableListOf<String>()
@@ -26,6 +27,7 @@ private class FakeTransport(var failing: Boolean = false) : DiscordPresenceTrans
     override suspend fun connect(interactive: Boolean) {
         log += "connect(interactive=$interactive)"
         if (failing) error("Discord exploded")
+        if (interactive && signInNeverEnds) kotlinx.coroutines.awaitCancellation() // the user is still in the browser
         status.value = DiscordStatus.Connected("tester")
     }
 
@@ -63,7 +65,7 @@ class DiscordPresenceControllerTest {
     )
 
     /** Owns the controller's coroutines; [close] cancels them at the end of each test. */
-    private class Rig(scope: TestScope, enabled: Boolean, linked: Boolean, failing: Boolean = false) : AutoCloseable {
+    private class Rig(scope: TestScope, enabled: Boolean, linked: Boolean, failing: Boolean = false, signInNeverEnds: Boolean = false) : AutoCloseable {
         private val dispatcher = StandardTestDispatcher(scope.testScheduler)
         private val job = SupervisorJob()
         var clock = 1_000_000L
@@ -72,7 +74,7 @@ class DiscordPresenceControllerTest {
             setDiscordPresenceEnabled(enabled)
             setDiscordLinked(linked)
         }
-        val transport = FakeTransport(failing)
+        val transport = FakeTransport(failing, signInNeverEnds)
         val controller = DiscordPresenceController(
             playback = playback as StateFlow<PlaybackUiState>,
             preferences = prefs,
@@ -164,6 +166,23 @@ class DiscordPresenceControllerTest {
             advanceUntilIdle()
             assertEquals(true, rig.prefs.discordLinked.value)
             assertTrue("connect(interactive=true)" in rig.transport.log)
+        }
+    }
+
+    @Test
+    fun disconnectStillWorksWhileASignInIsOpen() = runTest {
+        Rig(this, enabled = true, linked = false, signInNeverEnds = true).use { rig ->
+            advanceUntilIdle()
+            rig.controller.connect()
+            advanceUntilIdle()
+            rig.controller.connect() // a second press doesn't start a second sign-in
+            advanceUntilIdle()
+            rig.controller.disconnect()
+            advanceUntilIdle()
+
+            assertEquals(1, rig.transport.log.count { it == "connect(interactive=true)" })
+            assertTrue("unlink" in rig.transport.log, rig.transport.log.toString())
+            assertFalse(rig.prefs.discordLinked.value)
         }
     }
 

@@ -43,6 +43,7 @@ class AndroidDiscordTransport internal constructor(
     private val pumpIntervalMs: Long = 100,
     private val signInTimeoutMs: Long = 5 * 60_000L,
     private val requestTimeoutMs: Long = 30_000L,
+    private val retryMs: Long = 30_000L,
 ) : DiscordPresenceTransport {
 
     constructor(applicationId: String, bridge: DiscordBridge?, tokens: DiscordTokenStore) : this(
@@ -70,30 +71,38 @@ class AndroidDiscordTransport internal constructor(
     /** SDK client state, only touched on [sdkDispatcher]. */
     private var started = false
     private var pump: Job? = null
+    private var retry: Job? = null
     private var wanted = false
     private val sdkStatus = MutableStateFlow(DiscordBridge.Status.DISCONNECTED)
     private var lastError: String? = null
 
     override suspend fun connect(interactive: Boolean) {
+        if (bridge == null || appId == null) return
+        withContext(sdkDispatcher) { connectNow(interactive) }
+    }
+
+    /** On [sdkDispatcher]. */
+    private suspend fun connectNow(interactive: Boolean) {
         val bridge = bridge ?: return
         val appId = appId ?: return
-        withContext(sdkDispatcher) {
-            if (wanted && sdkStatus.value == DiscordBridge.Status.READY) return@withContext
-            ensureStarted(bridge, appId)
-            wanted = true
-            _status.value = DiscordStatus.Connecting
+        if (wanted && sdkStatus.value == DiscordBridge.Status.READY) return
+        retry?.cancel()
+        retry = null
+        ensureStarted(bridge, appId)
+        wanted = true
+        _status.value = DiscordStatus.Connecting
 
-            val signedIn = signIn(bridge, appId, interactive) ?: return@withContext
-            val tokenAccepted = request<Unit>(requestTimeoutMs) { bridge.updateToken(signedIn.accessToken, it) }
-            if (tokenAccepted.isFailure) {
-                fail("Discord didn't accept the sign-in (${tokenAccepted.reason()}). Press Connect to sign in again.", forgetSignIn = true)
-                return@withContext
-            }
-            bridge.connect()
-            val ready = withTimeoutOrNull(requestTimeoutMs) { sdkStatus.first { it == DiscordBridge.Status.READY } }
-            if (ready == null && wanted) {
-                fail("Couldn't reach Discord${lastError?.let { " ($it)" } ?: ""}. Check your connection and press Connect.")
-            }
+        val signedIn = signIn(bridge, appId, interactive) ?: return
+        val tokenAccepted = request<Unit>(requestTimeoutMs) { bridge.updateToken(signedIn.accessToken, it) }
+        tokenAccepted.exceptionOrNull()?.let {
+            if (it.isRetryable()) retryLater("Couldn't reach Discord. Retrying…")
+            else fail("Discord didn't accept the sign-in (${it.message}). Press Connect to sign in again.", forgetSignIn = true)
+            return
+        }
+        bridge.connect()
+        val ready = withTimeoutOrNull(requestTimeoutMs) { sdkStatus.first { it == DiscordBridge.Status.READY } }
+        if (ready == null && wanted) {
+            retryLater("Couldn't reach Discord${lastError?.let { " ($it)" } ?: ""}. Retrying…")
         }
     }
 
@@ -139,6 +148,11 @@ class AndroidDiscordTransport internal constructor(
             val refreshed = request(requestTimeoutMs) { bridge.refreshToken(appId, stored.refreshToken, it) }
             refreshed.getOrNull()?.let { tokens.save(it); return it }
             Log.w(TAG, "Discord token refresh failed: ${refreshed.reason()}")
+            if (refreshed.exceptionOrNull()?.isRetryable() == true) {
+                // Offline or Discord is busy: the sign-in is still good, try again later.
+                retryLater("Couldn't reach Discord to renew your sign-in. Retrying…")
+                return null
+            }
             tokens.clear()
         }
         if (!interactive) {
@@ -180,18 +194,58 @@ class AndroidDiscordTransport internal constructor(
         if (!wanted) return
         _status.value = when (status) {
             DiscordBridge.Status.READY -> DiscordStatus.Connected(runCatching { bridge?.currentUserName() }.getOrNull())
-            DiscordBridge.Status.DISCONNECTED ->
-                DiscordStatus.Problem("Lost the connection to Discord${error?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}. It will reconnect when you press Connect.")
+            DiscordBridge.Status.DISCONNECTED -> {
+                scheduleRetry()
+                DiscordStatus.Problem("Lost the connection to Discord${error?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}. Reconnecting…")
+            }
             else -> DiscordStatus.Connecting
+        }
+    }
+
+    /** Shows [message], drops the SDK client and tries again (silently) in [retryMs]. */
+    private fun retryLater(message: String) {
+        bridge?.let(::closeClient)
+        _status.value = DiscordStatus.Problem(message)
+        scheduleRetry()
+    }
+
+    private fun scheduleRetry() {
+        if (!wanted || retry?.isActive == true) return
+        retry = scope.launch {
+            delay(retryMs)
+            retry = null
+            if (wanted && sdkStatus.value != DiscordBridge.Status.READY) {
+                try {
+                    connectNow(interactive = false)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Discord reconnect failed", e)
+                }
+            }
         }
     }
 
     private fun close(bridge: DiscordBridge) {
         wanted = false
+        retry?.cancel()
+        retry = null
+        closeClient(bridge)
+        if (_status.value !is DiscordStatus.Unavailable && _status.value != DiscordStatus.NotConfigured) {
+            _status.value = DiscordStatus.Disconnected
+        }
+    }
+
+    /** Releases the SDK client, keeping [wanted] as it is. */
+    private fun closeClient(bridge: DiscordBridge) {
         if (started) {
             runCatching {
-                if (sdkStatus.value == DiscordBridge.Status.READY) bridge.clearRichPresence()
+                if (sdkStatus.value == DiscordBridge.Status.READY) {
+                    bridge.clearRichPresence()
+                    bridge.runCallbacks() // let the clear go out before the connection closes
+                }
                 bridge.disconnect()
+                bridge.runCallbacks()
                 bridge.release()
             }.onFailure { Log.w(TAG, "Closing Discord failed", it) }
         }
@@ -199,9 +253,6 @@ class AndroidDiscordTransport internal constructor(
         pump = null
         started = false
         sdkStatus.value = DiscordBridge.Status.DISCONNECTED
-        if (_status.value !is DiscordStatus.Unavailable && _status.value != DiscordStatus.NotConfigured) {
-            _status.value = DiscordStatus.Disconnected
-        }
     }
 
     private fun fail(message: String, forgetSignIn: Boolean = false) {
@@ -222,8 +273,10 @@ class AndroidDiscordTransport internal constructor(
             }
         }
     } catch (e: TimeoutCancellationException) {
-        Result.failure(DiscordBridgeException("timed out"))
+        Result.failure(DiscordBridgeException("timed out", retryable = true))
     }
+
+    private fun Throwable.isRetryable() = (this as? DiscordBridgeException)?.retryable == true
 
     private fun Result<*>.reason(): String = exceptionOrNull()?.message ?: "unknown error"
 

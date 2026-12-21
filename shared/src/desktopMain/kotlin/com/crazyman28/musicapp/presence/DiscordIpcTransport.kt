@@ -12,9 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -25,6 +23,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -61,7 +60,7 @@ class DiscordIpcTransport internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + io)
 
     // Only touched on the io thread.
-    private var channel: IpcChannel? = null
+    @Volatile private var channel: IpcChannel? = null
     private var wanted = false
     private var keeper: Job? = null
 
@@ -88,24 +87,37 @@ class DiscordIpcTransport internal constructor(
     }
 
     override suspend fun stop() {
-        withContext(io) {
-            wanted = false
-            keeper?.cancel()
-            keeper = null
-            drop()
-            if (appId.isNotBlank()) _status.value = DiscordStatus.Disconnected
-        }
+        withContext(io) { stopNow() }
+    }
+
+    private fun stopNow() {
+        wanted = false
+        keeper?.cancel()
+        keeper = null
+        drop()
+        if (appId.isNotBlank()) _status.value = DiscordStatus.Disconnected
     }
 
     /** There is no account link on desktop: unlinking just stops using the Discord app. */
     override suspend fun unlink() = stop()
 
+    /**
+     * Called on the UI thread as the window closes, so it waits at most [SHUTDOWN_WAIT_MS] and never
+     * for the io thread itself: if that thread is stuck on a hung Discord, the socket is closed under it
+     * and the app exits anyway (Discord also clears presence once our process is gone).
+     */
     override fun shutdown() {
-        runBlocking {
-            withTimeoutOrNull(1_500L) {
-                clearActivity()
-                stop()
+        val done = CountDownLatch(1)
+        scope.launch {
+            try {
+                request(clearPayload())
+                stopNow()
+            } finally {
+                done.countDown()
             }
+        }
+        if (!done.await(SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS)) {
+            channel?.let { runCatching { it.close() } }
         }
     }
 
@@ -239,6 +251,7 @@ class DiscordIpcTransport internal constructor(
         /** The Rich Presence art asset key uploaded in the Developer Portal (docs/discord-setup.md). */
         const val LOGO_ASSET = "musicapp_logo"
         private const val MAX_FRAMES_PER_REPLY = 8
+        private const val SHUTDOWN_WAIT_MS = 1_500L
     }
 }
 
