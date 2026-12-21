@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.presence.NativeDiscordBridge
 import com.crazyman28.musicapp.ui.models.ModelsScreen
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NativeDiscordBridge.attachActivity(this) // Discord's sign-in opens from here; no-op without the SDK
         setContent {
             val accent by appPreferences.accent.collectAsStateWithLifecycle()
             val themeMode by appPreferences.themeMode.collectAsStateWithLifecycle()

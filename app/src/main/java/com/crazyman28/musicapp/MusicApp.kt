@@ -8,6 +8,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.crazyman28.musicapp.data.network.AppHttpClient
 import com.crazyman28.musicapp.data.newpipe.NewPipeInit
 import com.crazyman28.musicapp.di.SyncScope
+import com.crazyman28.musicapp.presence.DiscordPresenceController
 import com.crazyman28.musicapp.di.appModule
 import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.sync.SyncScheduler
@@ -36,6 +37,9 @@ class MusicApp : Application(), SingletonImageLoader.Factory {
             koin.get<SyncCoordinator>().start()
             koin.get<SyncScheduler>().start()
         }
+        // "Listening to ..." on Discord. Sends nothing unless the user turned it on and connected. When
+        // the process ends, Discord drops the SDK's connection and clears what was showing.
+        koin.get<DiscordPresenceController>().start()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
