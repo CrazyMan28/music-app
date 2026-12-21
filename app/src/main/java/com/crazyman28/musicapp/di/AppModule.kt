@@ -83,7 +83,7 @@ val appModule = module {
     single { AppPreferences(get()) }
     single<SecurePrefs> { AndroidSecurePrefs(get()) }
     single { DownloadNotifications(get()) }
-    single<MistralClient> { MistralClientImpl(get()) }
+    single<MistralClient> { MistralClientImpl(get(), get()) }
     single { NewPipeSearchSource() }
     single { NewPipeStreamResolver() }
     single<YouTubeSearchRepository> { YouTubeSearchRepositoryImpl(get()) }

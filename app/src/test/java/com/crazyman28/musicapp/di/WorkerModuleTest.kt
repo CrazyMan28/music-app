@@ -79,6 +79,10 @@ private class FakeSecurePrefs : SecurePrefs {
     override var mistralApiKey: String? = null
     override var mistralModel: String = "test"
     override var youtubeApiKey: String? = null
+    override var openRouterApiKey: String? = null
+    override var openRouterModel: String? = null
+    override var localServerUrl: String = "http://localhost:11434/v1"
+    override var localServerModel: String? = null
     override var defaultPlaylistId: Long? = null
     override var syncConnectionJson: String? = null
     override var syncCursorJson: String? = null

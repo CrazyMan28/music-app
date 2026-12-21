@@ -92,7 +92,7 @@ val desktopModule = module {
     single<KeyValueStore> { DesktopKeyValueStore() }
     single { AppPreferences(get()) }
     single<SecurePrefs> { DesktopSecurePrefs(appStorageDir()) }
-    single<MistralClient> { MistralClientImpl(get()) }
+    single<MistralClient> { MistralClientImpl(get(), get()) }
     single { NewPipeSearchSource() }
     single { NewPipeStreamResolver() }
     single<YouTubeSearchRepository> { YouTubeSearchRepositoryImpl(get()) }

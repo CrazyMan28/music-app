@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crazyman28.musicapp.data.ai.AiReadiness
+import com.crazyman28.musicapp.data.ai.onDeviceAiSupported
+import com.crazyman28.musicapp.data.mistral.AiProviderMessages
 import com.crazyman28.musicapp.data.aichat.PendingLibraryConfirm
 import com.crazyman28.musicapp.ui.common.PlatformBackHandler
 import com.crazyman28.musicapp.ui.components.CircleIconButton
@@ -134,10 +136,11 @@ fun AiChatScreen(
             onBack = onBack,
         )
 
-        when (ui.readiness) {
-            AiReadiness.MissingKey -> InfoBanner(
-                title = "Connect Mistral",
-                text = "Library chat needs a Mistral API key. On-device models still work in Discover songs.",
+        when (val readiness = ui.readiness) {
+            is AiReadiness.MissingKey -> InfoBanner(
+                title = "Connect ${readiness.provider.shortName}",
+                text = "Library chat needs an AI provider. " + AiProviderMessages.setupHint(readiness.provider, offerOnDevice = false) +
+                    if (onDeviceAiSupported()) " On-device models still work in Discover songs." else "",
                 icon = Icons.Rounded.Key,
                 tint = colors.warning,
                 modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.sm),

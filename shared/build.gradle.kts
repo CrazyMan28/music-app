@@ -105,6 +105,8 @@ kotlin {
                 // The end-to-end sync tests run two real clients against a real hub.
                 implementation(project(":relay"))
                 implementation(libs.kotlinx.coroutines.test)
+                // Fake HTTP server for the AI client's per-provider request tests.
+                implementation(libs.ktor.client.mock)
             }
         }
 

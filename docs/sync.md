@@ -18,8 +18,8 @@ with **one** host. Pairing is a one-time step: scan a QR code or paste a link.
 
 | Syncs | Stays on the device |
 |---|---|
-| Songs and their audio files | **API keys** (Mistral, YouTube): never leave the device they were typed on |
-| Playlists, their order and renames | Which AI engine and on-device model you picked |
+| Songs and their audio files | **API keys** (Mistral, OpenRouter, YouTube): never leave the device they were typed on |
+| Playlists, their order and renames | Which AI engine, AI provider and model you picked |
 | Liked songs, labels | Download history cards, notification and permission flags |
 | AI chat history | The on-device AI models themselves |
 | Accent colour, library sort, artwork backdrop, recent searches | |

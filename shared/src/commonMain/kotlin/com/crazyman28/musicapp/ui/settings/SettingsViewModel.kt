@@ -5,10 +5,12 @@ import com.crazyman28.musicapp.data.backup.BackupRepository
 import com.crazyman28.musicapp.data.backup.BackupResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.crazyman28.musicapp.data.mistral.AiEndpoints
 import com.crazyman28.musicapp.data.mistral.MistralClient
 import com.crazyman28.musicapp.data.repository.DownloadRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.AiEngine
+import com.crazyman28.musicapp.data.settings.AiProvider
 import com.crazyman28.musicapp.data.localai.InstalledModel
 import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.data.settings.ThemeMode
@@ -46,11 +48,29 @@ data class SettingsUiState(
     val mistralTest: ConnectionTest = ConnectionTest.Idle,
     val youtubeTest: ConnectionTest = ConnectionTest.Idle,
     val availableModels: List<String> = DEFAULT_MODELS,
+    // OpenRouter
+    val openRouterApiKey: String = "",
+    val savedOpenRouterKey: String = "",
+    val openRouterModel: String = "",
+    val openRouterTest: ConnectionTest = ConnectionTest.Idle,
+    val openRouterModels: List<String> = emptyList(),
+    // Local server (Ollama / LM Studio)
+    val localServerUrl: String = "",
+    val savedLocalServerUrl: String = "",
+    val localServerModel: String = "",
+    val localServerTest: ConnectionTest = ConnectionTest.Idle,
+    val localServerModels: List<String> = emptyList(),
     val storageBytes: Long? = null,
     val appVersion: String = "",
 ) {
     val mistralDirty: Boolean get() = mistralApiKey.trim() != savedMistralKey
     val youtubeDirty: Boolean get() = youtubeApiKey.trim() != savedYoutubeKey
+    val openRouterDirty: Boolean get() = openRouterApiKey.trim() != savedOpenRouterKey
+    val localServerDirty: Boolean get() = localServerUrl.trim() != savedLocalServerUrl
+
+    /** Models for the OpenRouter picker: the tested list, or at least the saved choice. */
+    val openRouterModelOptions: List<String> get() = openRouterModels.ifEmpty { listOfNotNull(openRouterModel.ifBlank { null }) }
+    val localServerModelOptions: List<String> get() = localServerModels.ifEmpty { listOfNotNull(localServerModel.ifBlank { null }) }
 
     companion object {
         val DEFAULT_MODELS = listOf("mistral-small-latest", "mistral-medium-latest", "mistral-large-latest")
@@ -75,6 +95,12 @@ class SettingsViewModel(
             mistralModel = securePrefs.mistralModel,
             savedMistralKey = securePrefs.mistralApiKey.orEmpty(),
             savedYoutubeKey = securePrefs.youtubeApiKey.orEmpty(),
+            openRouterApiKey = securePrefs.openRouterApiKey.orEmpty(),
+            savedOpenRouterKey = securePrefs.openRouterApiKey.orEmpty(),
+            openRouterModel = securePrefs.openRouterModel.orEmpty(),
+            localServerUrl = securePrefs.localServerUrl,
+            savedLocalServerUrl = securePrefs.localServerUrl,
+            localServerModel = securePrefs.localServerModel.orEmpty(),
             appVersion = appVersionName(),
         ),
     )
@@ -87,6 +113,11 @@ class SettingsViewModel(
     val activeLocalModel: StateFlow<InstalledModel?> = onDeviceAi.activeModel
 
     fun setAiEngine(engine: AiEngine) = appPreferences.setAiEngine(engine)
+
+    val aiProvider: StateFlow<AiProvider> = appPreferences.aiProvider
+    val availableProviders: List<AiProvider> = AiProvider.available()
+
+    fun setAiProvider(provider: AiProvider) = appPreferences.setAiProvider(provider)
 
     init {
         refreshStorage()
@@ -145,10 +176,10 @@ class SettingsViewModel(
         if (key.isBlank()) return
         viewModelScope.launch {
             _uiState.update { it.copy(mistralTest = ConnectionTest.Running) }
-            when (val r = mistralClient.testKey(key)) {
+            when (val r = mistralClient.testConnection(AiProvider.MISTRAL, key)) {
                 is NetworkResult.Success -> {
                     saveMistralKey()
-                    val models = r.data.ifEmpty { SettingsUiState.DEFAULT_MODELS }
+                    val models = r.data.models.ifEmpty { SettingsUiState.DEFAULT_MODELS }
                     _uiState.update {
                         it.copy(
                             mistralTest = ConnectionTest.Passed("Connected · ${models.size} models available"),
@@ -157,6 +188,123 @@ class SettingsViewModel(
                     }
                 }
                 is NetworkResult.Error -> _uiState.update { it.copy(mistralTest = ConnectionTest.Failed(r.message)) }
+                NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    // ---- OpenRouter ----------------------------------------------------------------------------
+
+    fun onOpenRouterKeyChanged(value: String) {
+        _uiState.update { it.copy(openRouterApiKey = value, saved = false, openRouterTest = ConnectionTest.Idle) }
+    }
+
+    /** Saves the key; with no model chosen yet it also runs the test, which picks a free model. */
+    fun saveOpenRouterKey() {
+        val key = _uiState.value.openRouterApiKey.trim()
+        securePrefs.openRouterApiKey = key.ifBlank { null }
+        _uiState.update { it.copy(openRouterApiKey = key, savedOpenRouterKey = key, saved = true) }
+        if (key.isNotBlank() && _uiState.value.openRouterModel.isBlank()) testOpenRouter()
+    }
+
+    fun removeOpenRouterKey() {
+        _uiState.update { it.copy(openRouterApiKey = "") }
+        saveOpenRouterKey()
+        _uiState.update { it.copy(openRouterTest = ConnectionTest.Idle) }
+    }
+
+    fun onOpenRouterModelChanged(value: String) {
+        val model = value.trim()
+        securePrefs.openRouterModel = model.ifBlank { null }
+        _uiState.update { it.copy(openRouterModel = model, saved = false) }
+    }
+
+    /** Checks the key in the field, saves it when it works, and loads the models (free ones first). */
+    fun testOpenRouter() {
+        val key = _uiState.value.openRouterApiKey.trim()
+        if (key.isBlank() || _uiState.value.openRouterTest is ConnectionTest.Running) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(openRouterTest = ConnectionTest.Running) }
+            when (val r = mistralClient.testConnection(AiProvider.OPENROUTER, key)) {
+                is NetworkResult.Success -> {
+                    securePrefs.openRouterApiKey = key
+                    val models = r.data.models
+                    val current = _uiState.value.openRouterModel
+                    val free = r.data.freeModelCount ?: 0
+                    // Free models come first; never auto-pick a paid one.
+                    val chosen = current.ifBlank { if (free > 0) models.first() else "" }
+                    if (chosen != current) onOpenRouterModelChanged(chosen)
+                    val summary = buildString {
+                        append("Connected · $free free model${if (free == 1) "" else "s"}")
+                        when {
+                            chosen != current -> append(" · picked $chosen")
+                            chosen.isBlank() -> append(" · pick a model below")
+                        }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            openRouterApiKey = key,
+                            savedOpenRouterKey = key,
+                            openRouterTest = ConnectionTest.Passed(summary),
+                            openRouterModels = (models + listOfNotNull(current.ifBlank { null })).distinct(),
+                        )
+                    }
+                }
+                is NetworkResult.Error -> _uiState.update { it.copy(openRouterTest = ConnectionTest.Failed(r.message)) }
+                NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    // ---- Local server (Ollama / LM Studio) -------------------------------------------------------
+
+    fun onLocalServerUrlChanged(value: String) {
+        _uiState.update { it.copy(localServerUrl = value, saved = false, localServerTest = ConnectionTest.Idle) }
+    }
+
+    fun saveLocalServerUrl() {
+        val url = AiEndpoints.normalizeBaseUrl(_uiState.value.localServerUrl)
+        securePrefs.localServerUrl = url
+        _uiState.update { it.copy(localServerUrl = url, savedLocalServerUrl = url, saved = true) }
+    }
+
+    /** Fills in a well-known server's address and tests it straight away. */
+    fun useLocalServerPreset(url: String) {
+        _uiState.update { it.copy(localServerUrl = url, localServerTest = ConnectionTest.Idle) }
+        testLocalServer()
+    }
+
+    fun onLocalServerModelChanged(value: String) {
+        val model = value.trim()
+        securePrefs.localServerModel = model.ifBlank { null }
+        _uiState.update { it.copy(localServerModel = model, saved = false) }
+    }
+
+    /** Lists the server's models; on success saves the URL and picks the first model if none (or a missing one) is set. */
+    fun testLocalServer() {
+        val url = _uiState.value.localServerUrl.trim()
+        if (url.isBlank() || _uiState.value.localServerTest is ConnectionTest.Running) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(localServerTest = ConnectionTest.Running) }
+            when (val r = mistralClient.testConnection(AiProvider.LOCAL_SERVER, url)) {
+                is NetworkResult.Success -> {
+                    saveLocalServerUrl()
+                    val models = r.data.models
+                    val current = _uiState.value.localServerModel
+                    val chosen = current.takeIf { it in models } ?: models.first()
+                    if (chosen != current) onLocalServerModelChanged(chosen)
+                    val server = AiEndpoints.localServerKind(_uiState.value.localServerUrl).label
+                    _uiState.update {
+                        it.copy(
+                            localServerTest = ConnectionTest.Passed(
+                                "Connected to $server · ${models.size} model${if (models.size == 1) "" else "s"}" +
+                                    if (chosen != current) " · using $chosen" else "",
+                            ),
+                            localServerModels = models,
+                        )
+                    }
+                }
+                is NetworkResult.Error -> _uiState.update { it.copy(localServerTest = ConnectionTest.Failed(r.message)) }
                 NetworkResult.Loading -> Unit
             }
         }

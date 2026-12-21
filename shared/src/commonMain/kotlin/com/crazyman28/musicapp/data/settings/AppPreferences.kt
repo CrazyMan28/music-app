@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class AiEngine(val label: String) {
-    CLOUD("Cloud · Mistral"),
+    CLOUD("Cloud AI"),
     ON_DEVICE("On-device"),
     ;
 
@@ -88,7 +88,7 @@ class AppPreferences(
     }
 
     private val _aiEngine = MutableStateFlow(AiEngine.fromName(prefs.getString(KEY_AI_ENGINE, null)))
-    /** Which AI powers Discover / Name that song: Mistral in the cloud, or a model on this phone. */
+    /** Which AI powers Discover / Name that song: the [aiProvider] (cloud or local server), or a model on this phone. */
     val aiEngine: StateFlow<AiEngine> = _aiEngine.asStateFlow()
 
     fun setAiEngine(engine: AiEngine) {
@@ -103,6 +103,16 @@ class AppPreferences(
     fun setActiveLocalModel(id: String?) {
         prefs.putString(KEY_ACTIVE_LOCAL_MODEL, id)
         _activeLocalModel.value = id
+    }
+
+    // ---- AI provider (device-specific, never synced) ----------------------------------------
+    private val _aiProvider = MutableStateFlow(AiProvider.fromName(prefs.getString(KEY_AI_PROVIDER, null)))
+    /** Which service the cloud engine talks to. Local to this device: each device has its own keys/server. */
+    val aiProvider: StateFlow<AiProvider> = _aiProvider.asStateFlow()
+
+    fun setAiProvider(provider: AiProvider) {
+        prefs.putString(KEY_AI_PROVIDER, provider.name)
+        _aiProvider.value = provider
     }
 
     private val _syncWifiOnly = MutableStateFlow(prefs.getBoolean(KEY_SYNC_WIFI_ONLY, true))
@@ -194,5 +204,6 @@ class AppPreferences(
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_DISCORD_PRESENCE = "discord_presence"
         const val KEY_DISCORD_LINKED = "discord_linked"
+        const val KEY_AI_PROVIDER = "ai_provider"
     }
 }
