@@ -33,16 +33,23 @@ fun DiscordSettingsSection(
     val status by controller.status.collectAsStateWithLifecycle()
     val usable = status !is DiscordStatus.NotConfigured && status !is DiscordStatus.Unavailable
 
+    // On a computer there is nothing to sign in to, so switching sharing on also connects. On Android
+    // connecting opens a Discord sign-in, which only ever happens when the user presses Connect.
+    val setSharing: (Boolean) -> Unit = { on ->
+        preferences.setDiscordPresenceEnabled(on)
+        if (on && !linked && usable && !controller.connectSignsIn) controller.connect()
+    }
+
     SettingsSection(title = "Discord") {
         SettingsRow(
             icon = Icons.Rounded.Headphones,
             title = "Share what I'm listening to on Discord",
             subtitle = if (enabled) "Your Discord profile shows the song, artist and time" else "Off - nothing is sent to Discord",
-            onClick = { preferences.setDiscordPresenceEnabled(!enabled) },
+            onClick = { setSharing(!enabled) },
             trailing = {
                 Switch(
                     checked = enabled,
-                    onCheckedChange = preferences::setDiscordPresenceEnabled,
+                    onCheckedChange = { setSharing(it) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.onAccent,
                         checkedTrackColor = colors.accent,
@@ -56,7 +63,7 @@ fun DiscordSettingsSection(
         Hairline()
         SettingsRow(
             icon = if (linked) Icons.Rounded.Link else Icons.Rounded.LinkOff,
-            title = if (linked) "Discord connected" else "Connect Discord",
+            title = connectionTitle(status, linked),
             subtitle = statusText(status, linked, enabled, controller.connectSignsIn),
             onClick = when {
                 !usable -> null
@@ -76,6 +83,13 @@ fun DiscordSettingsSection(
             },
         )
     }
+}
+
+internal fun connectionTitle(status: DiscordStatus, linked: Boolean): String = when {
+    !linked -> "Connect Discord"
+    status is DiscordStatus.Connected -> "Discord connected"
+    status == DiscordStatus.Connecting -> "Connecting to Discord"
+    else -> "Discord linked"
 }
 
 internal fun statusText(status: DiscordStatus, linked: Boolean, enabled: Boolean, signsIn: Boolean): String = when (status) {
