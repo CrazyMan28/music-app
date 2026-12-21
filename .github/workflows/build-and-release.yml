@@ -155,6 +155,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Test the SDK fetch script
+        run: bash .github/scripts/test-fetch-discord-sdk.sh
+
       - name: Fetch Discord's Android SDK
         env:
           DISCORD_SDK_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
