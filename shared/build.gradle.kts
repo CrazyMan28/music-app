@@ -9,10 +9,19 @@ plugins {
 
 // Desktop has no PackageManager to read a version from, so the single appVersion in
 // gradle.properties is baked into a generated BuildVersion for the desktop source set.
+// The Discord App ID is public (it is in every presence update), so it lives in gradle.properties;
+// DISCORD_APP_ID in the environment overrides it, e.g. for a fork's own Discord application.
+val discordAppId: Provider<String> = providers.environmentVariable("DISCORD_APP_ID")
+    .orElse(providers.gradleProperty("discordAppId"))
+    .orElse("")
+    .map { id -> id.trim().also { require(it.isEmpty() || it.all(Char::isDigit)) { "discordAppId must be the numeric Application ID, got '$it'" } } }
+
 val generateBuildVersion = tasks.register("generateBuildVersion") {
     val appVersion = providers.gradleProperty("appVersion")
+    val appId = discordAppId
     val outputDir = layout.buildDirectory.dir("generated/buildVersion/desktopMain")
     inputs.property("appVersion", appVersion)
+    inputs.property("discordAppId", appId)
     outputs.dir(outputDir)
     doLast {
         val file = outputDir.get().asFile.resolve("com/crazyman28/musicapp/util/BuildVersion.kt")
@@ -23,6 +32,9 @@ val generateBuildVersion = tasks.register("generateBuildVersion") {
 
             internal object BuildVersion {
                 const val NAME = "${appVersion.get()}"
+
+                /** Empty when the build had no Discord App ID: presence then reports "not configured". */
+                const val DISCORD_APP_ID = "${appId.get()}"
             }
             """.trimIndent() + "\n",
         )

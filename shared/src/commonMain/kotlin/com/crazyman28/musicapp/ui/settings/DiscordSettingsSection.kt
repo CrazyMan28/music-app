@@ -1,0 +1,96 @@
+package com.crazyman28.musicapp.ui.settings
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.crazyman28.musicapp.data.settings.AppPreferences
+import com.crazyman28.musicapp.presence.DiscordPresenceController
+import com.crazyman28.musicapp.presence.DiscordStatus
+import com.crazyman28.musicapp.ui.theme.MusicTheme
+import org.koin.compose.koinInject
+
+/**
+ * Settings > Discord: the "Share what I'm listening to" switch and Connect/Disconnect. The switch is
+ * the user's consent; nothing reaches Discord while it is off, whatever the connection state.
+ */
+@Composable
+fun DiscordSettingsSection(
+    controller: DiscordPresenceController = koinInject(),
+    preferences: AppPreferences = koinInject(),
+) {
+    val colors = MusicTheme.colors
+    val enabled by preferences.discordPresenceEnabled.collectAsStateWithLifecycle()
+    val linked by preferences.discordLinked.collectAsStateWithLifecycle()
+    val status by controller.status.collectAsStateWithLifecycle()
+    val usable = status !is DiscordStatus.NotConfigured && status !is DiscordStatus.Unavailable
+
+    SettingsSection(title = "Discord") {
+        SettingsRow(
+            icon = Icons.Rounded.Headphones,
+            title = "Share what I'm listening to on Discord",
+            subtitle = if (enabled) "Your Discord profile shows the song, artist and time" else "Off - nothing is sent to Discord",
+            onClick = { preferences.setDiscordPresenceEnabled(!enabled) },
+            trailing = {
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = preferences::setDiscordPresenceEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onAccent,
+                        checkedTrackColor = colors.accent,
+                        uncheckedThumbColor = colors.textMedium,
+                        uncheckedTrackColor = colors.surfaceHighest,
+                        uncheckedBorderColor = Color.Transparent,
+                    ),
+                )
+            },
+        )
+        Hairline()
+        SettingsRow(
+            icon = if (linked) Icons.Rounded.Link else Icons.Rounded.LinkOff,
+            title = if (linked) "Discord connected" else "Connect Discord",
+            subtitle = statusText(status, linked, enabled, controller.connectSignsIn),
+            onClick = when {
+                !usable -> null
+                linked -> controller::disconnect
+                else -> controller::connect
+            },
+            trailing = if (usable) {
+                {
+                    Text(
+                        if (linked) "Disconnect" else "Connect",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (linked) colors.danger else colors.accentSecondary,
+                    )
+                }
+            } else {
+                null
+            },
+        )
+    }
+}
+
+internal fun statusText(status: DiscordStatus, linked: Boolean, enabled: Boolean, signsIn: Boolean): String = when (status) {
+    DiscordStatus.NotConfigured -> "Not available in this build (no Discord App ID was set when it was built)"
+    is DiscordStatus.Unavailable -> status.reason
+    DiscordStatus.Connecting -> "Connecting to Discord…"
+    is DiscordStatus.Connected -> buildString {
+        append(status.userName?.let { "Signed in as $it" } ?: "Connected")
+        if (!enabled) append(" · sharing is off")
+    }
+    is DiscordStatus.Problem -> status.message
+    DiscordStatus.Disconnected -> when {
+        !linked && signsIn -> "Sign in with Discord to show your music on your profile"
+        !linked -> "Uses the Discord app on this computer - nothing else to install"
+        !enabled -> "Turn on sharing above to show your music"
+        else -> "Waiting for Discord…"
+    }
+}

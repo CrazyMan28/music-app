@@ -365,6 +365,8 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "discord") { DiscordSettingsSection() }
+
         // ---- Appearance ----------------------------------------------------------------------
         item(key = "appearance") {
             SettingsSection(title = "Appearance") {
