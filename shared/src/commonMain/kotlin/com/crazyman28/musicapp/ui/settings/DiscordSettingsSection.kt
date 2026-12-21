@@ -61,34 +61,57 @@ fun DiscordSettingsSection(
             },
         )
         Hairline()
+        val action = connectionAction(status, linked)
         SettingsRow(
             icon = if (linked) Icons.Rounded.Link else Icons.Rounded.LinkOff,
             title = connectionTitle(status, linked),
             subtitle = statusText(status, linked, enabled, controller.connectSignsIn),
             onClick = when {
                 !usable -> null
-                linked -> controller::disconnect
+                action == ConnectionAction.Disconnect -> controller::disconnect
                 else -> controller::connect
             },
             trailing = if (usable) {
                 {
                     Text(
-                        if (linked) "Disconnect" else "Connect",
+                        action.label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (linked) colors.danger else colors.accentSecondary,
+                        color = if (action == ConnectionAction.Disconnect) colors.danger else colors.accentSecondary,
                     )
                 }
             } else {
                 null
             },
         )
+        if (usable && action == ConnectionAction.TryAgain) {
+            Hairline()
+            SettingsRow(
+                icon = Icons.Rounded.LinkOff,
+                title = "Unlink Discord",
+                subtitle = "Forget the sign-in on this device",
+                onClick = controller::disconnect,
+                trailing = {
+                    Text("Disconnect", style = MaterialTheme.typography.labelLarge, color = colors.danger)
+                },
+            )
+        }
     }
+}
+
+internal enum class ConnectionAction(val label: String) { Connect("Connect"), TryAgain("Try again"), Disconnect("Disconnect") }
+
+/** What the button on the connection row does: a failed sign-in or connection offers a retry. */
+internal fun connectionAction(status: DiscordStatus, linked: Boolean): ConnectionAction = when {
+    !linked -> ConnectionAction.Connect
+    status is DiscordStatus.Problem -> ConnectionAction.TryAgain
+    else -> ConnectionAction.Disconnect
 }
 
 internal fun connectionTitle(status: DiscordStatus, linked: Boolean): String = when {
     !linked -> "Connect Discord"
     status is DiscordStatus.Connected -> "Discord connected"
     status == DiscordStatus.Connecting -> "Connecting to Discord"
+    status is DiscordStatus.Problem -> "Discord isn't connected"
     else -> "Discord linked"
 }
 

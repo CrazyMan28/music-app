@@ -75,6 +75,8 @@ class AndroidDiscordTransport internal constructor(
     private var wanted = false
     private val sdkStatus = MutableStateFlow(DiscordBridge.Status.DISCONNECTED)
     private var lastError: String? = null
+    /** True while the user is away approving the sign-in in Discord or a browser. */
+    private var signingIn = false
 
     override suspend fun connect(interactive: Boolean) {
         if (bridge == null || appId == null) return
@@ -86,13 +88,25 @@ class AndroidDiscordTransport internal constructor(
         val bridge = bridge ?: return
         val appId = appId ?: return
         if (wanted && sdkStatus.value == DiscordBridge.Status.READY) return
+        // Pressing Connect also links the device, which starts a background (non-interactive) connect
+        // while the user is still in Discord. Closing the client then would cancel their sign-in.
+        if (signingIn) return
         retry?.cancel()
         retry = null
         ensureStarted(bridge, appId)
         wanted = true
         _status.value = DiscordStatus.Connecting
 
-        val signedIn = signIn(bridge, appId, interactive) ?: return
+        val signedIn = (if (interactive) {
+            signingIn = true
+            try {
+                signIn(bridge, appId, interactive)
+            } finally {
+                signingIn = false
+            }
+        } else {
+            signIn(bridge, appId, interactive)
+        }) ?: return
         val tokenAccepted = request<Unit>(requestTimeoutMs) { bridge.updateToken(signedIn.accessToken, it) }
         tokenAccepted.exceptionOrNull()?.let {
             if (it.isRetryable()) retryLater("Couldn't reach Discord. Retrying…")
