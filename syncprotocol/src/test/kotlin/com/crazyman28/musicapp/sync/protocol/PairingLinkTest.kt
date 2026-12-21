@@ -103,6 +103,21 @@ class PairingLinkTest {
     }
 
     @Test
+    fun `a protocol 2 hub still hands out links a protocol 1 app accepts`() {
+        // A 1.x app rejects any v above 1, so the link version must not follow Protocol.VERSION.
+        assertTrue(Protocol.VERSION >= 2)
+        assertEquals(1, Protocol.PAIRING_LINK_VERSION)
+        assertTrue(link().encode().startsWith("musicapp://pair?v=1&"))
+    }
+
+    @Test
+    fun `a link made by a protocol 1 hub still pairs`() {
+        val fromOldHub = link().encode() // byte-for-byte what 1.x encoded
+        assertEquals(link(), PairingLink.parse(fromOldHub))
+        assertFailsWith<PairingLink.InvalidLinkException> { PairingLink.parse(fromOldHub.replace("v=1", "v=0")) }
+    }
+
+    @Test
     fun `missing or duplicated parts are rejected`() {
         val good = link().encode()
         fun without(key: String) = good.split('&').filterNot { it.startsWith("$key=") }.joinToString("&")

@@ -22,7 +22,8 @@ with **one** host. Pairing is a one-time step: scan a QR code or paste a link.
 | Playlists, their order and renames | Which AI engine, AI provider and model you picked |
 | Liked songs, labels | Download history cards, notification and permission flags |
 | AI chat history | The on-device AI models themselves |
-| Accent colour, library sort, artwork backdrop, recent searches | |
+| Accent colour, theme (System / Light / Dark), library sort, artwork backdrop, recent searches | Whether this device is signed in to Discord |
+| The "Share what I'm listening to on Discord" switch | |
 
 A synced song shows up on another device once its audio has arrived there, so you never see a song
 you cannot play. Songs still on their way are counted on the Sync screen ("12 songs are waiting to
@@ -234,6 +235,20 @@ accident).
 | `HEAD`/`GET /v1/blobs/{videoId}.{ext}` | device key | Audio, with `Range`, `ETag` = SHA-256 |
 | `PUT /v1/blobs/{videoId}.{ext}` | device key | Upload (up to 512 MB, `X-Content-SHA256` verified, atomic) |
 | `DELETE /v1/devices/me` | device key | Unpair this device |
+
+### Protocol versions
+
+`GET /v1/info` reports protocol **2**. Version 2 only adds two `pref` records, `theme_mode` and
+`discord_presence`; the wire format, endpoints and record shapes are the same as version 1, so 1 and 2
+sync with each other in both directions:
+
+- An older app ignores pref keys it does not know, so it simply keeps its own theme and has no Discord switch.
+- A newer app paired with an older one keeps its defaults (System theme, sharing off) until a newer device sends a value.
+- The pairing link keeps `v=1` (`Protocol.PAIRING_LINK_VERSION`): an older app rejects any link above its
+  own version, so the link only changes number when the link itself changes shape.
+
+Turning on Discord sharing on one device turns the switch on everywhere, but a device shows nothing on
+Discord until you press **Connect** on it: the sign-in (`discord_linked`) never syncs.
 
 A sync pass runs in a fixed order: detect local changes, pull and apply, retry what could not be applied
 yet, push (a song's audio before its record, so no device ever sees a song it cannot fetch). Passes

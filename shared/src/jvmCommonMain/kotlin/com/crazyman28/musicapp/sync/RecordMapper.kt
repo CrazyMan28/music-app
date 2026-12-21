@@ -11,6 +11,7 @@ import com.crazyman28.musicapp.data.db.SongLabelCrossRef
 import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.LibrarySort
+import com.crazyman28.musicapp.data.settings.ThemeMode
 import com.crazyman28.musicapp.sync.protocol.BlobNames
 import com.crazyman28.musicapp.sync.protocol.RecordKeys
 import com.crazyman28.musicapp.sync.protocol.RecordTypes
@@ -57,6 +58,8 @@ class SyncedPreferences(private val prefs: AppPreferences) {
         put(ARTWORK_BACKDROP, prefs.artworkBackdrop.value.toString())
         put(RECENT_SEARCHES, prefs.recentSearches.value.joinToString(LIST_SEPARATOR))
         put(RECENT_PROMPTS, prefs.recentPrompts.value.joinToString(LIST_SEPARATOR))
+        put(THEME_MODE, prefs.themeMode.value.name)
+        put(DISCORD_PRESENCE, prefs.discordPresenceEnabled.value.toString())
     }
 
     /** Applies a value from another device through the setters, so the UI's flows update. Unknown keys and bad values are ignored. */
@@ -67,6 +70,10 @@ class SyncedPreferences(private val prefs: AppPreferences) {
             ARTWORK_BACKDROP -> value.toBooleanStrictOrNull()?.let(prefs::setArtworkBackdrop)
             RECENT_SEARCHES -> prefs.setRecentSearches(value.split(LIST_SEPARATOR).filter { it.isNotBlank() })
             RECENT_PROMPTS -> prefs.setRecentPrompts(value.split(LIST_SEPARATOR).filter { it.isNotBlank() })
+            THEME_MODE -> ThemeMode.entries.firstOrNull { it.name == value }?.let(prefs::setThemeMode)
+            // Only the wish to share syncs. Whether this device is signed in to Discord ("discord_linked")
+            // stays local, so turning sharing on elsewhere never shows anything until this device connects.
+            DISCORD_PRESENCE -> value.toBooleanStrictOrNull()?.let(prefs::setDiscordPresenceEnabled)
         }
     }
 
@@ -76,9 +83,13 @@ class SyncedPreferences(private val prefs: AppPreferences) {
         const val ARTWORK_BACKDROP = "artwork_backdrop"
         const val RECENT_SEARCHES = "recent_searches"
         const val RECENT_PROMPTS = "recent_prompts"
+
+        /** Added in sync protocol 2. Older apps ignore pref keys they don't know, so these are safe to send them. */
+        const val THEME_MODE = "theme_mode"
+        const val DISCORD_PRESENCE = "discord_presence"
         private const val LIST_SEPARATOR = "\u001F"
 
-        val KEYS: List<String> = listOf(ACCENT, LIBRARY_SORT, ARTWORK_BACKDROP, RECENT_SEARCHES, RECENT_PROMPTS)
+        val KEYS: List<String> = listOf(ACCENT, LIBRARY_SORT, ARTWORK_BACKDROP, RECENT_SEARCHES, RECENT_PROMPTS, THEME_MODE, DISCORD_PRESENCE)
 
         /**
          * What a preference holds on a fresh install. A value equal to its default is not a choice the
@@ -89,6 +100,8 @@ class SyncedPreferences(private val prefs: AppPreferences) {
             ARTWORK_BACKDROP to "true",
             RECENT_SEARCHES to "",
             RECENT_PROMPTS to "",
+            THEME_MODE to ThemeMode.SYSTEM.name,
+            DISCORD_PRESENCE to "false",
         )
 
         fun isDefault(key: String, value: String): Boolean = DEFAULTS[key] == value

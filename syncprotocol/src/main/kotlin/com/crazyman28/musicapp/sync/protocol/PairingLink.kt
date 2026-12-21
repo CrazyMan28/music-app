@@ -25,7 +25,7 @@ data class PairingLink(
     }
 
     fun encode(): String = buildString {
-        append("musicapp://pair?v=").append(Protocol.VERSION)
+        append("musicapp://pair?v=").append(Protocol.PAIRING_LINK_VERSION)
         param("hub", hubId)
         param("fp", fingerprint)
         param("t", token)
@@ -78,10 +78,10 @@ data class PairingLink(
                 params[key]?.singleOrNull() ?: throw InvalidLinkException("The pairing code is missing its \"$key\" part.")
 
             val version = single("v").toIntOrNull() ?: throw InvalidLinkException("The pairing code is damaged.")
-            if (version > Protocol.VERSION) {
+            if (version > Protocol.PAIRING_LINK_VERSION) {
                 throw InvalidLinkException("This code is from a newer version of MusicApp. Update the app and try again.")
             }
-            if (version != Protocol.VERSION) throw InvalidLinkException("The pairing code is damaged.")
+            if (version < 1) throw InvalidLinkException("The pairing code is damaged.")
 
             val hubId = single("hub").also { if (!HUB_ID.matches(it)) throw InvalidLinkException("The pairing code is damaged.") }
             val fingerprint = single("fp").also { if (!FINGERPRINT.matches(it)) throw InvalidLinkException("The pairing code is damaged.") }
