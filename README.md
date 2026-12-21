@@ -78,11 +78,31 @@ Background: [docs/spotify-import-research.md](docs/spotify-import-research.md).
 
 ## Sync across devices
 
-Songs and their audio, playlists, liked songs, labels, AI chats and appearance settings can be kept the
+Songs and their audio, playlists, liked songs, labels, AI chats, appearance settings (theme and accent)
+and the Discord sharing switch can be kept the
 same on your phone and computers, with no cloud account. Either let one computer host sync
 (**Settings → Sync → Host sync on this computer**, then scan the QR code it shows from your phone), or
 install the [relay](relay/README.md) on a server so sync works while your computers are off. API keys
 never sync. Setup, security and troubleshooting: [docs/sync.md](docs/sync.md).
+
+## Show what you're listening to on Discord
+
+Turn on **Settings → Discord → Share what I'm listening to on Discord** and your Discord profile shows
+"Listening to MusicApp" with the song, artist, cover and time. On Windows and Linux it uses the Discord
+app running on the same computer (nothing to sign in to); on Android you press **Connect** once and
+allow MusicApp in Discord. It is off by default, sends nothing while off, and never gets in the way of
+playback when Discord isn't there. Developer Portal steps and building Android with Discord's SDK:
+[docs/discord-setup.md](docs/discord-setup.md).
+
+## Light and dark
+
+**Settings → Appearance → Theme**: *System* (follows the phone or computer), *Light* or *Dark*, on
+every platform. The player screen stays dark over the album art in both. The choice syncs with your
+other devices.
+
+| Light | Dark |
+|---|---|
+| ![Settings in light mode](docs/screenshots/desktop-settings-light.png) | ![Settings in dark mode](docs/screenshots/desktop-settings-dark.png) |
 
 ## Setup
 

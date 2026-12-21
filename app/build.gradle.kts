@@ -32,7 +32,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Phones only: the on-device AI engine ships ~25 MB of native code per ABI.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // CI's emulator is x86_64; only its smoke-test build adds that ABI (-PextraAbi=x86_64).
+            providers.gradleProperty("extraAbi").orNull?.let { abiFilters += it }
+        }
 
         // Discord Rich Presence. The App ID is public (docs/discord-setup.md); the Social SDK is not
         // redistributable, so it is only compiled in when a build is given the SDK's .aar.

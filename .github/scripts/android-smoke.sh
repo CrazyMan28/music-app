@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Runs the debug APK on the CI emulator: launches it in light and in dark mode, opens Settings,
+# switches "Share what I'm listening to on Discord" on in a build without Discord's SDK, and fails
+# if the app crashes anywhere. Screenshots go to $OUT for the PR.
+set -euo pipefail
+
+APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
+PKG=com.crazyman28.musicapp.debug
+OUT=${OUT:-android-smoke}
+mkdir -p "$OUT"
+
+dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb shell cat /sdcard/ui.xml 2>/dev/null || true; }
+
+# Center of the first node whose text starts with $1, or nothing.
+center_of() {
+  dump | tr '>' '\n' | grep -m1 "text=\"$1" | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' |
+    awk '{ printf "%d %d", ($1 + $3) / 2, ($2 + $4) / 2 }'
+}
+
+tap_text() {
+  local xy
+  xy=$(center_of "$1")
+  [ -n "$xy" ] || { echo "Could not find \"$1\" on screen"; return 1; }
+  # shellcheck disable=SC2086
+  adb shell input tap $xy
+  sleep 2
+}
+
+# Scrolls down until "$1" is on screen.
+scroll_to() {
+  for _ in $(seq 1 15); do
+    [ -n "$(center_of "$1")" ] && return 0
+    adb shell input swipe 500 1500 500 600 300
+    sleep 1
+  done
+  echo "Never scrolled to \"$1\""
+  return 1
+}
+
+alive() {
+  if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ]; then
+    echo "::error::MusicApp is not running after: $1"
+    adb logcat -d | tail -300
+    exit 1
+  fi
+}
+
+adb install -r -g "$APK"
+adb logcat -c
+
+for mode in light dark; do
+  if [ "$mode" = dark ]; then adb shell cmd uimode night yes; else adb shell cmd uimode night no; fi
+  adb shell am force-stop "$PKG"
+  adb shell am start -W -n "$PKG/com.crazyman28.musicapp.MainActivity"
+  sleep 10
+  alive "launch in $mode mode"
+  adb exec-out screencap -p > "$OUT/android-library-$mode.png"
+
+  tap_text "Settings"
+  alive "opening Settings in $mode mode"
+  scroll_to "Share what I"
+  adb exec-out screencap -p > "$OUT/android-settings-$mode.png"
+done
+
+# No SDK in this build: the section must say so, and switching sharing on must change nothing else.
+dump | grep -q "include Discord" || { echo "::error::Settings doesn't explain that this build has no Discord SDK"; exit 1; }
+tap_text "Share what I"
+sleep 3
+alive "switching Discord sharing on without the SDK"
+adb exec-out screencap -p > "$OUT/android-discord-without-sdk.png"
+
+if adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG"; then
+  echo "::error::MusicApp crashed or froze during the smoke test"
+  exit 1
+fi
+echo "Android smoke test passed"

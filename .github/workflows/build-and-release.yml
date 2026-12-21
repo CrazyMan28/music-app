@@ -89,6 +89,110 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 3
 
+  # Runs the real APK on an emulator: launches it in light and dark mode, opens Settings and switches
+  # Discord sharing on in a build without Discord's SDK. Fails on any crash; screenshots are uploaded.
+  android-emulator:
+    name: Android emulator smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Install Android SDK platform 37
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+
+      - name: Build debug APK for the emulator
+        run: ./gradlew :app:assembleDebug -PextraAbi=x86_64 --stacktrace
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash .github/scripts/android-smoke.sh
+
+      - name: Upload emulator screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-screenshots
+          path: android-smoke/*.png
+          retention-days: 14
+
+  # Android with Discord Rich Presence compiled in. Discord's SDK isn't redistributable, so it comes
+  # from a private repository (docs/discord-setup.md); without the DISCORD_SDK_TOKEN secret this job
+  # only says so and passes.
+  android-discord-sdk:
+    name: Android build with Discord SDK
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch Discord's Android SDK
+        env:
+          DISCORD_SDK_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
+          DISCORD_SDK_REPO: ${{ vars.DISCORD_SDK_REPO }}
+        run: bash .github/scripts/fetch-discord-sdk.sh
+
+      - name: Set up JDK 17
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK platform 37, NDK and CMake
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" > /dev/null || true
+
+      - name: Build debug APK with Discord
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        run: |
+          ./gradlew :app:assembleDebug --stacktrace
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'libmusicapp_discord.so' || { echo "::error::The APK has no Discord bridge"; exit 1; }
+
+      - name: Upload APK with Discord
+        if: env.DISCORD_SOCIAL_SDK_AAR != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk-with-discord
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
   # Creates the build-N release exactly once, pinned to the commit that was built. The platform
   # jobs below only attach assets to it, so they can no longer race to create the release and a
   # claude/** push is no longer tagged at main's HEAD (the action tags the default branch when
@@ -135,6 +239,15 @@ jobs:
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
+
+      # Releases get Discord Rich Presence when this repository can reach Discord's SDK.
+      - name: Fetch Discord's Android SDK
+        env:
+          DISCORD_SDK_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
+          DISCORD_SDK_REPO: ${{ vars.DISCORD_SDK_REPO }}
+        run: |
+          bash .github/scripts/fetch-discord-sdk.sh
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "cmake;3.22.1" > /dev/null || true
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
