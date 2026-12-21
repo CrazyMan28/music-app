@@ -20,6 +20,7 @@ import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
 
 fun main() {
+    AppIdentity.applyWindowsAppUserModelId()
     val koin = startKoin { modules(desktopModule) }.koin
     // Must run before any search/download: NewPipeExtractor (and Rhino JS decryption) needs
     // a one-time init. Packaged Windows builds also need jdk.dynalink in the jlink image -
@@ -39,6 +40,7 @@ fun main() {
                 exitApplication()
             },
             title = "MusicApp",
+            icon = AppIdentity.windowIcon,
             state = rememberWindowState(width = 480.dp, height = 860.dp),
         ) {
             KoinContext {
