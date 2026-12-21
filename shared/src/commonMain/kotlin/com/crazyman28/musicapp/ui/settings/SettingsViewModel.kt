@@ -11,6 +11,7 @@ import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.AiEngine
 import com.crazyman28.musicapp.data.localai.InstalledModel
 import com.crazyman28.musicapp.data.settings.SecurePrefs
+import com.crazyman28.musicapp.data.settings.ThemeMode
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.util.NetworkResult
@@ -80,6 +81,7 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     val accent: StateFlow<String?> = appPreferences.accent
+    val themeMode: StateFlow<ThemeMode> = appPreferences.themeMode
     val artworkBackdrop: StateFlow<Boolean> = appPreferences.artworkBackdrop
     val aiEngine: StateFlow<AiEngine> = appPreferences.aiEngine
     val activeLocalModel: StateFlow<InstalledModel?> = onDeviceAi.activeModel
@@ -176,6 +178,7 @@ class SettingsViewModel(
     }
 
     fun setAccent(name: String) = appPreferences.setAccent(name)
+    fun setThemeMode(mode: ThemeMode) = appPreferences.setThemeMode(mode)
     fun setArtworkBackdrop(enabled: Boolean) = appPreferences.setArtworkBackdrop(enabled)
 
     fun clearFinishedDownloads() = downloadRepository.clearFinished()

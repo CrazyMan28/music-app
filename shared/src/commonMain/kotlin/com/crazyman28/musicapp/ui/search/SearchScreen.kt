@@ -450,7 +450,7 @@ fun AskAiCard(query: String?, onClick: () -> Unit, modifier: Modifier = Modifier
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(44.dp).clip(Shapes.pill).background(colors.accentGradient), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MusicTheme.colors.onAccent, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f)) {
@@ -496,11 +496,11 @@ private fun GenreTile(genre: Genre, modifier: Modifier, onClick: () -> Unit) {
             .pressable(onClick = onClick, pressedScale = 0.95f, onClickLabel = "Browse ${genre.label}")
             .padding(Spacing.md),
     ) {
-        Text(genre.label, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.TopStart))
+        Text(genre.label, style = MaterialTheme.typography.titleMedium, color = MusicTheme.colors.onMedia, modifier = Modifier.align(Alignment.TopStart))
         Icon(
             genre.icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.85f),
+            tint = MusicTheme.colors.onMedia.copy(alpha = 0.85f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .size(40.dp)

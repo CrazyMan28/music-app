@@ -56,13 +56,14 @@ import com.crazyman28.musicapp.ui.components.GradientProgressBar
 import com.crazyman28.musicapp.ui.components.ProgressRing
 import com.crazyman28.musicapp.ui.components.pressable
 import com.crazyman28.musicapp.ui.components.songCountLabel
+import com.crazyman28.musicapp.ui.theme.MediaColors
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
 
 /** Brush for the "Liked Songs" cover. */
 @Composable
-fun likedBrush(): Brush = Brush.linearGradient(listOf(MusicTheme.colors.accent, Color(0xFFEC4899)))
+fun likedBrush(): Brush = Brush.linearGradient(listOf(MusicTheme.colors.accent, MediaColors.LikedPink))
 
 /** Square playlist cover (mosaic, or gradient heart for Liked Songs) with name + count below. */
 @Composable
@@ -166,7 +167,7 @@ fun DownloadCard(
     ) {
         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
             Artwork(url = item.thumbnailUrl, seed = item.title, modifier = Modifier.fillMaxSize(), shape = Shapes.artworkSmall)
-            Box(Modifier.fillMaxSize().clip(Shapes.artworkSmall).background(Color.Black.copy(alpha = if (item.isActive) 0.45f else 0.25f)))
+            Box(Modifier.fillMaxSize().clip(Shapes.artworkSmall).background(MusicTheme.colors.mediaScrim.copy(alpha = if (item.isActive) 0.45f else 0.25f)))
             AnimatedContent(
                 targetState = item.state,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -178,7 +179,7 @@ fun DownloadCard(
                     else -> ProgressRing(
                         progress = if (state == DownloadState.DOWNLOADING) item.progress else null,
                         size = 40.dp,
-                        trackColor = Color.White.copy(alpha = 0.2f),
+                        trackColor = MusicTheme.colors.onMedia.copy(alpha = 0.2f),
                     )
                 }
             }

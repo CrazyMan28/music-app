@@ -93,7 +93,7 @@ internal fun SyncHostContent(
                         checked = state.enabled,
                         onCheckedChange = onEnabledChange,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
+                            checkedThumbColor = colors.onAccent,
                             checkedTrackColor = colors.accent,
                             uncheckedThumbColor = colors.textMedium,
                             uncheckedTrackColor = colors.surfaceHighest,

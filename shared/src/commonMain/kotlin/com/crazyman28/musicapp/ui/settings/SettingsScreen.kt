@@ -1,5 +1,12 @@
 package com.crazyman28.musicapp.ui.settings
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import com.crazyman28.musicapp.data.settings.ThemeMode
+import com.crazyman28.musicapp.ui.components.PillChip
 import com.crazyman28.musicapp.util.todayDateString
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -116,6 +123,7 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accent by viewModel.accent.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val backdrop by viewModel.artworkBackdrop.collectAsStateWithLifecycle()
     val aiEngine by viewModel.aiEngine.collectAsStateWithLifecycle()
     val localModel by viewModel.activeLocalModel.collectAsStateWithLifecycle()
@@ -362,6 +370,39 @@ fun SettingsScreen(
             SettingsSection(title = "Appearance") {
                 Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        RowIcon(Icons.Rounded.Contrast)
+                        Spacer(Modifier.width(Spacing.md))
+                        Column(Modifier.weight(1f)) {
+                            Text("Theme", style = MaterialTheme.typography.titleSmall, color = colors.textHigh)
+                            Text(
+                                if (themeMode == ThemeMode.SYSTEM) "Follows your device's light or dark setting" else themeMode.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMedium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Spacing.md))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        modifier = Modifier.padding(start = 48.dp).selectableGroup(),
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            PillChip(
+                                label = mode.label,
+                                selected = themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                icon = when (mode) {
+                                    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                    ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                    ThemeMode.DARK -> Icons.Rounded.DarkMode
+                                },
+                            )
+                        }
+                    }
+                }
+                Hairline()
+                Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         RowIcon(Icons.Rounded.Palette)
                         Spacer(Modifier.width(Spacing.md))
                         Column(Modifier.weight(1f)) {
@@ -387,7 +428,7 @@ fun SettingsScreen(
                             checked = backdrop,
                             onCheckedChange = viewModel::setArtworkBackdrop,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = colors.onAccent,
                                 checkedTrackColor = colors.accent,
                                 uncheckedThumbColor = colors.textMedium,
                                 uncheckedTrackColor = colors.surfaceHighest,
@@ -453,7 +494,7 @@ private fun EngineRadio(selected: Boolean) {
             .then(if (selected) Modifier.background(colors.accent) else Modifier.border(2.dp, colors.textLow, Shapes.pill)),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MusicTheme.colors.onAccent, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -689,7 +730,7 @@ private fun SelectField(label: String, value: String, options: List<String>, onS
 
 @Composable
 private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () -> Unit) {
-    val ring by animateColorAsState(if (selected) Color.White else Color.Transparent, label = "swatchRing")
+    val ring by animateColorAsState(if (selected) MusicTheme.colors.textHigh else Color.Transparent, label = "swatchRing")
     Box(
         Modifier
             .size(44.dp)
@@ -697,7 +738,7 @@ private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () ->
             .border(2.dp, ring, CircleShape)
             .padding(4.dp)
             .clip(CircleShape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(option.primary, option.secondary)))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(option.primaryFor(MusicTheme.colors.isDark), option.secondaryFor(MusicTheme.colors.isDark))))
             .pressable(onClick = onClick, role = Role.RadioButton, pressedScale = 0.9f)
             .semantics {
                 contentDescription = "${option.label} accent"
@@ -705,7 +746,7 @@ private fun AccentSwatch(option: AccentOption, selected: Boolean, onClick: () ->
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MusicTheme.colors.onAccent, modifier = Modifier.size(18.dp))
     }
 }
 

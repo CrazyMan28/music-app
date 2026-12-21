@@ -1,5 +1,6 @@
 <resources>
     <color name="purple_primary">#FF8B5CF6</color>
-    <color name="black">#FF0C0B12</color>
+    <!-- Matches the Compose light background (LightPalette.Paper1). -->
+    <color name="window_background">#FFFFFFFF</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

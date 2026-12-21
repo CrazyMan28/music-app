@@ -53,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -450,9 +449,9 @@ private fun ChatComposer(
                         if (isLoading) {
                             val spin = rememberInfiniteTransition(label = "sendSpin")
                             val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle })
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle })
                         } else {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (canSend) Color.White else colors.textLow)
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (canSend) colors.onAccent else colors.textLow)
                         }
                     }
                 }

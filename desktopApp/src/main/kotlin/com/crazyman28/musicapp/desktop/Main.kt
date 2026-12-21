@@ -15,6 +15,7 @@ import com.crazyman28.musicapp.sync.SyncCoordinator
 import com.crazyman28.musicapp.ui.shell.AppShell
 import com.crazyman28.musicapp.ui.theme.AccentOption
 import com.crazyman28.musicapp.ui.theme.MusicAppTheme
+import com.crazyman28.musicapp.ui.theme.isDarkTheme
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
 
@@ -42,7 +43,8 @@ fun main() {
         ) {
             KoinContext {
                 val accent by appPreferences.accent.collectAsState()
-                MusicAppTheme(accent = AccentOption.fromName(accent)) {
+                val themeMode by appPreferences.themeMode.collectAsState()
+                MusicAppTheme(accent = AccentOption.fromName(accent), darkTheme = themeMode.isDarkTheme()) {
                     AppShell(appPreferences, syncHostSection = { SyncHostSection(syncHost) })
                 }
             }

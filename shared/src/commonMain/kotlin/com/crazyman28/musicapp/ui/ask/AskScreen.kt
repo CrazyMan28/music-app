@@ -435,7 +435,7 @@ private fun AiHero(
                     )
                 }
                 Box(Modifier.size(28.dp).clip(Shapes.pill).background(colors.accentGradient), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(Spacing.sm))
                 Text("AI DISCOVERY", style = EyebrowStyle, color = colors.accentSecondary)
@@ -565,9 +565,9 @@ private fun SendButton(enabled: Boolean, loading: Boolean, onClick: () -> Unit) 
             if (isLoading) {
                 val spin = rememberInfiniteTransition(label = "sendSpin")
                 val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle })
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle })
             } else {
-                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (enabled) Color.White else colors.textLow)
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (enabled) colors.onAccent else colors.textLow)
             }
         }
     }
@@ -601,7 +601,7 @@ private fun AiThinking(onDevice: Boolean) {
                     style = Stroke(width = 4.dp.toPx()),
                 )
             }
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.accent, modifier = Modifier.size(26.dp))
         }
         Spacer(Modifier.height(Spacing.md))
         AnimatedContent(
@@ -708,10 +708,10 @@ private fun RecommendationCard(
                         .padding(4.dp)
                         .size(20.dp)
                         .clip(Shapes.pill)
-                        .background(Color.Black.copy(alpha = 0.6f)),
+                        .background(colors.mediaScrim.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = colors.onMedia)
                 }
             }
             Spacer(Modifier.width(Spacing.md))

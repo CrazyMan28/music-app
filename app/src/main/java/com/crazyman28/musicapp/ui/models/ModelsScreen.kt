@@ -51,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -280,7 +279,7 @@ private fun ModelsHero() {
             .padding(horizontal = Spacing.gutter, vertical = Spacing.sm),
     ) {
         Box(Modifier.size(44.dp).clip(Shapes.input).background(colors.accentGradient), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Memory, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(Icons.Rounded.Memory, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(Spacing.md))
         Text("On-device AI", style = MaterialTheme.typography.displaySmall, color = colors.textHigh, modifier = Modifier.semantics { heading() })
@@ -357,7 +356,7 @@ private fun RadioDot(selected: Boolean) {
             .then(if (selected) Modifier.background(colors.accent) else Modifier.border(2.dp, colors.textLow, Shapes.pill)),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(14.dp))
     }
 }
 

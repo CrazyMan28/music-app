@@ -127,9 +127,9 @@ fun SeekBar(
     durationMs: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color.White,
-    inactiveColor: Color = Color.White.copy(alpha = 0.18f),
-    labelColor: Color = Color.White.copy(alpha = 0.65f),
+    activeColor: Color = MusicTheme.colors.onMedia,
+    inactiveColor: Color = MusicTheme.colors.onMedia.copy(alpha = 0.18f),
+    labelColor: Color = MusicTheme.colors.onMedia.copy(alpha = 0.65f),
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }

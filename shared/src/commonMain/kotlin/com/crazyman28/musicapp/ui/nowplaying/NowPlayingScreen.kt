@@ -109,6 +109,7 @@ import com.crazyman28.musicapp.ui.components.StatusBadge
 import com.crazyman28.musicapp.ui.components.formatDuration
 import com.crazyman28.musicapp.ui.components.rememberArtworkColor
 import com.crazyman28.musicapp.ui.theme.EyebrowStyle
+import com.crazyman28.musicapp.ui.theme.MediaDarkTheme
 import com.crazyman28.musicapp.ui.theme.MusicTheme
 import com.crazyman28.musicapp.ui.theme.Shapes
 import com.crazyman28.musicapp.ui.theme.Spacing
@@ -177,6 +178,10 @@ class PlayerActions(
     val onRemoveQueueIndex: (Int) -> Unit,
 )
 
+/**
+ * The full player. It is a media surface - artwork, an artwork-tinted backdrop and light-on-dark
+ * controls - so it stays dark in the light theme too, the way the artwork it frames does.
+ */
 @Composable
 fun NowPlayingContent(
     state: PlaybackUiState,
@@ -184,6 +189,19 @@ fun NowPlayingContent(
     artworkBackdrop: Boolean,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
+) {
+    MediaDarkTheme {
+        NowPlayingBody(state, liked, artworkBackdrop, actions, modifier)
+    }
+}
+
+@Composable
+private fun NowPlayingBody(
+    state: PlaybackUiState,
+    liked: Boolean,
+    artworkBackdrop: Boolean,
+    actions: PlayerActions,
+    modifier: Modifier,
 ) {
     var showQueue by remember { mutableStateOf(false) }
     val colors = MusicTheme.colors
@@ -282,7 +300,7 @@ fun NowPlayingContent(
                     Icons.AutoMirrored.Rounded.QueueMusic,
                     contentDescription = "Queue",
                     onClick = { showQueue = true },
-                    tint = Color.White.copy(alpha = 0.85f),
+                    tint = colors.onMedia.copy(alpha = 0.85f),
                 )
             }
         }
@@ -315,15 +333,16 @@ private fun AnimatedBackdrop(tint: Color) {
 
 @Composable
 private fun TopBar(queueSize: Int, currentIndex: Int, onCollapse: () -> Unit, onMore: () -> Unit) {
+    val colors = MusicTheme.colors
     Row(Modifier.fillMaxWidth().padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
         CircleIconButton(Icons.Rounded.KeyboardArrowDown, "Minimize player", onClick = onCollapse, iconSize = 30.dp)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("NOW PLAYING", style = EyebrowStyle, color = Color.White.copy(alpha = 0.7f))
+            Text("NOW PLAYING", style = EyebrowStyle, color = colors.onMedia.copy(alpha = 0.7f))
             if (queueSize > 1) {
                 Text(
                     "${(currentIndex + 1).coerceAtMost(queueSize)} of $queueSize in queue",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = colors.onMedia.copy(alpha = 0.9f),
                 )
             }
         }
@@ -387,7 +406,7 @@ private fun TitleRow(state: PlaybackUiState, liked: Boolean, onToggleLike: () ->
                 Text(
                     title,
                     style = titleStyle,
-                    color = Color.White,
+                    color = colors.onMedia,
                     maxLines = 1,
                     modifier = if (overflows) Modifier.fadingEdges().basicMarquee(initialDelayMillis = 2500) else Modifier,
                 )
@@ -395,7 +414,7 @@ private fun TitleRow(state: PlaybackUiState, liked: Boolean, onToggleLike: () ->
             Text(
                 state.artist.ifBlank { "Unknown artist" },
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.7f),
+                color = colors.onMedia.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -404,7 +423,7 @@ private fun TitleRow(state: PlaybackUiState, liked: Boolean, onToggleLike: () ->
             icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             contentDescription = if (liked) "Remove from Liked Songs" else "Add to Liked Songs",
             onClick = onToggleLike,
-            tint = if (liked) colors.accentSecondary else Color.White.copy(alpha = 0.85f),
+            tint = if (liked) colors.accentSecondary else colors.onMedia.copy(alpha = 0.85f),
             modifier = Modifier.graphicsLayer {
                 scaleX = heartScale.value
                 scaleY = heartScale.value
@@ -423,7 +442,7 @@ private fun Controls(
     onRepeat: () -> Unit,
 ) {
     val colors = MusicTheme.colors
-    val off = Color.White.copy(alpha = 0.6f)
+    val off = colors.onMedia.copy(alpha = 0.6f)
 
     // Brief confirmation when shuffle/repeat changes, so the mode is never ambiguous
     // (the repeat-one vs repeat-all icons differ only by a tiny "1").
@@ -459,10 +478,10 @@ private fun Controls(
         Text(
             hint.orEmpty(),
             style = MaterialTheme.typography.labelLarge,
-            color = Color.White,
+            color = colors.onMedia,
             modifier = Modifier
                 .clip(Shapes.pill)
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(colors.mediaScrim.copy(alpha = 0.55f))
                 .padding(horizontal = Spacing.md, vertical = 6.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -480,9 +499,9 @@ private fun Controls(
             activeTint = colors.accentSecondary,
             inactiveTint = off,
         )
-        CircleIconButton(Icons.Rounded.SkipPrevious, "Previous", onClick = onPrevious, size = 56.dp, iconSize = 36.dp, tint = Color.White)
+        CircleIconButton(Icons.Rounded.SkipPrevious, "Previous", onClick = onPrevious, size = 56.dp, iconSize = 36.dp, tint = colors.onMedia)
         PlayPauseButton(isPlaying = state.isPlaying, onClick = onToggle, size = 76.dp)
-        CircleIconButton(Icons.Rounded.SkipNext, "Next", onClick = onNext, size = 56.dp, iconSize = 36.dp, tint = Color.White)
+        CircleIconButton(Icons.Rounded.SkipNext, "Next", onClick = onNext, size = 56.dp, iconSize = 36.dp, tint = colors.onMedia)
         ToggleIcon(
             icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             description = when (state.repeatMode) {
