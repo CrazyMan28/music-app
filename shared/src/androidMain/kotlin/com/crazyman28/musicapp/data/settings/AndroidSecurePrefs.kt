@@ -33,6 +33,22 @@ class AndroidSecurePrefs(
         get() = prefs.getString(KEY_YOUTUBE, null)?.takeIf { it.isNotBlank() }
         set(value) = prefs.edit().putString(KEY_YOUTUBE, value).apply()
 
+    override var openRouterApiKey: String?
+        get() = prefs.getString(KEY_OPENROUTER, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_OPENROUTER, value).apply()
+
+    override var openRouterModel: String?
+        get() = prefs.getString(KEY_OPENROUTER_MODEL, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_OPENROUTER_MODEL, value).apply()
+
+    override var localServerUrl: String
+        get() = prefs.getString(KEY_LOCAL_SERVER_URL, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_LOCAL_SERVER_URL
+        set(value) = prefs.edit().putString(KEY_LOCAL_SERVER_URL, value).apply()
+
+    override var localServerModel: String?
+        get() = prefs.getString(KEY_LOCAL_SERVER_MODEL, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_LOCAL_SERVER_MODEL, value).apply()
+
     override var defaultPlaylistId: Long?
         get() = prefs.getLong(KEY_DEFAULT_PLAYLIST, -1L).takeIf { it >= 0L }
         set(value) = prefs.edit().putLong(KEY_DEFAULT_PLAYLIST, value ?: -1L).apply()
@@ -51,6 +67,10 @@ class AndroidSecurePrefs(
         const val KEY_MISTRAL = "mistral_api_key"
         const val KEY_MISTRAL_MODEL = "mistral_model"
         const val KEY_YOUTUBE = "youtube_api_key"
+        const val KEY_OPENROUTER = "openrouter_api_key"
+        const val KEY_OPENROUTER_MODEL = "openrouter_model"
+        const val KEY_LOCAL_SERVER_URL = "local_server_url"
+        const val KEY_LOCAL_SERVER_MODEL = "local_server_model"
         const val KEY_DEFAULT_PLAYLIST = "default_playlist_id"
     }
 }
