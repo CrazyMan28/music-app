@@ -369,17 +369,17 @@ jobs:
             if ($ok) { Write-Host "ok:   $what" } else { Write-Host "FAIL: $what"; $failures.Add($what) }
           }
 
-          # Share of pixels close to the icon's purple tile (#8B5CF6). Java's default icon has none.
-          function PurpleShare([System.Drawing.Icon] $icon) {
+          # Share of pixels in the logo's orange (#EF5311) or dark paper (#1D1712). Java's default icon has few.
+          function LogoShare([System.Drawing.Icon] $icon) {
             $bitmap = $icon.ToBitmap()
-            $purple = 0
+            $logo = 0
             for ($x = 0; $x -lt $bitmap.Width; $x++) {
               for ($y = 0; $y -lt $bitmap.Height; $y++) {
                 $p = $bitmap.GetPixel($x, $y)
-                if ($p.A -gt 200 -and [math]::Abs($p.R - 0x8B) -lt 40 -and [math]::Abs($p.G - 0x5C) -lt 40 -and [math]::Abs($p.B - 0xF6) -lt 40) { $purple++ }
+                if ($p.A -gt 200 -and (([math]::Abs($p.R - 0xEF) -lt 50 -and [math]::Abs($p.G - 0x53) -lt 50 -and $p.B -lt 80) -or ($p.R -lt 60 -and $p.G -lt 50 -and $p.B -lt 45))) { $logo++ }
               }
             }
-            return $purple / ($bitmap.Width * $bitmap.Height)
+            return $logo / ($bitmap.Width * $bitmap.Height)
           }
 
           # --- app image (also the portable zip) ---
@@ -393,8 +393,8 @@ jobs:
             Write-Host "MusicApp.exe: FileDescription='$($info.FileDescription)' ProductName='$($info.ProductName)' CompanyName='$($info.CompanyName)'"
             # Task Manager lists the process by FileDescription.
             Check ($info.FileDescription -eq 'MusicApp') "MusicApp.exe FileDescription is 'MusicApp'"
-            $share = PurpleShare ([System.Drawing.Icon]::ExtractAssociatedIcon($exe))
-            Write-Host ("MusicApp.exe icon: {0:P0} MusicApp purple" -f $share)
+            $share = LogoShare ([System.Drawing.Icon]::ExtractAssociatedIcon($exe))
+            Write-Host ("MusicApp.exe icon: {0:P0} MusicApp logo (orange/dark)" -f $share)
             Check ($share -gt 0.3) "MusicApp.exe embeds the MusicApp icon, not Java's"
             # console = false: the launcher must be a GUI program (PE subsystem 2), or a console
             # window opens next to the app.
@@ -450,7 +450,7 @@ jobs:
           # The EXE installer's own icon is informational: it is jpackage's wrapper around the MSI.
           $setup = Get-ChildItem -Path 'desktopApp/build/compose/binaries/main-release/exe/*.exe' | Select-Object -First 1
           if ($null -ne $setup) {
-            Write-Host ("EXE installer icon: {0:P0} MusicApp purple" -f (PurpleShare ([System.Drawing.Icon]::ExtractAssociatedIcon($setup.FullName))))
+            Write-Host ("EXE installer icon: {0:P0} MusicApp logo (orange/dark)" -f (LogoShare ([System.Drawing.Icon]::ExtractAssociatedIcon($setup.FullName))))
           }
 
           if ($failures.Count -gt 0) { throw "$($failures.Count) Windows branding check(s) failed" }
