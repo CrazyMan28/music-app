@@ -155,8 +155,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Test the SDK fetch script
-        run: bash .github/scripts/test-fetch-discord-sdk.sh
+      - name: Test the CI scripts
+        run: |
+          bash .github/scripts/test-fetch-discord-sdk.sh
+          bash .github/scripts/test-android-smoke.sh
 
       - name: Fetch Discord's Android SDK
         env:

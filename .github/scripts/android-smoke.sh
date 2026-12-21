@@ -18,8 +18,27 @@ center_of() {
     awk '{ printf "%d %d", ($1 + $3) / 2, ($2 + $4) / 2 }'; } 2>/dev/null || true
 }
 
+# The CI emulator's own apps (Pixel Launcher, System UI) sometimes stall and Android covers the
+# screen with "<app> isn't responding". Wait it out; MusicApp's own ANR is never dismissed here,
+# alive() and the logcat check report that.
+dismiss_system_dialogs() {
+  local screen xy
+  for _ in 1 2 3; do
+    screen=$(dump)
+    printf '%s' "$screen" | grep -q "isn't responding" || return 0
+    printf '%s' "$screen" | grep -q "MusicApp isn't responding" && return 0
+    xy=$(center_of "Wait")
+    [ -n "$xy" ] || return 0
+    echo "Dismissing a system dialog: $(printf '%s' "$screen" | grep -o "[^\"]*isn't responding" | head -n1)"
+    # shellcheck disable=SC2086
+    adb shell input tap $xy
+    sleep 2
+  done
+}
+
 tap_text() {
   local xy
+  dismiss_system_dialogs
   xy=$(center_of "$1")
   [ -n "$xy" ] || { echo "Could not find \"$1\" on screen"; return 1; }
   # shellcheck disable=SC2086
@@ -32,6 +51,7 @@ on_screen() { dump | grep -q "text=\"[^\"]*$1"; }
 
 scroll_to() {
   for _ in $(seq 1 15); do
+    dismiss_system_dialogs
     on_screen "$1" && return 0
     adb shell input swipe 500 1500 500 600 300
     sleep 1
@@ -47,6 +67,9 @@ alive() {
     exit 1
   fi
 }
+
+# test-android-smoke.sh sources this file for the helpers above only.
+if [ -n "${SMOKE_LIB_ONLY:-}" ]; then return 0; fi
 
 adb install -r -g "$APK"
 adb logcat -c
