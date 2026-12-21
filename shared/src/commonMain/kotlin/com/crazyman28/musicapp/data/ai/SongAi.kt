@@ -15,6 +15,7 @@ import com.crazyman28.musicapp.data.settings.AiProvider
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.data.settings.SecurePrefs
 import com.crazyman28.musicapp.util.NetworkResult
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
@@ -63,13 +64,20 @@ class SongAi(
     private suspend fun <T> runLocal(system: String, user: String, parse: (String) -> T?): NetworkResult<T> {
         val model: InstalledModel = onDeviceAi.activeModel.value
             ?: return NetworkResult.Error("Download an on-device model first (Settings › On-device models).")
-        return try {
-            val raw = onDeviceAi.generate(model, system, user)
-            parse(raw)?.let { NetworkResult.Success(it) }
-                ?: NetworkResult.Error("${model.name} gave an answer the app couldn't read. Try again or rephrase - bigger models are more reliable.")
+        val raw = try {
+            onDeviceAi.generate(model, system, user)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: LocalLlmException) {
-            NetworkResult.Error(e.message ?: "On-device model failed.")
+            return NetworkResult.Error(e.message ?: "On-device model failed.", e)
+        } catch (t: Throwable) {
+            // Engines are meant to throw LocalLlmException, but a native library that won't load
+            // or an unexpected runtime error must still reach the screen as words, not a crash.
+            return NetworkResult.Error("${model.name} couldn't run: ${t.message ?: t::class.simpleName}", t)
         }
+        if (raw.isBlank()) return NetworkResult.Error("${model.name} returned no answer. Try again, or try a bigger model.")
+        return parse(raw)?.let { NetworkResult.Success(it) }
+            ?: NetworkResult.Error("${model.name} gave an answer the app couldn't read. Try again or rephrase - bigger models are more reliable.")
     }
 
     companion object {
