@@ -18,6 +18,12 @@ public sealed partial class SearchPage : Page
 
     public SearchViewModel ViewModel { get; private set; } = null!;
 
+    /// <summary>Ctrl+F / Ctrl+K: put the cursor in the search box, its text selected.</summary>
+    public void FocusSearchBox()
+    {
+        SearchBox.Focus(FocusState.Keyboard);
+    }
+
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         if (e.Parameter is ViewModels viewModels && !ReferenceEquals(ViewModel, viewModels.Search))

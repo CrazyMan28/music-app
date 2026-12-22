@@ -10,6 +10,8 @@ Each is used under its license; the full texts are at the linked projects.
 | Windows Community Toolkit (SettingsControls) | MIT | https://github.com/CommunityToolkit/Windows |
 | CommunityToolkit.Mvvm | MIT | https://github.com/CommunityToolkit/dotnet |
 | NAudio.Wasapi | MIT | https://github.com/naudio/NAudio |
+| H.NotifyIcon.WinUI (and H.NotifyIcon, H.GeneratedIcons.System.Drawing) | MIT | https://github.com/HavenDV/H.NotifyIcon |
+| System.Drawing.Common | MIT | https://github.com/dotnet/winforms |
 | Microsoft.Data.Sqlite / SQLitePCLRaw | MIT / Apache-2.0 | https://github.com/dotnet/efcore, https://github.com/ericsink/SQLitePCL.raw |
 | SQLite | Public domain | https://sqlite.org |
 | YoutubeExplode | LGPL-3.0 | https://github.com/Tyrrrz/YoutubeExplode |

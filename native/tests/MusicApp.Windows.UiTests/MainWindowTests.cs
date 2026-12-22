@@ -61,7 +61,8 @@ public sealed class MainWindowTests(AppSession app)
         app.Navigate("NavSettings");
         app.WaitFor("SettingsPage", TimeSpan.FromSeconds(10));
 
-        var toggle = app.WaitFor("ShareOnDiscordToggle", TimeSpan.FromSeconds(10));
+        // Further down the page now, so possibly scrolled out of view: in the tree is enough.
+        var toggle = app.WaitForInTree("ShareOnDiscordToggle", TimeSpan.FromSeconds(10));
         Assert.Equal("Share what I'm listening to on Discord", toggle.Name);
         Assert.True(toggle.Patterns.Toggle.IsSupported, "the Discord setting is an on/off switch");
         Assert.Equal(ToggleState.Off, toggle.Patterns.Toggle.Pattern.ToggleState.Value);

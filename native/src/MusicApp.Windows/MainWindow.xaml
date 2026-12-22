@@ -40,24 +40,24 @@
             SelectionChanged="OnNavigationSelectionChanged"
             AutomationProperties.AutomationId="NavView">
             <NavigationView.MenuItems>
-                <NavigationViewItem x:Name="LibraryItem" Content="Library" Tag="library" AutomationProperties.AutomationId="NavLibrary">
+                <NavigationViewItem x:Name="LibraryItem" Content="Library" Tag="library" AccessKey="L" AutomationProperties.AutomationId="NavLibrary">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8F1;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="SearchItem" Content="Search" Tag="search" AutomationProperties.AutomationId="NavSearch">
+                <NavigationViewItem x:Name="SearchItem" Content="Search" Tag="search" AccessKey="S" AutomationProperties.AutomationId="NavSearch">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE721;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="PlaylistsItem" Content="Playlists" Tag="playlists" AutomationProperties.AutomationId="NavPlaylists">
+                <NavigationViewItem x:Name="PlaylistsItem" Content="Playlists" Tag="playlists" AccessKey="P" AutomationProperties.AutomationId="NavPlaylists">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8FD;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
-                <NavigationViewItem x:Name="SettingsItem" Content="Settings" Tag="settings" AutomationProperties.AutomationId="NavSettings">
+                <NavigationViewItem x:Name="SettingsItem" Content="Settings" Tag="settings" AccessKey="T" AutomationProperties.AutomationId="NavSettings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />
                     </NavigationViewItem.Icon>

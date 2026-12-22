@@ -6,43 +6,60 @@ using MusicApp.Presentation;
 namespace MusicApp.WinUI.Services;
 
 /// <summary>
-/// Applies Settings → App theme: "Use Windows setting" follows Windows' light/dark mode live; Light and
-/// Dark force it. The title bar's caption buttons follow too. Accent colors always come from Windows.
+/// Applies Settings → App theme to every window of the app (the main window and the mini player):
+/// "Use Windows setting" follows Windows' light/dark mode live; Light and Dark force it. The title bar's
+/// caption buttons follow too. Accent colors always come from Windows.
 /// </summary>
 internal sealed class ThemeManager : IDisposable
 {
-    private readonly MainWindow _window;
+    private readonly List<Window> _windows = [];
     private readonly ISettingsStore _settings;
     private readonly IUiDispatcher _ui;
 
-    public ThemeManager(MainWindow window, ISettingsStore settings, IUiDispatcher ui)
+    public ThemeManager(Window window, ISettingsStore settings, IUiDispatcher ui)
     {
-        _window = window;
         _settings = settings;
         _ui = ui;
-        Apply(settings.Current.Theme);
+        Add(window);
         _settings.Changed += OnSettingsChanged;
     }
 
-    private void OnSettingsChanged(object? sender, AppSettings current) => _ui.Post(() => Apply(current.Theme));
-
-    private void Apply(ThemeChoice choice)
+    /// <summary>Follows the theme in <paramref name="window"/> too, starting now.</summary>
+    public void Add(Window window)
     {
-        if (_window.Content is FrameworkElement root)
+        if (!_windows.Contains(window)) _windows.Add(window);
+        Apply(window, _settings.Current.Theme);
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings current) => _ui.Post(() =>
+    {
+        foreach (var window in _windows) Apply(window, current.Theme);
+    });
+
+    private static void Apply(Window window, ThemeChoice choice)
+    {
+        try
         {
-            root.RequestedTheme = choice switch
+            if (window.Content is FrameworkElement root)
             {
-                ThemeChoice.Light => ElementTheme.Light,
-                ThemeChoice.Dark => ElementTheme.Dark,
-                _ => ElementTheme.Default,
+                root.RequestedTheme = choice switch
+                {
+                    ThemeChoice.Light => ElementTheme.Light,
+                    ThemeChoice.Dark => ElementTheme.Dark,
+                    _ => ElementTheme.Default,
+                };
+            }
+            window.AppWindow.TitleBar.PreferredTheme = choice switch
+            {
+                ThemeChoice.Light => TitleBarTheme.Light,
+                ThemeChoice.Dark => TitleBarTheme.Dark,
+                _ => TitleBarTheme.UseDefaultAppMode,
             };
         }
-        _window.AppWindow.TitleBar.PreferredTheme = choice switch
+        catch (Exception ex)
         {
-            ThemeChoice.Light => TitleBarTheme.Light,
-            ThemeChoice.Dark => TitleBarTheme.Dark,
-            _ => TitleBarTheme.UseDefaultAppMode,
-        };
+            CrashLog.Error("Could not apply the theme", ex);
+        }
     }
 
     public void Dispose() => _settings.Changed -= OnSettingsChanged;

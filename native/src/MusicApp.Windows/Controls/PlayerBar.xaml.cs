@@ -9,20 +9,28 @@ namespace MusicApp.WinUI.Controls;
 
 /// <summary>
 /// The player bar. A UI timer moves the position four times a second; dragging or clicking the seek
-/// bar seeks when released, and the arrow keys seek while it has keyboard focus.
+/// bar seeks when released, and the arrow keys seek while it has keyboard focus. On the right: the sleep
+/// timer (with the time left), the mini player and mute.
 /// </summary>
 public sealed partial class PlayerBar : UserControl
 {
     private readonly DispatcherQueueTimer _timer;
     private PlayerViewModel? _viewModel;
+    private SleepTimerViewModel? _sleepTimer;
     private bool _dragging;
+    private int _ticks;
 
     public PlayerBar()
     {
         InitializeComponent();
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(250);
-        _timer.Tick += (_, _) => _viewModel?.Tick();
+        _timer.Tick += (_, _) =>
+        {
+            _viewModel?.Tick();
+            // The sleep timer's countdown only needs to move once a second.
+            if (++_ticks % 4 == 0) _sleepTimer?.Tick();
+        };
 
         // The slider marks pointer events handled, so listen to handled ones too.
         SeekSlider.AddHandler(PointerPressedEvent, new PointerEventHandler(OnSeekPointerPressed), handledEventsToo: true);
@@ -33,15 +41,19 @@ public sealed partial class PlayerBar : UserControl
         Unloaded += (_, _) => _timer.Stop();
     }
 
-    public PlayerViewModel ViewModel
+    /// <summary>The mini player button: the window opens or closes it.</summary>
+    public event EventHandler? MiniPlayerRequested;
+
+    public PlayerViewModel ViewModel => _viewModel!;
+
+    public SleepTimerViewModel SleepTimer => _sleepTimer!;
+
+    public void Attach(PlayerViewModel player, SleepTimerViewModel sleepTimer)
     {
-        get => _viewModel!;
-        set
-        {
-            _viewModel = value;
-            Bindings.Update();
-            if (IsLoaded) _timer.Start();
-        }
+        _viewModel = player;
+        _sleepTimer = sleepTimer;
+        Bindings.Update();
+        if (IsLoaded) _timer.Start();
     }
 
     private void OnSeekPointerPressed(object sender, PointerRoutedEventArgs e)
@@ -71,4 +83,31 @@ public sealed partial class PlayerBar : UserControl
     }
 
     private void OnRepeatClick(object sender, RoutedEventArgs e) => _viewModel?.CycleRepeatCommand.Execute(null);
+
+    private void OnMiniPlayerClick(object sender, RoutedEventArgs e) => MiniPlayerRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Built each time it opens, so the first line shows the time left now.</summary>
+    private void OnSleepTimerMenuOpening(object? sender, object e)
+    {
+        if (_sleepTimer is not { } timer) return;
+        timer.Tick();
+        SleepTimerMenu.Items.Clear();
+        SleepTimerMenu.Items.Add(new MenuFlyoutItem { Text = timer.StatusText, IsEnabled = false });
+        SleepTimerMenu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var option in timer.Options)
+        {
+            SleepTimerMenu.Items.Add(new MenuFlyoutItem
+            {
+                Text = option.Label,
+                Command = timer.StartCommand,
+                CommandParameter = option.Minutes,
+            });
+        }
+        SleepTimerMenu.Items.Add(new MenuFlyoutItem { Text = "End of song", Command = timer.EndOfSongCommand });
+        if (timer.IsActive)
+        {
+            SleepTimerMenu.Items.Add(new MenuFlyoutSeparator());
+            SleepTimerMenu.Items.Add(new MenuFlyoutItem { Text = "Turn off sleep timer", Command = timer.CancelCommand });
+        }
+    }
 }
