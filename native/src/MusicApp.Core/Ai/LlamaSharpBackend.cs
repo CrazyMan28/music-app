@@ -72,10 +72,14 @@ public sealed class LlamaSharpBackend(int? threads = null) : ILlamaBackend
 
     private sealed class Session(LLamaWeights weights, ModelParams parameters) : ILlamaSession
     {
+        // One executor per loaded model: creating one allocates (and frees) a whole context, so a new one per
+        // question cost an extra context each time. It stays stateless: every InferAsync starts from an empty
+        // context, so earlier answers never leak into the next. Sessions run one answer at a time.
+        private StatelessExecutor? _executor;
+
         public async Task GenerateAsync(LlamaRequest request, Action<string> onToken, CancellationToken ct)
         {
-            // Stateless: every question starts from an empty context, so earlier answers never leak into the next.
-            var executor = new StatelessExecutor(weights, parameters) { ApplyTemplate = false };
+            var executor = _executor ??= new StatelessExecutor(weights, parameters) { ApplyTemplate = false };
             using var sampling = new DefaultSamplingPipeline { Temperature = request.Temperature, TopK = request.TopK };
             var inference = new InferenceParams
             {

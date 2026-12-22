@@ -94,15 +94,15 @@ public sealed class CloudAiClientTests
             """);
 
         var reply = (await _client.ChatAsync([
-            new ChatMessage("assistant", null, [new ToolCall("c0", "function", new ToolFunctionCall("list_playlists", "{}"))]),
-            new ChatMessage("tool", "{\"ok\":true}", ToolCallId: "c0", Name: "list_playlists"),
+            new ChatMessage("assistant", null, [new ToolCall("callA0001", "function", new ToolFunctionCall("list_playlists", "{}"))]),
+            new ChatMessage("tool", "{\"ok\":true}", ToolCallId: "callA0001", Name: "list_playlists"),
         ], null)).Value!;
 
         var call = Assert.Single(reply.ToolCalls!);
         Assert.Equal(new ToolCall("c1", "function", new ToolFunctionCall("search_library", "{\"query\":\"abba\"}")), call);
         var body = _api.Requests.Single().Body;
-        Assert.Contains("""{"role":"assistant","tool_calls":[{"id":"c0","type":"function","function":{"name":"list_playlists","arguments":"{}"}}]}""", body, StringComparison.Ordinal);
-        Assert.Contains("""{"role":"tool","content":"{\"ok\":true}","tool_call_id":"c0","name":"list_playlists"}""", body, StringComparison.Ordinal);
+        Assert.Contains("""{"role":"assistant","tool_calls":[{"id":"callA0001","type":"function","function":{"name":"list_playlists","arguments":"{}"}}]}""", body, StringComparison.Ordinal);
+        Assert.Contains("""{"role":"tool","content":"{\"ok\":true}","tool_call_id":"callA0001","name":"list_playlists"}""", body, StringComparison.Ordinal);
         Assert.DoesNotContain("tool_choice", body, StringComparison.Ordinal);
         Assert.DoesNotContain("response_format", body, StringComparison.Ordinal);
     }

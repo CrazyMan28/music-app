@@ -45,6 +45,8 @@ public sealed class LibraryChatAssistant(ICloudAi ai, IChatStore chats, LibraryC
         if (trimmed.Length == 0) return AiResult<ChatTurnResult>.Failure("Message is empty.");
 
         var userMessageId = await chats.AppendMessageAsync(sessionId, "user", trimmed, ct: ct).ConfigureAwait(false);
+        // This turn's rows only: sync may add other rows to the session meanwhile, and those must survive a rollback.
+        var turnIds = new List<long> { userMessageId };
         try
         {
             await chats.MaybeAutoTitleAsync(sessionId, trimmed, ct).ConfigureAwait(false);
@@ -80,8 +82,8 @@ public sealed class LibraryChatAssistant(ICloudAi ai, IChatStore chats, LibraryC
                     return AiResult<ChatTurnResult>.Success(new ChatTurnResult(text, usedTools, pending));
                 }
 
-                await chats.AppendMessageAsync(sessionId, "assistant", reply.Content ?? "",
-                    toolCallsJson: JsonSerializer.Serialize(calls, Json), ct: ct).ConfigureAwait(false);
+                turnIds.Add(await chats.AppendMessageAsync(sessionId, "assistant", reply.Content ?? "",
+                    toolCallsJson: JsonSerializer.Serialize(calls, Json), ct: ct).ConfigureAwait(false));
                 wroteAssistantOrTool = true;
                 messages.Add(new ChatMessage("assistant", reply.Content, calls));
 
@@ -90,7 +92,7 @@ public sealed class LibraryChatAssistant(ICloudAi ai, IChatStore chats, LibraryC
                     usedTools.Add(call.Function.Name);
                     var toolResult = await tools.ExecuteAsync(call.Function.Name, call.Function.Arguments, ct).ConfigureAwait(false);
                     pending = ParsePendingConfirm(toolResult) ?? pending;
-                    await chats.AppendMessageAsync(sessionId, "tool", toolResult, toolCallId: call.Id, toolName: call.Function.Name, ct: ct).ConfigureAwait(false);
+                    turnIds.Add(await chats.AppendMessageAsync(sessionId, "tool", toolResult, toolCallId: call.Id, toolName: call.Function.Name, ct: ct).ConfigureAwait(false));
                     messages.Add(new ChatMessage("tool", toolResult, ToolCallId: call.Id, Name: call.Function.Name));
                 }
             }
@@ -99,11 +101,13 @@ public sealed class LibraryChatAssistant(ICloudAi ai, IChatStore chats, LibraryC
             await chats.AppendMessageAsync(sessionId, "assistant", fallback, ct: CancellationToken.None).ConfigureAwait(false);
             return AiResult<ChatTurnResult>.Success(new ChatTurnResult(fallback, usedTools, pending));
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception e)
         {
-            // An unfinished turn (maybe an assistant tool call without its results) would break the next request.
-            await chats.DeleteFromMessageAsync(sessionId, userMessageId, CancellationToken.None).ConfigureAwait(false);
-            throw;
+            // An unfinished turn (maybe an assistant tool call without its results) would break the next request,
+            // and a kept user row would be sent twice on retry: take the whole turn back out.
+            foreach (var id in turnIds) await chats.DeleteMessageAsync(id, CancellationToken.None).ConfigureAwait(false);
+            if (e is OperationCanceledException && ct.IsCancellationRequested) throw;
+            return AiResult<ChatTurnResult>.Failure($"Something went wrong: {(string.IsNullOrEmpty(e.Message) ? e.GetType().Name : e.Message)}");
         }
     }
 
@@ -177,23 +181,43 @@ public sealed class LibraryChatAssistant(ICloudAi ai, IChatStore chats, LibraryC
         };
     }
 
-    private static IEnumerable<ChatMessage> ToApiMessages(IEnumerable<StoredChatMessage> history)
+    /// <summary>
+    /// The saved turns in API shape. An assistant tool call is sent only together with a reply to every one of its
+    /// calls (a provider rejects the request otherwise); a broken round keeps just the assistant's words, and tool
+    /// rows that answer no call are left out.
+    /// </summary>
+    private static List<ChatMessage> ToApiMessages(IReadOnlyList<StoredChatMessage> history)
     {
-        foreach (var m in history)
+        var result = new List<ChatMessage>(history.Count);
+        for (var i = 0; i < history.Count; i++)
         {
+            var m = history[i];
             switch (m.Role)
             {
                 case "user":
-                    yield return new ChatMessage("user", m.Content);
+                    result.Add(new ChatMessage("user", m.Content));
                     break;
                 case "assistant":
-                    yield return new ChatMessage("assistant", string.IsNullOrWhiteSpace(m.Content) ? null : m.Content, DecodeToolCalls(m.ToolCallsJson));
-                    break;
-                case "tool":
-                    yield return new ChatMessage("tool", m.Content, ToolCallId: m.ToolCallId, Name: m.ToolName);
+                    var content = string.IsNullOrWhiteSpace(m.Content) ? null : m.Content;
+                    var calls = DecodeToolCalls(m.ToolCallsJson) is { Count: > 0 } decoded ? decoded : null;
+                    var replies = new List<StoredChatMessage>();
+                    while (i + 1 < history.Count && history[i + 1].Role == "tool") replies.Add(history[++i]);
+                    var answered = replies.Select(r => r.ToolCallId).ToHashSet(StringComparer.Ordinal);
+                    if (calls is not null && calls.All(c => answered.Contains(c.Id)))
+                    {
+                        result.Add(new ChatMessage("assistant", content, calls));
+                        var ids = calls.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+                        result.AddRange(replies.Where(r => r.ToolCallId is { } id && ids.Contains(id))
+                            .Select(r => new ChatMessage("tool", r.Content, ToolCallId: r.ToolCallId, Name: r.ToolName)));
+                    }
+                    else if (content is not null)
+                    {
+                        result.Add(new ChatMessage("assistant", content));
+                    }
                     break;
             }
         }
+        return result;
     }
 
     private static List<ToolCall>? DecodeToolCalls(string? json)

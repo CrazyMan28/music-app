@@ -18,8 +18,14 @@ public sealed class FakeLlamaBackend : ILlamaBackend
     public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public volatile bool SawCancel;
 
+    /// <summary>When set, Load waits for it (a slow load); <see cref="LoadStarted"/> completes as Load begins.</summary>
+    public ManualResetEventSlim? LoadGate { get; set; }
+    public TaskCompletionSource LoadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public ILlamaSession Load(string path, int contextTokens)
     {
+        LoadStarted.TrySetResult();
+        LoadGate?.Wait();
         if (LoadError is { } e) throw e;
         lock (Loads) Loads.Add((path, contextTokens));
         return new Session(this);

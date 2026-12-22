@@ -17,7 +17,7 @@ public sealed class OnDeviceModelsViewModelTests : IAsyncDisposable
 
     public OnDeviceModelsViewModelTests()
     {
-        _http.Files["https://m.test/tiny.gguf"] = new byte[2048];
+        _http.Files["https://m.test/tiny.gguf"] = [.. "GGUF"u8, .. new byte[2044]];
         _store = new LocalModelStore(ModelsDir, _settings, new ModelFileDownloader(new HttpClient(_http)), new LocalModelStoreOptions
         {
             Catalog =

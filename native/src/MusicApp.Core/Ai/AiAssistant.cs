@@ -105,7 +105,13 @@ public sealed class AiAssistant : IAiAssistant, IDisposable
     public void SetApiKey(AiProvider provider, string? key)
     {
         if (AiSecretNames.For(provider) is not { } name) throw new ArgumentException($"{provider.Label()} doesn't use an API key.", nameof(provider));
-        _secrets.Set(name, string.IsNullOrWhiteSpace(key) ? null : key.Trim());
+        var clean = string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+        // A key travels in an HTTP header: spaces, commas and control characters would break (or split) it.
+        if (clean is not null && clean.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c == ','))
+        {
+            throw new ArgumentException("That key has spaces, commas or line breaks in it. Copy it again from the provider's site.", nameof(key));
+        }
+        _secrets.Set(name, clean);
         ReadinessChanged?.Invoke(this, EventArgs.Empty);
     }
 

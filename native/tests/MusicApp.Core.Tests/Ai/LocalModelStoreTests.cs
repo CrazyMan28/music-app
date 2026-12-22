@@ -11,7 +11,7 @@ public sealed class LocalModelStoreTests : IAsyncDisposable
     private readonly TempDirectory _dir = new();
     private readonly FakeHttpHandler _http = new();
     private readonly FakeSettingsStore _settings = new();
-    private readonly byte[] _body = Enumerable.Range(0, 3 * 1024 * 1024).Select(i => (byte)i).ToArray();
+    private readonly byte[] _body = Enumerable.Range(0, 3 * 1024 * 1024).Select(i => (byte)i).ToArray().Gguf();
     private readonly List<string> _released = [];
     private long _freeSpace = long.MaxValue;
     private readonly LocalModelStore _store;
@@ -23,7 +23,7 @@ public sealed class LocalModelStoreTests : IAsyncDisposable
         {
             Catalog = [Spec("tiny", "tiny.gguf", $"{Base}/tiny.gguf", _body.Length)],
             FreeSpace = () => _freeSpace,
-            ReleaseFile = path => { _released.Add(path); return Task.CompletedTask; },
+            ReleaseFile = (path, _) => { _released.Add(path); return Task.FromResult<IDisposable?>(null); },
         });
     }
 
@@ -78,8 +78,10 @@ public sealed class LocalModelStoreTests : IAsyncDisposable
         var changes = 0;
         _store.Changed += (_, _) => Interlocked.Increment(ref changes);
 
+        _http.Gate = new TaskCompletionSource(); // hold the transfer: on a free pool it could finish before the next line
         _store.Download(_store.Catalog[0]);
         Assert.Equal(ModelDownloadState.Queued, _store.Downloads["tiny"].State);
+        _http.Gate.SetResult();
         await _store.WhenIdleAsync();
 
         var active = _store.ActiveModel!;

@@ -11,7 +11,7 @@ public sealed class ModelFileDownloaderTests : IDisposable
     private const string Url = "https://models.test/tiny.gguf";
     private readonly TempDirectory _dir = new();
     private readonly FakeHttpHandler _http = new();
-    private readonly byte[] _body = Enumerable.Range(0, 5 * 1024 * 1024 + 17).Select(i => (byte)(i * 31)).ToArray();
+    private readonly byte[] _body = Enumerable.Range(0, 5 * 1024 * 1024 + 17).Select(i => (byte)(i * 31)).ToArray().Gguf();
     private readonly ModelFileDownloader _downloader;
     private readonly string _target;
 

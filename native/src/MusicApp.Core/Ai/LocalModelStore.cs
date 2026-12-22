@@ -29,7 +29,7 @@ public sealed record LocalModelStoreOptions
     /// Called with a model's path before it is deleted, so the engine lets go of it first (Windows can't delete a
     /// memory-mapped file). <see cref="CoreServices"/> wires this to the on-device engine.
     /// </summary>
-    public Func<string, Task>? ReleaseFile { get; init; }
+    public Func<string, CancellationToken, Task<IDisposable?>>? ReleaseFile { get; init; }
 }
 
 /// <summary>
@@ -61,7 +61,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     private readonly ISettingsStore _settings;
     private readonly ModelFileDownloader _downloader;
     private readonly Func<long> _freeSpace;
-    private readonly Func<string, Task> _release;
+    private readonly Func<string, CancellationToken, Task<IDisposable?>> _release;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Job> _jobs = new();
     private IReadOnlyDictionary<string, ModelDownload> _downloads = new Dictionary<string, ModelDownload>();
@@ -76,7 +76,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
         _downloader = downloader;
         Catalog = options?.Catalog ?? LocalModelCatalog.Gguf;
         _freeSpace = options?.FreeSpace ?? DriveFreeSpace;
-        _release = options?.ReleaseFile ?? (_ => Task.CompletedTask);
+        _release = options?.ReleaseFile ?? ((_, _) => Task.FromResult<IDisposable?>(null));
         _installed = Scan();
     }
 
@@ -136,6 +136,15 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
         if (string.IsNullOrWhiteSpace(last)) return "Link must point to a .gguf model file.";
         var fileName = ModelFiles.SanitizeFileName(last);
         if (ModelFiles.FileProblem(fileName) is { } problem) return problem;
+        if (Catalog.FirstOrDefault(spec => string.Equals(spec.FileName, fileName, StringComparison.OrdinalIgnoreCase)) is { } builtIn)
+            return $"{fileName} is the built-in {builtIn.Name} - download it from the list instead.";
+        if (File.Exists(Path.Combine(_dir, fileName)))
+            return $"A model file named {fileName} is already on this computer. Delete it first, or use a link to another file.";
+        lock (_gate)
+        {
+            if (_disposed) return "The app is closing.";
+            if (_jobs.TryGetValue(fileName, out var running) && running.IsActive) return $"{fileName} is already downloading.";
+        }
         var meta = new CustomModelMeta(Path.GetFileNameWithoutExtension(fileName), ChatFormats.GuessFromFileName(fileName).StorageName(), CustomMaxTokens);
         Start(fileName, clean, fileName, meta, expectedBytes: 0, sha256: null);
         return null;
@@ -151,7 +160,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_disposed) return; // the app is closing: nothing new starts
             _jobs.TryGetValue(id, out var previous);
             if (previous is { IsActive: true }) return;
             var job = new Job();
@@ -196,6 +205,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
             {
                 UpdateIfCurrent(job, id, null);
                 TryDelete(part);
+                TryDelete(target + ModelFileDownloader.SourceSuffix);
             }
         }
         catch (Exception e)
@@ -230,6 +240,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     {
         lock (_gate)
         {
+            if (_disposed) return;
             if (_jobs.TryGetValue(id, out var job)) job.Cts.Cancel();
             SetDownload(id, null);
         }
@@ -240,6 +251,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     {
         lock (_gate)
         {
+            if (_disposed) return;
             if (_downloads.TryGetValue(id, out var d) && d.State == ModelDownloadState.Failed) SetDownload(id, null);
         }
         RaiseChanged();
@@ -251,8 +263,8 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     /// </summary>
     public async Task<bool> DeleteAsync(InstalledModel model, CancellationToken ct = default)
     {
-        await _release(model.FilePath).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        // The hold keeps the engine from loading the file again until it is deleted.
+        using var hold = await _release(model.FilePath, ct).ConfigureAwait(false);
         try
         {
             File.Delete(model.FilePath);

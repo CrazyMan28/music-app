@@ -27,6 +27,10 @@ public sealed class FakeHttpHandler : HttpMessageHandler
     public int ServerErrorsFirst { get; set; }
     /// <summary>When set, the next response body breaks with an IOException after this many bytes.</summary>
     public int? DropNextBodyAfter { get; set; }
+    /// <summary>When set, the next response body sends this many bytes, then never sends more (only cancellation ends the read).</summary>
+    public int? StallNextBodyAfter { get; set; }
+    /// <summary>ETags by file key; a request whose If-Range names another ETag gets the whole file (200).</summary>
+    public Dictionary<string, string> ETags { get; } = new();
     /// <summary>Raised as a request arrives (before the gate).</summary>
     public event Action<HttpRequestMessage>? RequestArrived;
 
@@ -70,7 +74,8 @@ public sealed class FakeHttpHandler : HttpMessageHandler
         {
             response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Body(Slice(data, from, to)) };
         }
-        else if (request.Headers.Range?.Ranges.FirstOrDefault() is { } range && !IgnoreRange)
+        else if (request.Headers.Range?.Ranges.FirstOrDefault() is { } range && !IgnoreRange
+            && (request.Headers.IfRange?.EntityTag is not { } ifRange || ETags.GetValueOrDefault(key) == ifRange.Tag))
         {
             var start = range.From!.Value;
             var end = Math.Min(range.To ?? data.Length - 1, data.Length - 1);
@@ -81,6 +86,7 @@ public sealed class FakeHttpHandler : HttpMessageHandler
         {
             response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Body(data) };
         }
+        if (ETags.TryGetValue(key, out var etag)) response.Headers.ETag = new EntityTagHeaderValue(etag);
         response.RequestMessage = request;
         return response;
     }
@@ -93,11 +99,19 @@ public sealed class FakeHttpHandler : HttpMessageHandler
 
     private HttpContent Body(byte[] data)
     {
-        int? dropAfter;
+        int? dropAfter, stallAfter;
         lock (_gate)
         {
             dropAfter = DropNextBodyAfter;
             DropNextBodyAfter = null;
+            stallAfter = StallNextBodyAfter;
+            StallNextBodyAfter = null;
+        }
+        if (stallAfter is { } stall)
+        {
+            var stalling = new StreamContent(new StallingStream(data, stall));
+            stalling.Headers.ContentLength = data.Length;
+            return stalling;
         }
         HttpContent content = dropAfter is { } n ? new StreamContent(new DroppingStream(data, n))
             : HideLength ? new StreamContent(new NoLengthStream(data))
@@ -144,6 +158,31 @@ public sealed class FakeHttpHandler : HttpMessageHandler
             var n = Read(array, 0, array.Length);
             array.AsSpan(0, n).CopyTo(buffer.Span);
             return ValueTask.FromResult(n);
+        }
+    }
+
+    /// <summary>Sends <paramref name="limit"/> bytes, then waits forever for more (a stalled connection).</summary>
+    private sealed class StallingStream(byte[] data, int limit) : Stream
+    {
+        private int _position;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("async only");
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (_position >= limit) await Task.Delay(Timeout.Infinite, ct);
+            var n = Math.Min(buffer.Length, Math.Min(limit, data.Length) - _position);
+            data.AsSpan(_position, n).CopyTo(buffer.Span);
+            _position += n;
+            return n;
         }
     }
 }

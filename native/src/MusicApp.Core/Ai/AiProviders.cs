@@ -77,6 +77,10 @@ public abstract class OpenAiCompatibleProvider : IAiProvider
         {
             return AiResult<AiConnectionInfo>.Failure(AiProviderMessages.NetworkError(endpoint, e));
         }
+        catch (Exception e) when (AiProviderMessages.BadSavedValue(endpoint, e) is { } problem)
+        {
+            return AiResult<AiConnectionInfo>.Failure(problem);
+        }
     }
 
     /// <summary>The provider's own connection test; network failures are mapped by the caller.</summary>
@@ -100,6 +104,10 @@ public abstract class OpenAiCompatibleProvider : IAiProvider
         {
             return AiCompletion.Failed(AiProviderMessages.NetworkError(endpoint, e));
         }
+        catch (Exception e) when (AiProviderMessages.BadSavedValue(endpoint, e) is { } problem)
+        {
+            return AiCompletion.Failed(problem);
+        }
     }
 
     /// <summary>GETs <paramref name="path"/>, signed for <paramref name="endpoint"/>; returns the status and body text.</summary>
@@ -120,6 +128,7 @@ public abstract class OpenAiCompatibleProvider : IAiProvider
 
     private async Task<(int, string)> SendAsync(AiEndpoint endpoint, HttpRequestMessage request, CancellationToken ct)
     {
+        if (request.RequestUri is not { Scheme: "http" or "https" }) throw new NotSupportedException("Only http and https addresses are supported.");
         foreach (var (name, value) in endpoint.Headers())
         {
             if (name == "Authorization") request.Headers.Authorization = AuthenticationHeaderValue.Parse(value);
@@ -169,7 +178,15 @@ public abstract class OpenAiCompatibleProvider : IAiProvider
             }
             if (calls.Count == 0) calls = null;
         }
-        return new ChatMessage(message.String("role") ?? "assistant", message.String("content"), calls);
+        return new ChatMessage(message.String("role") ?? "assistant", Content(message["content"]), calls);
+    }
+
+    /// <summary>Text content; reasoning models (Magistral) send a list of chunks, whose "text" chunks are the answer.</summary>
+    private static string? Content(JsonNode? content)
+    {
+        if (content is not JsonArray chunks) return content is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+        var text = string.Concat(chunks.OfType<JsonObject>().Where(c => c.String("type") == "text").Select(c => c.String("text")));
+        return text.Length == 0 ? null : text;
     }
 
     /// <summary>A failure to talk to the server (refused, DNS, TLS, our own timeout) as opposed to the caller cancelling.</summary>

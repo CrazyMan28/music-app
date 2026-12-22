@@ -101,6 +101,7 @@ public sealed class CloudAiClient : ICloudAi, IDisposable
     public async Task<AiResult<ChatMessage>> ChatAsync(IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatTool>? tools, CancellationToken ct = default)
     {
         if (CurrentEndpoint() is not { } endpoint) return AiResult<ChatMessage>.Failure(NotConfigured());
+        if (endpoint.Provider == AiProvider.Mistral) messages = MistralToolCallIds.Rewrite(messages);
         var request = new ChatCompletionRequest(endpoint.Model, messages, Temperature: 0.4,
             Tools: tools, ToolChoice: tools is { Count: > 0 } ? "auto" : null);
         var r = await _providers[endpoint.Provider].CompleteAsync(endpoint, request, ct).ConfigureAwait(false);
@@ -124,4 +125,41 @@ public sealed class CloudAiClient : ICloudAi, IDisposable
         _cloudHttp.Dispose();
         if (!ReferenceEquals(_localHttp, _cloudHttp)) _localHttp.Dispose();
     }
+}
+
+/// <summary>
+/// Mistral accepts only tool-call ids of exactly 9 letters and digits; a history written with another provider
+/// ("call_0", UUIDs) is rewritten so each id maps to the same new id in the assistant call and its tool reply.
+/// </summary>
+internal static partial class MistralToolCallIds
+{
+    public static IReadOnlyList<ChatMessage> Rewrite(IReadOnlyList<ChatMessage> messages)
+    {
+        var used = new HashSet<string>(messages.SelectMany(Ids).Where(IsValid), StringComparer.Ordinal);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        string Map(string id)
+        {
+            if (IsValid(id)) return id;
+            if (map.TryGetValue(id, out var mapped)) return mapped;
+            for (var n = 0; ; n++)
+            {
+                var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(n == 0 ? id : $"{id}#{n}")));
+                var candidate = hash[..9];
+                if (used.Add(candidate)) return map[id] = candidate;
+            }
+        }
+        return messages.Select(m => m with
+        {
+            ToolCalls = m.ToolCalls?.Select(c => c with { Id = Map(c.Id) }).ToList(),
+            ToolCallId = m.ToolCallId is { } id ? Map(id) : null,
+        }).ToList();
+    }
+
+    private static IEnumerable<string> Ids(ChatMessage m) =>
+        (m.ToolCalls?.Select(c => c.Id) ?? []).Concat(m.ToolCallId is { } id ? [id] : []);
+
+    private static bool IsValid(string id) => ValidId().IsMatch(id);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9]{9}$")]
+    private static partial System.Text.RegularExpressions.Regex ValidId();
 }
