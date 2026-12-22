@@ -1,3 +1,4 @@
+using MusicApp.Core.Ai;
 using MusicApp.Core.Library;
 using MusicApp.Core.Online;
 using MusicApp.Core.Playback;
@@ -29,6 +30,27 @@ public sealed class CoreServices : IAsyncDisposable
     /// <summary>Pauses when headphones are unplugged; null when the app passed no <see cref="CoreServicesOptions.AudioDevices"/>.</summary>
     public HeadphoneAutoPause? HeadphoneGuard { get; init; }
 
+    /// <summary>"Name that song", Discover, readiness and the AI choice (cloud provider or on-device).</summary>
+    public IAiAssistant Ai { get; init; } = null!;
+
+    /// <summary>Mistral, OpenRouter or a local server, as selected in settings (also connection tests and local server detection).</summary>
+    public ICloudAi CloudAi { get; init; } = null!;
+
+    /// <summary>The library chat's saved sessions and messages (the shared chat tables).</summary>
+    public IChatStore Chats { get; init; } = null!;
+
+    /// <summary>Song labels (shared with the phone).</summary>
+    public ILabelStore Labels { get; init; } = null!;
+
+    /// <summary>Library chat: tools over the library, deletes only after <see cref="LibraryChatAssistant.ConfirmPendingAsync"/>.</summary>
+    public LibraryChatAssistant ChatAssistant { get; init; } = null!;
+
+    /// <summary>On-device models in <c>&lt;data&gt;/models</c>: catalog, downloads, import, delete, active pick.</summary>
+    public LocalModelStore Models { get; init; } = null!;
+
+    /// <summary>The on-device engine (llama.cpp). Rarely needed directly: <see cref="Ai"/> routes to it.</summary>
+    public IOnDeviceAi OnDeviceAi { get; init; } = null!;
+
     /// <summary>What happened to the library at startup (backup made, songs recovered), for a one-time notice.</summary>
     public required LibraryStartupReport StartupReport { get; init; }
 
@@ -42,6 +64,12 @@ public sealed class CoreServices : IAsyncDisposable
     private IDisposable? _library;
     private PlaybackResume? _resume;
     private IAudioDeviceMonitor? _devices;
+    private LocalModelStore? _models;
+    private OnDeviceAiEngine? _engine;
+    private AiAssistant? _assistant;
+    private CloudAiClient? _cloudAi;
+    private SqliteChatStore? _chats;
+    private HttpClient? _modelHttp;
     private int _disposed;
 
     /// <summary>Opens the library (backup first, recovery if needed) and wires every service.</summary>
@@ -77,13 +105,17 @@ public sealed class CoreServices : IAsyncDisposable
         var presence = new PresenceController(player, settings, discord);
         presence.Start();
 
+        var secrets = options.Secrets ?? FileSecretStore.ForThisMachine(paths);
+        var search = new YouTubeMusicSearch(youTube);
+        var ai = CreateAi(paths, settings, secrets, library, search, downloads, options);
+
         return new CoreServices
         {
             Paths = paths,
             Library = library,
             Settings = settings,
-            Secrets = options.Secrets ?? FileSecretStore.ForThisMachine(paths),
-            Search = new YouTubeMusicSearch(youTube),
+            Secrets = secrets,
+            Search = search,
             Downloads = downloads,
             Player = player,
             Discord = discord,
@@ -98,7 +130,45 @@ public sealed class CoreServices : IAsyncDisposable
             _library = library,
             _resume = resume,
             _devices = options.AudioDevices,
+            Ai = ai.Assistant,
+            CloudAi = ai.Cloud,
+            Chats = ai.Chats,
+            Labels = ai.Chats,
+            ChatAssistant = ai.ChatAssistant,
+            Models = ai.Models,
+            OnDeviceAi = ai.Engine,
+            _models = ai.Models,
+            _engine = ai.Engine,
+            _assistant = ai.Assistant,
+            _cloudAi = ai.Cloud,
+            _chats = ai.Chats,
+            _modelHttp = ai.ModelHttp,
         };
+    }
+
+    private sealed record AiParts(CloudAiClient Cloud, SqliteChatStore Chats, LibraryChatAssistant ChatAssistant,
+        LocalModelStore Models, OnDeviceAiEngine Engine, AiAssistant Assistant, HttpClient ModelHttp);
+
+    /// <summary>The AI: old app's setup imported once, cloud client, chat store on the library file, models folder, engine.</summary>
+    private static AiParts CreateAi(AppPaths paths, ISettingsStore settings, ISecretStore secrets, SqliteLibraryStore library,
+        IMusicSearch search, IDownloadService downloads, CoreServicesOptions options)
+    {
+        var readLegacy = options.LegacyAi ?? (() => LegacyAiImport.ReadOldApp(paths,
+            OperatingSystem.IsWindows() ? OsKind.Windows : OsKind.Linux, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        if (!settings.Current.LegacyAiImported) LegacyAiImport.Apply(readLegacy(), settings, secrets);
+
+        var cloud = new CloudAiClient(settings, secrets, options.AiHttpHandler);
+        var chats = SqliteChatStore.Open(paths.DatabaseFile, new ChatStoreOptions { ReadOnly = library.IsReadOnly });
+        var chatAssistant = new LibraryChatAssistant(cloud, chats, new LibraryChatToolExecutor(library, chats, search, downloads), library);
+        var engine = new OnDeviceAiEngine(options.LlamaBackend ?? new LlamaSharpBackend());
+        // Model files are big: no overall timeout, the downloader reads in chunks and honours cancellation.
+        var modelHttp = options.ModelDownloadHandler is { } handler
+            ? new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan }
+            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(30) }) { Timeout = Timeout.InfiniteTimeSpan };
+        var models = new LocalModelStore(LocalModelStore.ModelsDirectoryFor(paths), settings, new ModelFileDownloader(modelHttp),
+            new LocalModelStoreOptions { ReleaseFile = engine.ReleaseAsync });
+        var assistant = new AiAssistant(settings, secrets, cloud, engine, models, search);
+        return new AiParts(cloud, chats, chatAssistant, models, engine, assistant, modelHttp);
     }
 
     /// <summary>Completes when the Discord mirror has sent everything pending (tests and shutdown).</summary>
@@ -128,6 +198,13 @@ public sealed class CoreServices : IAsyncDisposable
         _mediaControls?.Dispose();
         // Downloads first: a running one still writes to the library until it has stopped.
         if (_downloads is not null) await _downloads.DisposeAsync().ConfigureAwait(false);
+        // Model downloads keep their .part files to resume next time; the engine frees a loaded model.
+        if (_models is not null) await _models.DisposeAsync().ConfigureAwait(false);
+        _modelHttp?.Dispose();
+        _assistant?.Dispose();
+        _engine?.Dispose();
+        _cloudAi?.Dispose();
+        _chats?.Dispose();
         _library?.Dispose();
     }
 }
@@ -144,6 +221,14 @@ public sealed record CoreServicesOptions
     public ILoudnessAnalyzer? Loudness { get; init; }
     /// <summary>Reads the old app's "Liked Songs" playlist id; defaults to its Java preferences.</summary>
     public Func<long?>? LegacyLikedPlaylistId { get; init; }
+    /// <summary>Handler for every AI request (cloud and local server); defaults to real sockets.</summary>
+    public HttpMessageHandler? AiHttpHandler { get; init; }
+    /// <summary>Handler for model downloads; defaults to real sockets.</summary>
+    public HttpMessageHandler? ModelDownloadHandler { get; init; }
+    /// <summary>The on-device inference backend; defaults to llama.cpp through LLamaSharp.</summary>
+    public ILlamaBackend? LlamaBackend { get; init; }
+    /// <summary>Reads the old PC app's AI keys and choices; defaults to its secrets file and Java preferences.</summary>
+    public Func<LegacyAiValues?>? LegacyAi { get; init; }
 }
 
 /// <summary>Startup outcome. <see cref="RecoveredSongs"/> &gt; 0 when songs were rebuilt from the music folder.</summary>
