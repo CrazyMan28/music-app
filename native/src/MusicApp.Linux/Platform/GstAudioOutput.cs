@@ -137,6 +137,12 @@ public sealed partial class GstAudioOutput : IAudioOutput
         var message = args.Message;
         if (message.Type.HasFlag(Gst.MessageType.Eos))
         {
+            // playbin stays PLAYING after the end, so a rewind would play again: stop at the end like
+            // Windows' MediaPlayer does. Repeat One seeks and plays explicitly.
+            lock (_gate)
+            {
+                if (_hasFile) _playbin.SetState(Gst.State.Paused);
+            }
             Ended?.Invoke(this, EventArgs.Empty);
         }
         else if (message.Type.HasFlag(Gst.MessageType.Error))

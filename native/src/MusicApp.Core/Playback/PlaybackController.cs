@@ -303,7 +303,10 @@ public sealed class PlaybackController : IPlaybackController
                     }
                     else
                     {
+                        // Pause first: after the end the output may still be playing (GStreamer's playbin
+                        // is), and a rewind would start the song again while the player says paused.
                         _playing = false;
+                        _audio.Pause();
                         _audio.Seek(TimeSpan.Zero);
                     }
                     break;
