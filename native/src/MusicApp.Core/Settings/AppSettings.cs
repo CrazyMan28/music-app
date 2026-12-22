@@ -10,6 +10,9 @@ public sealed record AppSettings
     public double Volume { get; init; } = 0.8;
     public bool Shuffle { get; init; }
     public Playback.RepeatMode Repeat { get; init; } = Playback.RepeatMode.Off;
+
+    /// <summary>Id of the "Liked Songs" playlist (the old app kept it in Java preferences as <c>liked_playlist_id</c>).</summary>
+    public long? LikedPlaylistId { get; init; }
 }
 
 public enum ThemeChoice { System, Light, Dark }
