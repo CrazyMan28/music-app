@@ -49,6 +49,8 @@ public sealed class PlaybackController : IPlaybackController
     private bool _volumeUnsaved;
     /// <summary>The current entry is not open in the output (its open or playback failed).</summary>
     private bool _notOpen;
+    /// <summary>The output's number for the file of the current entry; events about any other are stale.</summary>
+    private long _source = -1;
     private volatile bool _disposed;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
@@ -304,7 +306,7 @@ public sealed class PlaybackController : IPlaybackController
         List<string> errors = [];
         lock (_gate)
         {
-            if (_disposed || _index < 0) return;
+            if (_disposed || _index < 0 || e.Source != _source) return;
             _failuresInARow = 0;
             switch (_repeat)
             {
@@ -341,7 +343,7 @@ public sealed class PlaybackController : IPlaybackController
         List<string> errors = [];
         lock (_gate)
         {
-            if (_disposed || _index < 0) return;
+            if (_disposed || _index < 0 || e.Source != _source) return;
             if (SkipAfterFailure(message, errors)) errors.AddRange(PlayFrom(_index, userAction: false));
         }
         Raise(errors);
@@ -376,7 +378,8 @@ public sealed class PlaybackController : IPlaybackController
             var song = _queue[_index].Song;
             try
             {
-                _audio.Open(song.LocalPath);
+                _source = -1;
+                _source = _audio.Open(song.LocalPath);
                 _notOpen = false;
                 _audio.Play();
                 _playing = true;
