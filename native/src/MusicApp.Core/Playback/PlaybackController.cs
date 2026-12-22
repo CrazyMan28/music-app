@@ -465,6 +465,7 @@ public sealed class PlaybackController : IPlaybackController
             _index = -1;
             _playing = false;
             _heldPosition = null;
+            _stopAfterCurrent = false; // nothing is current: "stop after this song" has nothing left to do
         }
         Notify();
     }
