@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Linux PC app: GTK 4 + libadwaita through Gir.Core, GStreamer audio, MPRIS media keys. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <AssemblyName>musicapp</AssemblyName>
+    <RootNamespace>MusicApp.Linux</RootNamespace>
+    <!-- No libicu dependency: the app shows the user's own strings, it does not need culture data. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <TieredPGO>true</TieredPGO>
+    <!-- LibraryImport for the few GStreamer calls the generated bindings lack. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Starts fast: precompiled code for the app, so the first open of each page does not stutter. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="GirCore.Adw-1" Version="0.8.1" />
+    <PackageReference Include="GirCore.Gst-1.0" Version="0.8.1" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MusicApp.Core\MusicApp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MusicApp.Linux.Tests" />
+  </ItemGroup>
+
+</Project>

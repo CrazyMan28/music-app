@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/MusicApp.Core/MusicApp.Core.csproj" />
+    <Project Path="src/MusicApp.Linux/MusicApp.Linux.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MusicApp.Core.Tests/MusicApp.Core.Tests.csproj" />
+    <Project Path="tests/MusicApp.Linux.Tests/MusicApp.Linux.Tests.csproj" />
   </Folder>
 </Solution>
