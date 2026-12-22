@@ -1,0 +1,114 @@
+# Job for .github/workflows/build-and-release.yml (paste under `jobs:`). Replaces the old
+# Compose Desktop `build-windows` job: builds and tests the native WinUI 3 app, makes
+# MusicApp-Setup-<version>.exe, proves it installs/uninstalls without touching the data folder,
+# runs the UI tests against the published app and attaches the installer to the build-N release.
+# windows-latest has Inno Setup 6 preinstalled (runner image readme: "InnoSetup 6.7.1"); the
+# choco step is only a fallback for images without it.
+
+  build-windows-native:
+    name: Windows app (native)
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
+    needs: [test, prepare-release]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: native/global.json
+
+      # On Windows this also compiles MusicApp.Windows (XAML included), so a XAML error fails here.
+      - name: Build and test the native solution
+        shell: pwsh
+        run: dotnet test native/MusicApp.Native.slnx --configuration Release --logger "console;verbosity=normal"
+
+      - name: Make sure Inno Setup is available
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc -and -not (Get-Command iscc.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
+          }
+
+      - name: Publish and build the installer
+        id: package
+        shell: pwsh
+        run: |
+          $installer = & native/packaging/windows/build.ps1 | Select-Object -Last 1
+          if (-not (Test-Path $installer)) { throw "build.ps1 did not produce an installer" }
+          "installer=$installer" >> $env:GITHUB_OUTPUT
+          Get-Item $installer | Format-List Name, Length
+
+      - name: UI tests against the published app
+        shell: pwsh
+        env:
+          MUSICAPP_UI_TEST_LOG_DIR: ${{ runner.temp }}\musicapp-ui-logs
+        run: dotnet test native/tests/MusicApp.Windows.UiTests --configuration Release --logger "console;verbosity=normal"
+
+      # The owner lost their library on an upgrade once. Prove: install, upgrade over itself and
+      # uninstall all leave %LOCALAPPDATA%\MusicApp (songs, database) exactly as it was.
+      - name: Installer keeps the data folder
+        shell: pwsh
+        run: |
+          $installer = '${{ steps.package.outputs.installer }}'
+          $data = Join-Path $env:LOCALAPPDATA 'MusicApp'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\MusicApp'
+          New-Item -ItemType Directory -Force -Path (Join-Path $data 'music') | Out-Null
+          Set-Content -Path (Join-Path $data 'music\keep-me.m4a') -Value 'song'
+          Set-Content -Path (Join-Path $data 'music-app.db') -Value 'library'
+
+          function Install([string] $log) {
+            $p = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 50; throw "Setup exited with $($p.ExitCode)" }
+          }
+          Install "$env:RUNNER_TEMP\setup-1.log"
+          if (-not (Test-Path (Join-Path $app 'MusicApp.exe'))) { throw "MusicApp.exe not installed in $app" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'MusicApp.lnk'))) { throw 'Start menu shortcut missing' }
+          Install "$env:RUNNER_TEMP\setup-2.log"   # upgrade in place over the same version
+
+          $uninstaller = Join-Path $app 'unins000.exe'
+          $p = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall exited with $($p.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $app 'MusicApp.exe')) { throw 'Uninstall left MusicApp.exe behind' }
+          if ((Get-Content (Join-Path $data 'music\keep-me.m4a')) -ne 'song') { throw 'Uninstall touched the music folder' }
+          if ((Get-Content (Join-Path $data 'music-app.db')) -ne 'library') { throw 'Uninstall touched the library database' }
+          Write-Host 'install, upgrade and uninstall kept the data folder'
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-windows-native-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}\musicapp-ui-logs
+            ${{ runner.temp }}\setup-*.log
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-windows
+          retention-days: 3
+          path: native/artifacts/installer/MusicApp-Setup-*.exe
+
+      - name: Add Windows installer to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: native/artifacts/installer/MusicApp-Setup-*.exe
+          fail_on_unmatched_files: true

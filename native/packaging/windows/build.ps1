@@ -1,0 +1,77 @@
+<#
+.SYNOPSIS
+  Builds MusicApp for Windows: a self-contained win-x64 publish of MusicApp.Windows, then the
+  Inno Setup installer MusicApp-Setup-<version>.exe.
+
+.EXAMPLE
+  pwsh native/packaging/windows/build.ps1
+  pwsh native/packaging/windows/build.ps1 -Version 0.3.1 -OutputDir C:\out
+
+  Needs the .NET 10 SDK and Inno Setup 6 (ISCC.exe on PATH or in its default folder;
+  `choco install innosetup` or `winget install JRSoftware.InnoSetup`).
+#>
+[CmdletBinding()]
+param(
+    # Defaults to <Version> in native/Directory.Build.props.
+    [string] $Version,
+    # Where MusicApp-Setup-<version>.exe goes. Defaults to native/artifacts/installer.
+    [string] $OutputDir,
+    # Only publish (for the UI tests); no installer.
+    [switch] $SkipInstaller
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$native = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$project = Join-Path $native 'src\MusicApp.Windows\MusicApp.Windows.csproj'
+$publishDir = Join-Path $native 'artifacts\publish\MusicApp.Windows'
+if (-not $OutputDir) { $OutputDir = Join-Path $native 'artifacts\installer' }
+
+if (-not $Version) {
+    [xml] $props = Get-Content (Join-Path $native 'Directory.Build.props')
+    $Version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+}
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3, got '$Version'" }
+Write-Host "MusicApp $Version"
+
+if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+
+# Self-contained .NET and Windows App SDK: runs on a clean PC. ReadyToRun: faster start.
+dotnet publish $project `
+    --configuration Release `
+    --runtime win-x64 `
+    --self-contained true `
+    --output $publishDir `
+    -p:Platform=x64 `
+    -p:PublishReadyToRun=true `
+    -p:Version=$Version
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+$exe = Join-Path $publishDir 'MusicApp.exe'
+if (-not (Test-Path $exe)) { throw "Publish did not produce $exe" }
+foreach ($required in @('resources.pri', 'Microsoft.WinUI.dll', 'Microsoft.WindowsAppRuntime.dll', 'Assets\MusicApp.ico')) {
+    if (-not (Test-Path (Join-Path $publishDir $required))) { throw "Publish is missing $required" }
+}
+Write-Host "Published to $publishDir"
+
+if ($SkipInstaller) { return }
+
+$iscc = (Get-Command 'iscc.exe' -ErrorAction SilentlyContinue).Source
+if (-not $iscc) {
+    $iscc = @(
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found. Install it: choco install innosetup' }
+
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+& $iscc "/DAppVersion=$Version" "/DPublishDir=$publishDir" "/DOutputDir=$OutputDir" (Join-Path $PSScriptRoot 'MusicApp.iss')
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
+
+$installer = Join-Path $OutputDir "MusicApp-Setup-$Version.exe"
+if (-not (Test-Path $installer)) { throw "Expected $installer" }
+Write-Host "Installer: $installer"
+$installer

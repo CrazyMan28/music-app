@@ -1,0 +1,19 @@
+# Third-party notices
+
+MusicApp for Windows and Linux (the native apps in this folder) ships these open-source components.
+Each is used under its license; the full texts are at the linked projects.
+
+| Component | License | Project |
+|---|---|---|
+| .NET runtime and libraries | MIT | https://github.com/dotnet/runtime |
+| Windows App SDK / WinUI 3 | MIT (WinUI); Microsoft Software License Terms (Windows App SDK runtime) | https://github.com/microsoft/WindowsAppSDK |
+| Windows Community Toolkit (SettingsControls) | MIT | https://github.com/CommunityToolkit/Windows |
+| CommunityToolkit.Mvvm | MIT | https://github.com/CommunityToolkit/dotnet |
+| NAudio.Wasapi | MIT | https://github.com/naudio/NAudio |
+| Microsoft.Data.Sqlite / SQLitePCLRaw | MIT / Apache-2.0 | https://github.com/dotnet/efcore, https://github.com/ericsink/SQLitePCL.raw |
+| SQLite | Public domain | https://sqlite.org |
+| YoutubeExplode | LGPL-3.0 | https://github.com/Tyrrrz/YoutubeExplode |
+| TagLibSharp | LGPL-2.1 | https://github.com/mono/taglib-sharp |
+| System.Security.Cryptography.ProtectedData | MIT | https://github.com/dotnet/runtime |
+
+Test-only (not shipped): xUnit, FlaUI, Xunit.SkippableFact, coverlet, Microsoft.NET.Test.Sdk.
