@@ -139,7 +139,7 @@ public sealed class SearchPage
     {
         var row = Adw.ActionRow.New();
         row.SetUseMarkup(false);
-        row.SetTitle(result.Title);
+        row.SetTitle(result.DisplayTitle);
         row.SetSubtitle(result.Duration is { } d ? $"{result.Artist} · {Format.Duration(d)}" : result.Artist);
         row.SetTitleLines(1);
         row.SetSubtitleLines(1);
@@ -148,12 +148,20 @@ public sealed class SearchPage
         download.AddCssClass("flat");
         download.SetValign(Gtk.Align.Center);
         download.SetTooltipText("Download");
-        Accessibility.SetLabel(download, $"Download {result.Title}");
+        Accessibility.SetLabel(download, $"Download {result.DisplayTitle}");
         download.OnClicked += (_, _) => Download(result);
 
         var progress = Gtk.ProgressBar.New();
         progress.SetValign(Gtk.Align.Center);
         progress.SetSizeRequest(120, -1);
+        var cancel = Gtk.Button.NewFromIconName("process-stop-symbolic");
+        cancel.AddCssClass("flat");
+        cancel.SetValign(Gtk.Align.Center);
+        cancel.SetTooltipText("Cancel download");
+        cancel.OnClicked += (_, _) => _ui.Core.Downloads.Cancel(result.VideoId);
+        var downloading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+        downloading.Append(progress);
+        downloading.Append(cancel);
 
         var done = Gtk.Image.NewFromIconName("object-select-symbolic");
         done.SetTooltipText("In your library");
@@ -167,7 +175,7 @@ public sealed class SearchPage
 
         var state = Gtk.Stack.New();
         state.AddNamed(download, "download");
-        state.AddNamed(progress, "progress");
+        state.AddNamed(downloading, "progress");
         state.AddNamed(done, "done");
         state.AddNamed(retry, "failed");
         row.AddSuffix(state);
@@ -183,11 +191,24 @@ public sealed class SearchPage
             SetState(row, "progress");
             row.Progress.SetFraction(0);
         }
-        _ui.Run(async () =>
+        UiThread.Run(async () =>
         {
-            var song = await Task.Run(() => _ui.Core.Downloads.DownloadAsync(result));
-            _ui.Toast($"“{song.Title}” is in your library");
-        }, $"Could not download “{result.Title}”");
+            try
+            {
+                var song = await Task.Run(() => _ui.Core.Downloads.DownloadAsync(result));
+                _ui.Toast($"“{result.DisplayTitle}” is in your library");
+            }
+            catch (OperationCanceledException)
+            {
+                if (_rows.TryGetValue(result.VideoId, out var r)) SetState(r, "download");
+            }
+            catch (DownloadFailedException e)
+            {
+                App.AppLog.Warn($"Download of {result.VideoId} failed", e);
+                if (_rows.TryGetValue(result.VideoId, out var r)) SetState(r, "failed");
+                _ui.Toast($"Could not download “{result.DisplayTitle}”: {e.Message}");
+            }
+        }, e => _ui.Toast($"Could not download “{result.DisplayTitle}”: {e.Message}"));
     }
 
     private void ShowProgress(DownloadProgress p)

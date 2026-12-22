@@ -10,11 +10,11 @@ public static class Program
 
     public static int Main(string[] args)
     {
-        var options = StartupOptions.Parse(args, Environment.GetEnvironmentVariable);
         AppPaths paths;
         try
         {
-            paths = options.Demo && options.DataDirectory is null ? Demo.DemoCore.CreatePaths() : options.ResolvePaths();
+            // ~/.local/share/musicapp, like the old app; an absolute MUSICAPP_DATA_DIR overrides it (tests).
+            paths = AppPaths.Default;
         }
         catch (Exception e)
         {
@@ -23,7 +23,7 @@ public static class Program
         }
 
         AppLog.Start(paths.LogFile);
-        AppLog.Info($"MusicApp {typeof(Program).Assembly.GetName().Version} starting{(options.Demo ? " (demo)" : "")}, data in {paths.DataDirectory}");
+        AppLog.Info($"MusicApp {typeof(Program).Assembly.GetName().Version} starting, data in {paths.DataDirectory}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => AppLog.Error("Unhandled exception", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
@@ -38,8 +38,8 @@ public static class Program
         GLib.UnhandledException.SetHandler(e => AppLog.Error("Unhandled exception in a GTK callback", e));
         GstAudioOutput.InitializeGStreamer();
 
-        var app = new MusicApplication(options, paths);
-        var code = app.Run(options.GtkArgs);
+        var app = new MusicApplication(paths);
+        var code = app.Run(args);
         AppLog.Info($"MusicApp exited with {code}");
         return code;
     }

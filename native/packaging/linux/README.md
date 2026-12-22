@@ -30,6 +30,6 @@ sudo apt-get install ./native/artifacts/linux/musicapp_*_amd64.deb
 bash native/packaging/linux/smoke-test.sh /usr/bin/musicapp
 ```
 
-Run from source without a library: `dotnet run --project native/src/MusicApp.Linux -- --demo`.
+Run from source on a throwaway library: `MUSICAPP_DATA_DIR=$(mktemp -d) dotnet run --project native/src/MusicApp.Linux`.
 `MUSICAPP_DATA_DIR=/abs/path` points the app at another data folder; `MUSICAPP_AUDIO_SINK=fakesink`
 plays into nothing (no sound card needed).

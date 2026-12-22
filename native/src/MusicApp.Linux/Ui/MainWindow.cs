@@ -123,6 +123,7 @@ public sealed class MainWindow
 
         _sidebar.SelectRow(_sidebar.GetRowAtIndex(0));
         foreach (var message in Notices.Startup(core.StartupReport)) Toast(message);
+        core.Player.Error += (_, message) => UiThread.Post(() => Toast(message));
     }
 
     private void AddWindowAction(string name, Action run, string accel)

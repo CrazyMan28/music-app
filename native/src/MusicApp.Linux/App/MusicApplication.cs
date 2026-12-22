@@ -12,7 +12,6 @@ namespace MusicApp.Linux.App;
 /// </summary>
 public sealed class MusicApplication
 {
-    private readonly StartupOptions _options;
     private readonly AppPaths _paths;
     private readonly Adw.Application _app;
     private MainWindow? _window;
@@ -20,9 +19,8 @@ public sealed class MusicApplication
     private GstAudioOutput? _audio;
     private MprisMediaControls? _mpris;
 
-    public MusicApplication(StartupOptions options, AppPaths paths)
+    public MusicApplication(AppPaths paths)
     {
-        _options = options;
         _paths = paths;
         _app = Adw.Application.New(Program.AppId, Gio.ApplicationFlags.DefaultFlags);
         _app.OnStartup += (_, _) => OnStartup();
@@ -72,9 +70,7 @@ public sealed class MusicApplication
         _mpris.QuitRequested += (_, _) => UiThread.Post(() => _app.Quit());
 
         var (paths, audio, mpris) = (_paths, _audio, _mpris);
-        _core = _options.Demo
-            ? Demo.DemoCore.Create(paths, audio, mpris)
-            : await Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris));
+        _core = await Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris, ct: CancellationToken.None));
         AppLog.Info($"Library open in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms: {_core.StartupReport}");
 
         ApplyTheme(_core.Settings.Current);
@@ -90,11 +86,8 @@ public sealed class MusicApplication
         AppLog.Info("Shutting down");
         try
         {
-            if (_core is not null)
-            {
-                if (_options.Demo) Demo.DemoCore.Dispose(_core);
-                else _core.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
-            }
+            // Also stops the audio output and the media controls; disposing them again below is harmless.
+            _core?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
         }
         catch (Exception e)
         {

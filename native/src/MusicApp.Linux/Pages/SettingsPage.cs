@@ -50,9 +50,9 @@ public sealed class SettingsPage
         _shareOnDiscord.OnNotify += (_, args) =>
         {
             if (_updating || args.Pspec.GetName() != "active") return;
+            // The engine connects to Discord, or clears the status and disconnects, when this setting changes.
             var share = _shareOnDiscord.GetActive();
             _ui.Core.Settings.Update(s => s with { ShareOnDiscord = share });
-            _ui.Run(() => share ? _ui.Core.Discord.ConnectAsync() : _ui.Core.Discord.DisconnectAsync(), "Discord");
         };
         discord.Add(_shareOnDiscord);
         _discordStatus.SetTitle("Status");
