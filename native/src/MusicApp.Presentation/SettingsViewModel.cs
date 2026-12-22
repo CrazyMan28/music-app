@@ -1,14 +1,16 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MusicApp.Core.Platform;
+using MusicApp.Core.Playback;
 using MusicApp.Core.Presence;
 using MusicApp.Core.Settings;
+using MusicApp.Presentation.Shell;
 
 namespace MusicApp.Presentation;
 
 /// <summary>
-/// The Settings screen: Appearance, Playback, Discord, Storage and About. Every toggle saves at once;
-/// changes made elsewhere (another screen, the engine) show up here.
+/// The Settings screen: Appearance, Playback, Window, Keyboard shortcuts, Discord, Storage and About.
+/// Every toggle saves at once; changes made elsewhere (another screen, the engine) show up here.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
@@ -20,22 +22,116 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly AppPaths _paths;
     private readonly IPlatformShell _shell;
     private readonly IUiDispatcher _ui;
+    private readonly IPlaybackController? _player;
     private bool _syncing;
 
-    public SettingsViewModel(ISettingsStore settings, IDiscordPresence discord, AppPaths paths, IPlatformShell shell, IUiDispatcher ui, string version)
+    /// <param name="player">For the Discord card preview; without it the preview stays empty.</param>
+    /// <param name="crossfadeSupported">The audio output can overlap songs (<see cref="ICrossfadeAudioOutput"/>); otherwise the setting is hidden.</param>
+    /// <param name="shortcuts">The keys listed under Keyboard shortcuts; <see cref="ShortcutMap.Default"/> when null.</param>
+    public SettingsViewModel(
+        ISettingsStore settings, IDiscordPresence discord, AppPaths paths, IPlatformShell shell, IUiDispatcher ui, string version,
+        IPlaybackController? player = null, bool crossfadeSupported = false, ShortcutMap? shortcuts = null)
     {
         _settings = settings;
         _discord = discord;
         _paths = paths;
         _shell = shell;
         _ui = ui;
+        _player = player;
+        CrossfadeSupported = crossfadeSupported;
+        Shortcuts = ShortcutList.Rows(shortcuts ?? ShortcutMap.Default);
         VersionText = $"Version {version}";
         DataFolder = paths.DataDirectory;
         SyncFrom(settings.Current);
         UpdateDiscordStatus(discord.Status);
+        UpdateDiscordPreview();
         _settings.Changed += (_, current) => _ui.Post(() => SyncFrom(current));
         _discord.StatusChanged += (_, status) => _ui.Post(() => UpdateDiscordStatus(status));
+        if (_player is not null) _player.Changed += (_, _) => _ui.Post(UpdateDiscordPreview);
     }
+
+    /// <summary>The choices for "Resume when they're reconnected within".</summary>
+    public IReadOnlyList<ReconnectWindowChoice> ReconnectWindowChoices { get; } =
+    [
+        new(10, "10 seconds"),
+        new(30, "30 seconds"),
+        new(60, "1 minute"),
+        new(120, "2 minutes"),
+        new(300, "5 minutes"),
+    ];
+
+    // Playback
+
+    [ObservableProperty]
+    public partial bool ResumePlaybackOnStart { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanResumeWhenHeadphonesReconnect))]
+    public partial bool PauseWhenHeadphonesUnplugged { get; set; }
+
+    [ObservableProperty]
+    public partial bool ResumeWhenHeadphonesReconnect { get; set; }
+
+    /// <summary>Resuming only makes sense when unplugging pauses.</summary>
+    public bool CanResumeWhenHeadphonesReconnect => PauseWhenHeadphonesUnplugged;
+
+    [ObservableProperty]
+    public partial int ResumeWhenHeadphonesReconnectSeconds { get; set; }
+
+    /// <summary>The <see cref="ReconnectWindowChoices"/> entry closest to <see cref="ResumeWhenHeadphonesReconnectSeconds"/>.</summary>
+    [ObservableProperty]
+    public partial int ReconnectWindowIndex { get; set; }
+
+    [ObservableProperty]
+    public partial bool NormalizeVolume { get; set; }
+
+    public bool CrossfadeSupported { get; }
+
+    /// <summary>0 (off) .. <see cref="Crossfade.MaxSeconds"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CrossfadeText))]
+    public partial int CrossfadeSeconds { get; set; }
+
+    public string CrossfadeText => CrossfadeSeconds <= 0 ? "Off" : $"{CrossfadeSeconds} s";
+
+    // Window
+
+    [ObservableProperty]
+    public partial bool CloseToTray { get; set; }
+
+    // Keyboard shortcuts
+
+    public IReadOnlyList<ShortcutRow> Shortcuts { get; }
+
+    // The Discord card preview: what others see on your profile.
+
+    [ObservableProperty]
+    public partial bool HasDiscordPreview { get; private set; }
+
+    [ObservableProperty]
+    public partial string DiscordPreviewHeading { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string DiscordPreviewTitle { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string DiscordPreviewState { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string? DiscordPreviewArtworkUrl { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDiscordPreviewButton))]
+    public partial string? DiscordPreviewButton { get; private set; }
+
+    public bool HasDiscordPreviewButton => DiscordPreviewButton is not null;
+
+    /// <summary>The whole card in one line (also its accessible name).</summary>
+    [ObservableProperty]
+    public partial string DiscordPreviewText { get; private set; } = NoPreview;
+
+    private const string NoPreview = "Play a song to see how your Discord profile will look.";
+    private const string ListenButton = "Listen on YouTube Music";
 
     /// <summary>0 = Use Windows setting, 1 = Light, 2 = Dark (the order of <see cref="ThemeChoice"/>).</summary>
     [ObservableProperty]
@@ -112,6 +208,89 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!_syncing) _settings.Update(s => s with { ShareOnDiscord = value });
     }
 
+    partial void OnResumePlaybackOnStartChanged(bool value)
+    {
+        if (!_syncing) _settings.Update(s => s with { ResumePlaybackOnStart = value });
+    }
+
+    partial void OnPauseWhenHeadphonesUnpluggedChanged(bool value)
+    {
+        if (!_syncing) _settings.Update(s => s with { PauseWhenHeadphonesUnplugged = value });
+    }
+
+    partial void OnResumeWhenHeadphonesReconnectChanged(bool value)
+    {
+        if (!_syncing) _settings.Update(s => s with { ResumeWhenHeadphonesReconnect = value });
+    }
+
+    partial void OnResumeWhenHeadphonesReconnectSecondsChanged(int value)
+    {
+        var wasSyncing = _syncing;
+        _syncing = true;
+        try { ReconnectWindowIndex = ClosestReconnectWindow(value); }
+        finally { _syncing = wasSyncing; }
+        if (!_syncing) _settings.Update(s => s with { ResumeWhenHeadphonesReconnectSeconds = Math.Max(1, value) });
+    }
+
+    partial void OnReconnectWindowIndexChanged(int value)
+    {
+        if (_syncing || value < 0 || value >= ReconnectWindowChoices.Count) return;
+        ResumeWhenHeadphonesReconnectSeconds = ReconnectWindowChoices[value].Seconds;
+    }
+
+    partial void OnNormalizeVolumeChanged(bool value)
+    {
+        if (!_syncing) _settings.Update(s => s with { NormalizeVolume = value });
+    }
+
+    partial void OnCrossfadeSecondsChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 0, Crossfade.MaxSeconds);
+        if (clamped != value)
+        {
+            CrossfadeSeconds = clamped; // saves through the nested change
+            return;
+        }
+        if (!_syncing) _settings.Update(s => s with { CrossfadeSeconds = clamped });
+    }
+
+    partial void OnCloseToTrayChanged(bool value)
+    {
+        if (!_syncing) _settings.Update(s => s with { CloseToTray = value });
+    }
+
+    private int ClosestReconnectWindow(int seconds)
+    {
+        var best = 0;
+        for (var i = 1; i < ReconnectWindowChoices.Count; i++)
+        {
+            if (Math.Abs(ReconnectWindowChoices[i].Seconds - seconds) < Math.Abs(ReconnectWindowChoices[best].Seconds - seconds)) best = i;
+        }
+        return best;
+    }
+
+    private void UpdateDiscordPreview()
+    {
+        var activity = PresenceMapper.Map(_player?.Current, DateTimeOffset.UtcNow);
+        HasDiscordPreview = activity is not null;
+        if (activity is null)
+        {
+            DiscordPreviewHeading = DiscordPreviewTitle = DiscordPreviewState = "";
+            DiscordPreviewArtworkUrl = null;
+            DiscordPreviewButton = null;
+            DiscordPreviewText = NoPreview;
+            return;
+        }
+        DiscordPreviewHeading = $"Listening to {activity.Title}";
+        DiscordPreviewTitle = activity.Title;
+        DiscordPreviewState = activity.Artist;
+        DiscordPreviewArtworkUrl = activity.ArtworkUrl;
+        DiscordPreviewButton = activity.ListenUrl is null ? null : ListenButton;
+        DiscordPreviewText = DiscordPreviewButton is null
+            ? $"{DiscordPreviewHeading} · {DiscordPreviewState}"
+            : $"{DiscordPreviewHeading} · {DiscordPreviewState} · button: {DiscordPreviewButton}";
+    }
+
     private void SyncFrom(AppSettings current)
     {
         _syncing = true;
@@ -120,6 +299,14 @@ public sealed partial class SettingsViewModel : ObservableObject
             ThemeIndex = (int)current.Theme;
             PauseWhenOtherAppPlays = current.PauseWhenOtherAppPlays;
             ShareOnDiscord = current.ShareOnDiscord;
+            ResumePlaybackOnStart = current.ResumePlaybackOnStart;
+            PauseWhenHeadphonesUnplugged = current.PauseWhenHeadphonesUnplugged;
+            ResumeWhenHeadphonesReconnect = current.ResumeWhenHeadphonesReconnect;
+            ResumeWhenHeadphonesReconnectSeconds = current.ResumeWhenHeadphonesReconnectSeconds;
+            ReconnectWindowIndex = ClosestReconnectWindow(current.ResumeWhenHeadphonesReconnectSeconds);
+            NormalizeVolume = current.NormalizeVolume;
+            CrossfadeSeconds = Math.Clamp(current.CrossfadeSeconds, 0, Crossfade.MaxSeconds);
+            CloseToTray = current.CloseToTray;
         }
         finally
         {
@@ -164,3 +351,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         return total;
     }
 }
+
+/// <summary>A choice of how long after unplugging the music may resume by itself.</summary>
+public sealed record ReconnectWindowChoice(int Seconds, string Label);
