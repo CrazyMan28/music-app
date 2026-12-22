@@ -28,8 +28,9 @@ import kotlinx.coroutines.sync.withLock
  *
  * Sharing happens only when the "Share what I'm listening to" switch is on AND this device is
  * linked (Connect Discord). Turning either off clears the status and closes the connection.
- * Stopping playback clears it too. Every Discord call runs on [dispatcher], one at a time, inside a
- * guard that logs and swallows failures: Discord being missing, logged out or broken never reaches
+ * Stopping playback clears it too, and nothing is shown until playback first starts after launch (a
+ * queue restored paused at launch stays private). Every Discord call runs on [dispatcher], one at a
+ * time, inside a guard that logs and swallows failures: Discord being missing, logged out or broken never reaches
  * the player, and the player never waits for Discord.
  */
 class DiscordPresenceController(
@@ -55,6 +56,12 @@ class DiscordPresenceController(
     /** Bumped to re-run the update after a failure, even when the player has nothing new to say. */
     private val retryTick = MutableStateFlow(0)
     private var failedAttempts = 0
+
+    /**
+     * False until playback first starts in this process. The queue restored at launch sits paused,
+     * and like Spotify that must not show on Discord until the user presses play.
+     */
+    private var playedSinceLaunch = false
 
     fun start() {
         if (started) return
@@ -89,7 +96,8 @@ class DiscordPresenceController(
                     // The decider is only ever touched under the lock, so a stop or disconnect can't race it.
                     val ok = guarded("update") {
                         if (fresh) decider.forget() // a fresh connection shows nothing yet
-                        val desired = if (on) PresenceMapper.map(state, now()) else null
+                        if (state.isPlaying || state.isBuffering) playedSinceLaunch = true
+                        val desired = if (on && playedSinceLaunch) PresenceMapper.map(state, now()) else null
                         val action = decider.next(desired)
                         if (action == PresenceAction.Nothing) return@guarded
                         acted = true
