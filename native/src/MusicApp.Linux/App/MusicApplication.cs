@@ -16,6 +16,7 @@ public sealed class MusicApplication
     private readonly Adw.Application _app;
     private MainWindow? _window;
     private CoreServices? _core;
+    private Task<CoreServices>? _starting;
     private GstAudioOutput? _audio;
     private MprisMediaControls? _mpris;
 
@@ -70,7 +71,9 @@ public sealed class MusicApplication
         _mpris.QuitRequested += (_, _) => UiThread.Post(() => _app.Quit());
 
         var (paths, audio, mpris) = (_paths, _audio, _mpris);
-        _core = await Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris, ct: CancellationToken.None));
+        // Kept so that quitting meanwhile still closes the engine once it is up.
+        _starting = Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris, ct: CancellationToken.None));
+        _core = await _starting;
         AppLog.Info($"Library open in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms: {_core.StartupReport}");
 
         ApplyTheme(_core.Settings.Current);
@@ -86,16 +89,12 @@ public sealed class MusicApplication
         AppLog.Info("Shutting down");
         try
         {
-            // Also stops the audio output and the media controls; disposing them again below is harmless.
-            // Off the GLib main thread: it is blocked here, so nothing posted back to it could run.
-            if (_core is { } core && !Task.Run(() => core.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(5)))
-                AppLog.Warn("Closing the library took longer than 5 s; quitting anyway");
+            if (!Shutdown.Close(_starting, [_mpris, _audio], TimeSpan.FromSeconds(8)))
+                AppLog.Warn("Closing the library took too long; quitting anyway");
         }
         catch (Exception e)
         {
             AppLog.Error("Error while closing the library", e);
         }
-        _mpris?.Dispose();
-        _audio?.Dispose();
     }
 }
