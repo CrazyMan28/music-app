@@ -123,7 +123,8 @@ public sealed class ShellTests(AppSession app)
                          "MiniPlayerNext", "MiniPlayerSeek", "MiniPlayerLike", "MiniPlayerMute", "MiniPlayerOpenFull", "MiniPlayerClose",
                      })
             {
-                Assert.True(mini!.FindFirstDescendant(cf => cf.ByAutomationId(id)) is not null, $"The mini player has no {id}");
+                // The window shows before its content is in the UI Automation tree: wait for each control.
+                Assert.True(AppSession.WaitForDescendant(mini!, id, Short) is not null, $"The mini player has no {id}");
             }
             Assert.Equal("Play", mini!.FindFirstDescendant(cf => cf.ByAutomationId("MiniPlayerPlayPause"))!.Name);
             Assert.Equal("Nothing playing", mini.FindFirstDescendant(cf => cf.ByAutomationId("MiniPlayerTitle"))!.Name);
@@ -161,6 +162,7 @@ public sealed class ShellTests(AppSession app)
         Assert.NotNull(app.WaitForInTree("ReconnectWindowComboBox", Short));
         Assert.NotNull(app.WaitForInTree("SleepTimerComboBox", Short));
         Assert.NotNull(app.WaitForInTree("ShortcutsExpander", Short));
+        app.Expand("DiscordExpander", Short); // its rows exist only once it is opened
         Assert.NotNull(app.WaitForInTree("DiscordPreview", Short));
         Assert.Equal("Play a song to see how your Discord profile will look.", app.WaitForInTree("DiscordPreviewText", Short).Name);
         // This output plays one song at a time, so there is no crossfade setting to show.

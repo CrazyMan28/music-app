@@ -61,13 +61,15 @@ public sealed class MainWindowTests(AppSession app)
         app.Navigate("NavSettings");
         app.WaitFor("SettingsPage", TimeSpan.FromSeconds(10));
 
-        // Further down the page now, so possibly scrolled out of view: in the tree is enough.
+        // Further down the page now, so possibly scrolled out of view: in the tree is enough. The status and
+        // Connect rows are inside the Discord expander, which WinUI only fills in once it is opened.
+        app.Expand("DiscordExpander", TimeSpan.FromSeconds(10));
         var toggle = app.WaitForInTree("ShareOnDiscordToggle", TimeSpan.FromSeconds(10));
         Assert.Equal("Share what I'm listening to on Discord", toggle.Name);
         Assert.True(toggle.Patterns.Toggle.IsSupported, "the Discord setting is an on/off switch");
         Assert.Equal(ToggleState.Off, toggle.Patterns.Toggle.Pattern.ToggleState.Value);
-        Assert.NotNull(app.Find("DiscordStatusText"));
-        Assert.NotNull(app.Find("DiscordConnectButton"));
+        Assert.NotNull(app.WaitForInTree("DiscordStatusText", TimeSpan.FromSeconds(10)));
+        Assert.NotNull(app.WaitForInTree("DiscordConnectButton", TimeSpan.FromSeconds(10)));
     }
 
     [SkippableFact]

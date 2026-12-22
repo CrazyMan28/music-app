@@ -91,8 +91,7 @@ public sealed class AiTests(AppSession app)
         app.Navigate("NavSettings");
         app.WaitFor(app.ContentRoot, "SettingsPage", Short);
         var card = app.WaitForInTree("OpenAiSettingsCard", Short);
-        if (card.Patterns.Invoke.IsSupported) card.Patterns.Invoke.Pattern.Invoke();
-        else card.Click();
+        AppSession.Press(card);
         app.WaitFor(app.ContentRoot, "AiSettingsPage", Short);
     }
 }

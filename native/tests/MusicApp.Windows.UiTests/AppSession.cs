@@ -225,6 +225,64 @@ public sealed class AppSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// Opens a collapsed SettingsExpander: WinUI only creates an expander's rows once it is opened, so they are
+    /// not in the UI Automation tree before that.
+    /// </summary>
+    public void Expand(string expanderAutomationId, TimeSpan timeout)
+    {
+        var expander = WaitForInTree(expanderAutomationId, timeout);
+        var target = expander.Patterns.ExpandCollapse.IsSupported
+            ? expander
+            : expander.FindFirstDescendant(cf => cf.ByClassName("Microsoft.UI.Xaml.Controls.Expander")) ?? expander;
+        if (target.Patterns.ExpandCollapse.IsSupported &&
+            target.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded)
+        {
+            target.Patterns.ExpandCollapse.Pattern.Expand();
+        }
+    }
+
+    /// <summary>
+    /// Presses a button-like element. A clickable SettingsCard reports the Invoke pattern but its peer can throw
+    /// when asked (InvalidCastException in CI), so fall back to scrolling it into view and clicking it.
+    /// </summary>
+    public static void Press(AutomationElement element)
+    {
+        try
+        {
+            if (element.Patterns.Invoke.IsSupported)
+            {
+                element.Patterns.Invoke.Pattern.Invoke();
+                return;
+            }
+        }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException)
+        {
+            // Fall through to a real click.
+        }
+        if (element.Patterns.ScrollItem.IsSupported) element.Patterns.ScrollItem.Pattern.ScrollIntoView();
+        element.Click();
+    }
+
+    /// <summary>Polls for a descendant of <paramref name="root"/> (a just-opened window fills in its content a moment later).</summary>
+    public static AutomationElement? WaitForDescendant(AutomationElement root, string automationId, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                if (root.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is { } found) return found;
+            }
+            catch (Exception)
+            {
+                // The tree changed while it was read: look again.
+            }
+            if (clock.Elapsed > timeout) return null;
+            Thread.Sleep(100);
+        }
+    }
+
     /// <summary>Another top-level window of the app (the mini player), or null if none with that title shows within the timeout.</summary>
     public Window? WaitForTopLevelWindow(string title, TimeSpan timeout)
     {
