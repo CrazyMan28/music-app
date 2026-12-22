@@ -29,3 +29,6 @@ local.properties
 
 # native C# apps
 /native/artifacts
+
+# Python bytecode (packaging scripts)
+__pycache__/
