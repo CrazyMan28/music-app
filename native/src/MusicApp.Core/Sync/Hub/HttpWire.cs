@@ -189,7 +189,7 @@ internal sealed class HubResponse
     public static string Reason(int status) => status switch
     {
         200 => "OK", 204 => "No Content", 206 => "Partial Content", 400 => "Bad Request", 401 => "Unauthorized", 404 => "Not Found",
-        411 => "Length Required", 413 => "Payload Too Large", 416 => "Range Not Satisfiable", 422 => "Unprocessable Entity",
+        408 => "Request Timeout", 411 => "Length Required", 413 => "Payload Too Large", 416 => "Range Not Satisfiable", 422 => "Unprocessable Entity",
         429 => "Too Many Requests", 500 => "Internal Server Error", _ => "Status",
     };
 }
