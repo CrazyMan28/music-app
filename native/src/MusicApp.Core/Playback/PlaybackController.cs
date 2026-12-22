@@ -36,6 +36,8 @@ public sealed class PlaybackController : IPlaybackController
     private readonly Random _random;
     private readonly ITimer _volumeSave;
     private readonly Lock _gate = new();
+    private readonly Lock _preloadGate = new();
+    private string? _preloadedPath;
 
     private List<Entry> _original = [];
     private List<Entry> _queue = [];
@@ -83,7 +85,15 @@ public sealed class PlaybackController : IPlaybackController
     {
         get
         {
-            lock (_gate) return _index < 0 ? null : new NowPlaying(_queue[_index].Song, _playing, _audio.Position, _audio.Duration);
+            lock (_gate)
+            {
+                if (_index < 0) return null;
+                var song = _queue[_index].Song;
+                var duration = _audio.Duration;
+                // Before the engine has read the file it doesn't know the length: the library does.
+                if (duration <= TimeSpan.Zero && song.DurationMs > 0) duration = TimeSpan.FromMilliseconds(song.DurationMs);
+                return new NowPlaying(song, _playing, _audio.Position, duration);
+            }
         }
     }
 
@@ -91,7 +101,16 @@ public sealed class PlaybackController : IPlaybackController
 
     public int QueueIndex { get { lock (_gate) return _index; } }
 
-    public Song? Upcoming => null;
+    public Song? Upcoming { get { lock (_gate) return UpcomingEntry()?.Song; } }
+
+    /// <summary>The entry that plays when the current one ends. Call under the lock.</summary>
+    private Entry? UpcomingEntry()
+    {
+        if (_index < 0) return null;
+        if (_repeat == RepeatMode.One) return _queue[_index];
+        if (_index < _queue.Count - 1) return _queue[_index + 1];
+        return _repeat == RepeatMode.All ? _queue[0] : null;
+    }
 
     public bool Shuffle
     {
@@ -431,8 +450,30 @@ public sealed class PlaybackController : IPlaybackController
     private void Notify()
     {
         if (_disposed) return;
+        PreloadUpcoming();
         _media.Update(Current);
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Tells a preloading output about the next file when it changed (gapless playback).</summary>
+    private void PreloadUpcoming()
+    {
+        if (_audio is not IPreloadingAudioOutput preloading) return;
+        string? path;
+        lock (_gate) path = UpcomingEntry()?.Song.LocalPath;
+        lock (_preloadGate)
+        {
+            if (path == _preloadedPath) return;
+            _preloadedPath = path;
+            try
+            {
+                preloading.Preload(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // Only an optimisation: the song still opens normally when its turn comes.
+            }
+        }
     }
 
     private void SaveVolume()

@@ -68,9 +68,9 @@ public sealed class UpcomingAndMetadataTests
         p.Next();
         Assert.Equal("/music/vid3.m4a", audio.Preloaded.Last());
         p.Next();
-        Assert.Equal("/music/vid1.m4a", audio.Preloaded.Last()); // Next wraps, and the queue is now at its start
-        p.PlayAt(2);
-        Assert.Null(audio.Preloaded.Last()); // nothing next: drop the preload
+        Assert.Null(audio.Preloaded.Last()); // last song, repeat off: nothing next, drop the preload
+        p.Repeat = RepeatMode.All;
+        Assert.Equal("/music/vid1.m4a", audio.Preloaded.Last());
     }
 
     [Fact]
