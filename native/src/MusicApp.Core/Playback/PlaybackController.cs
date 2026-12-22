@@ -47,6 +47,8 @@ public sealed class PlaybackController : IPlaybackController
     private string? _lastError;
     private int _failuresInARow;
     private bool _volumeUnsaved;
+    /// <summary>The current entry is not open in the output (its open or playback failed).</summary>
+    private bool _notOpen;
     private volatile bool _disposed;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
@@ -215,13 +217,22 @@ public sealed class PlaybackController : IPlaybackController
 
     public void Play()
     {
+        List<string> errors = [];
         lock (_gate)
         {
             if (_index < 0) return;
-            _audio.Play();
-            _playing = true;
+            if (_notOpen)
+            {
+                // After a failure the output holds no file, and Play alone would be silent: open it again.
+                errors = PlayFrom(_index, userAction: true);
+            }
+            else
+            {
+                _audio.Play();
+                _playing = true;
+            }
         }
-        Notify();
+        Raise(errors);
     }
 
     public void Pause()
@@ -365,6 +376,7 @@ public sealed class PlaybackController : IPlaybackController
             try
             {
                 _audio.Open(song.LocalPath);
+                _notOpen = false;
                 _audio.Play();
                 _playing = true;
                 return errors;
@@ -382,6 +394,7 @@ public sealed class PlaybackController : IPlaybackController
         _lastError = message;
         errors.Add(message);
         _playing = false;
+        _notOpen = true;
         _failuresInARow++;
         if (_failuresInARow >= _queue.Count) return false; // every song failed: stop rather than loop
         if (_index == _queue.Count - 1 && _repeat != RepeatMode.All) return false;
