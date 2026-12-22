@@ -119,7 +119,8 @@ public sealed class ShellTests(AppSession app)
 
             foreach (var id in new[]
                      {
-                         "MiniPlayerRoot", "MiniPlayerTitle", "MiniPlayerArtist", "MiniPlayerPrevious", "MiniPlayerPlayPause",
+                         // MiniPlayerRoot is a layout panel: UI Automation's control view leaves panels out.
+                         "MiniPlayerTitle", "MiniPlayerArtist", "MiniPlayerPrevious", "MiniPlayerPlayPause",
                          "MiniPlayerNext", "MiniPlayerSeek", "MiniPlayerLike", "MiniPlayerMute", "MiniPlayerOpenFull", "MiniPlayerClose",
                      })
             {

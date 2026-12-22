@@ -77,6 +77,8 @@ public sealed class AppSession : IDisposable
         {
             var element = Find(root, automationId);
             if (element is not null && !IsOffscreen(element)) return element;
+            // Pages keep their scroll position: an element scrolled out of view by an earlier test is brought back.
+            if (element is not null && TryScrollIntoView(element) && !IsOffscreen(element)) return element;
             if (clock.Elapsed > timeout)
             {
                 var found = element is null ? "not in the UI Automation tree" : "in the tree but off screen";
@@ -85,6 +87,32 @@ public sealed class AppSession : IDisposable
                     SaveDiagnostics($"waitfor-{automationId}"));
             }
             Thread.Sleep(PollInterval);
+        }
+    }
+
+    private static bool TryScrollIntoView(AutomationElement element)
+    {
+        try
+        {
+            if (element.Patterns.ScrollItem.IsSupported)
+            {
+                element.Patterns.ScrollItem.Pattern.ScrollIntoView();
+                return true;
+            }
+            // Plain text has no ScrollItem: scroll the nearest scrollable ancestor back to the top.
+            for (var parent = element.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (!parent.Patterns.Scroll.IsSupported) continue;
+                var scroll = parent.Patterns.Scroll.Pattern;
+                if (!scroll.VerticallyScrollable.Value || scroll.VerticalScrollPercent.Value <= 0) return false;
+                scroll.SetScrollPercent(-1, 0); // -1: leave the horizontal position as it is
+                return true;
+            }
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
