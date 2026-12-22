@@ -255,3 +255,11 @@ public sealed class LocalServerProvider(HttpClient http) : OpenAiCompatibleProvi
         return null;
     }
 }
+
+/// <summary>Red-phase stub.</summary>
+public static class ApiKeyCharacters
+{
+    public const string Message = "That key has characters an API key can't have.";
+
+    public static bool AreValid(string key) => true;
+}
