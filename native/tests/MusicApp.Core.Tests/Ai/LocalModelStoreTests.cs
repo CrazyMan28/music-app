@@ -11,7 +11,7 @@ public sealed class LocalModelStoreTests : IAsyncDisposable
     private readonly TempDirectory _dir = new();
     private readonly FakeHttpHandler _http = new();
     private readonly FakeSettingsStore _settings = new();
-    private readonly byte[] _body = Enumerable.Range(0, 3 * 1024 * 1024).Select(i => (byte)i).ToArray();
+    private readonly byte[] _body = Enumerable.Range(0, 3 * 1024 * 1024).Select(i => (byte)i).ToArray().Gguf();
     private readonly List<string> _released = [];
     private long _freeSpace = long.MaxValue;
     private readonly LocalModelStore _store;

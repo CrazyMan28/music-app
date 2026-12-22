@@ -22,9 +22,10 @@ public sealed class ModelDownloadException : Exception
 /// file is deleted rather than resumed. Cancelling aborts the transfer and keeps the <c>.part</c>; callers that
 /// mean "throw it away" delete it.
 /// </summary>
-public partial class ModelFileDownloader(HttpClient http)
+public partial class ModelFileDownloader(HttpClient http, TimeSpan? stallTimeout = null)
 {
     public const string PartSuffix = ".part";
+    internal TimeSpan? StallTimeoutForTests => stallTimeout;
     private const long ReportEveryBytes = 2L * 1024 * 1024;
 
     /// <summary>
