@@ -1,21 +1,267 @@
+using System.Net;
+using System.Net.Http.Headers;
 using MusicApp.Core.Library;
 using MusicApp.Core.Platform;
 
 namespace MusicApp.Core.Online;
 
+/// <summary>
+/// Downloads songs like the old PC app (shared/src/desktopMain/.../DesktopDownloadRepository.kt): the
+/// best audio-only stream goes to <c>&lt;MusicDirectory&gt;/&lt;videoId&gt;.&lt;ext&gt;</c>, a video already in the
+/// library is reused (and still added to the playlist), at most <see cref="DefaultMaxConcurrent"/> run at
+/// once. The file is written as <c>.part</c> and renamed when complete, so a crash or cancel never leaves a
+/// half song behind. Large streams are fetched in Range chunks (YouTube throttles one long request).
+/// </summary>
 public sealed class DownloadService : IDownloadService, IDisposable
 {
+    /// <summary>Just under 10 MB, the chunk YouTube serves at full speed.</summary>
     public const long DefaultChunkSize = 9_898_989;
     public const int DefaultMaxConcurrent = 3;
 
-    public DownloadService(AppPaths paths, IAudioStreamResolver resolver, ILibraryStore library, HttpMessageHandler? handler = null, int maxConcurrent = DefaultMaxConcurrent, long chunkSize = DefaultChunkSize)
+    private readonly AppPaths _paths;
+    private readonly IAudioStreamResolver _resolver;
+    private readonly ILibraryStore _library;
+    private readonly HttpClient _http;
+    private readonly SemaphoreSlim _slots;
+    private readonly long _chunkSize;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Job> _jobs = [];
+
+    private sealed class Job(string videoId, CancellationTokenSource cts, DownloadProgress progress)
     {
-        _ = (paths, resolver, library, handler, maxConcurrent, chunkSize);
+        public string VideoId { get; } = videoId;
+        public CancellationTokenSource Cts { get; } = cts;
+        public DownloadProgress Progress { get; set; } = progress;
+        public Task<Song> Task { get; set; } = null!;
+    }
+
+    /// <param name="handler">The HTTP handler to download with (tests pass a fake); null uses a normal one.</param>
+    public DownloadService(AppPaths paths, IAudioStreamResolver resolver, ILibraryStore library, HttpMessageHandler? handler = null,
+        int maxConcurrent = DefaultMaxConcurrent, long chunkSize = DefaultChunkSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxConcurrent, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(chunkSize, 1);
+        _paths = paths;
+        _resolver = resolver;
+        _library = library;
+        _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        _slots = new SemaphoreSlim(maxConcurrent, maxConcurrent);
+        _chunkSize = chunkSize;
     }
 
     public event EventHandler<DownloadProgress>? ProgressChanged;
-    public IReadOnlyList<DownloadProgress> Active => throw new NotImplementedException();
-    public Task<Song> DownloadAsync(SearchResult result, long? addToPlaylistId = null, CancellationToken ct = default) => throw new NotImplementedException(ProgressChanged?.ToString());
-    public void Cancel(string videoId) => throw new NotImplementedException();
-    public void Dispose() { }
+
+    public IReadOnlyList<DownloadProgress> Active
+    {
+        get
+        {
+            lock (_gate) return _jobs.Values.Select(j => j.Progress).Where(p => p.State is DownloadState.Queued or DownloadState.Downloading).ToList();
+        }
+    }
+
+    public async Task<Song> DownloadAsync(SearchResult result, long? addToPlaylistId = null, CancellationToken ct = default)
+    {
+        Job job;
+        bool joined;
+        lock (_gate)
+        {
+            joined = _jobs.TryGetValue(result.VideoId, out job!);
+            if (!joined)
+            {
+                job = new Job(result.VideoId, CancellationTokenSource.CreateLinkedTokenSource(ct),
+                    new DownloadProgress(result.VideoId, result.Title, DownloadState.Queued, null, null));
+                _jobs[result.VideoId] = job;
+                var started = job;
+                job.Task = Task.Run(() => RunAsync(started, result), CancellationToken.None);
+            }
+        }
+
+        // The starter's token is linked into the job, so it waits for the clean-up; a joiner only stops waiting.
+        var song = joined ? await job.Task.WaitAsync(ct) : await job.Task;
+        if (addToPlaylistId is { } playlistId) await _library.AddToPlaylistAsync(playlistId, song.Id, ct);
+        return song;
+    }
+
+    public void Cancel(string videoId)
+    {
+        Job? job;
+        lock (_gate) _jobs.TryGetValue(videoId, out job);
+        try { job?.Cts.Cancel(); } catch (ObjectDisposedException) { /* finished meanwhile */ }
+    }
+
+    private async Task<Song> RunAsync(Job job, SearchResult result)
+    {
+        var token = job.Cts.Token;
+        string? partFile = null;
+        try
+        {
+            Report(job, DownloadState.Queued, null);
+            var existing = await _library.FindByVideoIdAsync(result.VideoId, token);
+            if (existing is not null)
+            {
+                Report(job, DownloadState.Done, 1.0);
+                return existing;
+            }
+
+            await _slots.WaitAsync(token);
+            try
+            {
+                ResolvedAudioStream stream;
+                try
+                {
+                    stream = await _resolver.ResolveAsync(result.VideoId, result.Title, result.Artist, token);
+                }
+                catch (AudioStreamUnavailableException e)
+                {
+                    throw new DownloadFailedException(e.Message, e);
+                }
+
+                Directory.CreateDirectory(_paths.MusicDirectory);
+                var finalFile = Path.Combine(_paths.MusicDirectory, $"{result.VideoId}.{stream.FileExtension}");
+                partFile = finalFile + ".part";
+                await DownloadToFileAsync(job, stream, partFile, token);
+                File.Move(partFile, finalFile, overwrite: true);
+                partFile = null;
+
+                var song = await _library.AddSongAsync(new NewSong(
+                    result.Title, result.Artist, result.VideoId, finalFile,
+                    (long)(result.Duration?.TotalMilliseconds ?? 0), result.ThumbnailUrl), CancellationToken.None);
+                Report(job, DownloadState.Done, 1.0);
+                return song;
+            }
+            finally
+            {
+                _slots.Release();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            DeleteQuietly(partFile);
+            Report(job, DownloadState.Cancelled, null);
+            throw;
+        }
+        catch (DownloadFailedException e)
+        {
+            DeleteQuietly(partFile);
+            Report(job, DownloadState.Failed, null, e.Message);
+            throw;
+        }
+        catch (Exception e)
+        {
+            DeleteQuietly(partFile);
+            var message = $"Download failed: {e.Message}";
+            Report(job, DownloadState.Failed, null, message);
+            throw new DownloadFailedException(message, e);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_jobs.TryGetValue(job.VideoId, out var current) && current == job) _jobs.Remove(job.VideoId);
+            }
+            job.Cts.Dispose();
+        }
+    }
+
+    private async Task DownloadToFileAsync(Job job, ResolvedAudioStream stream, string partFile, CancellationToken ct)
+    {
+        await using var file = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        var total = stream.Size is > 0 ? stream.Size : null;
+        long written = 0;
+        double? lastFraction = total is null ? null : 0.0;
+        Report(job, DownloadState.Downloading, lastFraction);
+
+        void Progress()
+        {
+            if (total is null) return;
+            var fraction = Math.Clamp((double)written / total.Value, 0, 1);
+            if (fraction - lastFraction < 0.01 && fraction < 1) return;
+            lastFraction = fraction;
+            Report(job, DownloadState.Downloading, fraction);
+        }
+
+        if (total is null)
+        {
+            using var response = await SendAsync(stream.Url, null, ct);
+            total = response.Content.Headers.ContentLength is > 0 and var length ? length : null;
+            await CopyAsync(response, file, n => { written += n; Progress(); }, ct);
+            return;
+        }
+
+        while (written < total)
+        {
+            var to = Math.Min(written + _chunkSize, total.Value) - 1;
+            using var response = await SendAsync(stream.Url, new RangeHeaderValue(written, to), ct);
+            if (response.StatusCode != HttpStatusCode.PartialContent)
+            {
+                // The server ignored the range and sent the whole file.
+                if (written > 0) throw new DownloadFailedException("Download failed: the server restarted the audio stream.");
+                file.SetLength(0);
+                await CopyAsync(response, file, n => { written += n; Progress(); }, ct);
+                if (written < total) throw new DownloadFailedException("Download failed: the audio stream ended early.");
+                return;
+            }
+            var before = written;
+            await CopyAsync(response, file, n => { written += n; Progress(); }, ct);
+            if (written == before) throw new DownloadFailedException("Download failed: the audio stream ended early.");
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(string url, RangeHeaderValue? range, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Range = range;
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var code = (int)response.StatusCode;
+            response.Dispose();
+            throw new DownloadFailedException($"Download failed: HTTP {code} downloading audio stream");
+        }
+        return response;
+    }
+
+    private static async Task<long> CopyAsync(HttpResponseMessage response, Stream file, Action<int> onWritten, CancellationToken ct)
+    {
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        var buffer = new byte[81920];
+        long copied = 0;
+        int read;
+        while ((read = await body.ReadAsync(buffer, ct)) > 0)
+        {
+            await file.WriteAsync(buffer.AsMemory(0, read), ct);
+            copied += read;
+            onWritten(read);
+        }
+        return copied;
+    }
+
+    private void Report(Job job, DownloadState state, double? fraction, string? error = null)
+    {
+        DownloadProgress progress;
+        lock (_gate)
+        {
+            progress = job.Progress with { State = state, Fraction = fraction, Error = error };
+            job.Progress = progress;
+        }
+        ProgressChanged?.Invoke(this, progress);
+    }
+
+    private static void DeleteQuietly(string? path)
+    {
+        if (path is null) return;
+        try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Cancels every running download.</summary>
+    public void Dispose()
+    {
+        List<Job> jobs;
+        lock (_gate) jobs = _jobs.Values.ToList();
+        foreach (var job in jobs)
+        {
+            try { job.Cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        _http.Dispose();
+    }
 }

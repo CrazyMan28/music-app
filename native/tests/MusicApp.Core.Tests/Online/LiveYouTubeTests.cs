@@ -22,5 +22,10 @@ public class LiveYouTubeTests
         var stream = await new YouTubeAudioResolver(client).ResolveAsync(results[0].VideoId, results[0].Title, results[0].Artist);
         Assert.StartsWith("https://", stream.Url);
         Assert.Contains(stream.FileExtension, new[] { "m4a", "webm", "mp3", "ogg", "audio" });
+
+        using var temp = new Fakes.TempDirectory();
+        using var downloads = new DownloadService(new Platform.AppPaths(temp.Path), new YouTubeAudioResolver(client), new Fakes.FakeLibraryStore());
+        var song = await downloads.DownloadAsync(results[0]);
+        Assert.True(new FileInfo(song.LocalPath).Length > 100_000);
     }
 }
