@@ -60,3 +60,54 @@ public class MprisModelTests
     public void Position_is_in_microseconds() =>
         Assert.Equal(3_500_000L, MprisModel.PositionMicros(new NowPlaying(Song, true, TimeSpan.FromSeconds(3.5), TimeSpan.Zero)));
 }
+
+public class MprisSeekModelTests
+{
+    private static readonly Song Song = new(42, "Song A", "Artist A", "vidA", "/music/vidA.m4a", 200_000, DateTimeOffset.UnixEpoch, "  https://i.ytimg.com/vi/vidA/hq.jpg ");
+    private static NowPlaying At(double seconds) => new(Song, true, TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(200));
+
+    [Fact]
+    public void Art_is_the_songs_artwork_url()
+    {
+        Assert.Equal("https://i.ytimg.com/vi/vidA/hq.jpg", MprisModel.Metadata(At(0))["mpris:artUrl"]);
+        Assert.False(MprisModel.Metadata(At(0) with { Song = Song with { ThumbnailUrl = "  " } }).ContainsKey("mpris:artUrl"));
+    }
+
+    [Fact]
+    public void A_cached_cover_is_given_as_a_file()
+    {
+        var m = MprisModel.Metadata(At(0), artFile: "/home/u/.cache/musicapp/art/abc.jpg");
+        Assert.Equal("file:///home/u/.cache/musicapp/art/abc.jpg", m["mpris:artUrl"]);
+    }
+
+    [Fact]
+    public void Seek_moves_from_the_live_position_and_stops_at_zero()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(60), MprisModel.SeekTarget(At(50), 10_000_000));
+        Assert.Equal(TimeSpan.Zero, MprisModel.SeekTarget(At(5), -10_000_000));
+    }
+
+    [Fact]
+    public void Seeking_past_the_end_means_next() => Assert.Null(MprisModel.SeekTarget(At(195), 10_000_000));
+
+    [Fact]
+    public void SetPosition_is_for_the_current_track_only()
+    {
+        var track = MprisModel.TrackId(Song);
+        Assert.Equal(TimeSpan.FromSeconds(30), MprisModel.SetPositionTarget(At(0), track, 30_000_000));
+        Assert.Null(MprisModel.SetPositionTarget(At(0), "/io/github/crazyman28/MusicApp/track/1", 30_000_000));
+        Assert.Null(MprisModel.SetPositionTarget(At(0), track, -1));
+        Assert.Null(MprisModel.SetPositionTarget(At(0), track, 201_000_000));
+        Assert.Null(MprisModel.SetPositionTarget(null, track, 1));
+    }
+
+    [Theory]
+    [InlineData(RepeatMode.Off, "None")]
+    [InlineData(RepeatMode.All, "Playlist")]
+    [InlineData(RepeatMode.One, "Track")]
+    public void Loop_status_is_the_repeat_mode(RepeatMode repeat, string loop)
+    {
+        Assert.Equal(loop, MprisModel.LoopStatus(repeat));
+        Assert.Equal(repeat, MprisModel.RepeatFor(loop));
+    }
+}
