@@ -10,7 +10,7 @@ namespace MusicApp.WinUI.Services;
 /// Previous, Play/Pause and Next under the taskbar thumbnail of the main window (ITaskbarList3
 /// ThumbBarAddButtons), like Media Player and Spotify. The buttons' clicks arrive as WM_COMMAND
 /// (THBN_CLICKED), so the window is subclassed (comctl32 SetWindowSubclass, which chains with any other subclass
-and is removed without disturbing them); Explorer restarts and the window being hidden to
+/// and is removed without disturbing them); Explorer restarts and the window being hidden to
 /// the tray recreate the taskbar button, which "TaskbarButtonCreated" announces, and the buttons are added
 /// again then. The icons are drawn in code (<see cref="TaskbarGlyphs"/>) in the colour of the taskbar's own
 /// theme (<see cref="TaskbarTheme"/>), and drawn again when Windows switches light/dark. The COM calls go through the
