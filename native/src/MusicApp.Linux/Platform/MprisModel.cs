@@ -82,7 +82,7 @@ public static class MprisModel
             ["xesam:title"] = song.Title,
             ["xesam:artist"] = new[] { song.Artist },
             ["mpris:length"] = (long)(length.TotalMilliseconds * 1000),
-            ["xesam:url"] = new Uri(song.LocalPath).AbsoluteUri,
+            ["xesam:url"] = new Uri(Path.GetFullPath(song.LocalPath)).AbsoluteUri,
         };
         if (artFile is not null) m["mpris:artUrl"] = new Uri(artFile).AbsoluteUri;
         else if (now.ArtworkUrl is { } art) m["mpris:artUrl"] = art;
