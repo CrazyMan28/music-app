@@ -320,7 +320,7 @@ public sealed class MprisPlayerControlTests : IClassFixture<PrivateSessionBus>
         controls.ConnectPlayer(new FakePlayer());
         using var client = new DBusConnection(_bus.Address!);
         await client.ConnectAsync();
-        var canSeek = new System.Collections.Concurrent.BlockingCollection<bool>();
+        var canSeek = System.Threading.Channels.Channel.CreateUnbounded<bool>();
         await client.AddMatchAsync(
             new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.DBus.Properties", Member = "PropertiesChanged", Path = Path },
             (m, _) =>
@@ -330,13 +330,14 @@ public sealed class MprisPlayerControlTests : IClassFixture<PrivateSessionBus>
                 var props = r.ReadDictionaryOfStringToVariantValue();
                 return props.TryGetValue("CanSeek", out var v) ? (bool?)v.GetBool() : null;
             },
-            (Notification<bool?> n) => { if (n.HasValue && n.Value is { } v) canSeek.Add(v); },
+            (Notification<bool?> n) => { if (n.HasValue && n.Value is { } v) canSeek.Writer.TryWrite(v); },
             emitOnCapturedContext: false, ObserverFlags.None, null);
 
         controls.Update(new NowPlaying(Song, true, TimeSpan.Zero, TimeSpan.FromSeconds(180)));
-        Assert.True(canSeek.TryTake(out var on, TimeSpan.FromSeconds(5)) && on);
+        // Awaited, not blocked on: the D-Bus client's continuations may need a test thread.
+        Assert.True(await canSeek.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
         controls.Update(null);
-        Assert.True(canSeek.TryTake(out var off, TimeSpan.FromSeconds(5)) && !off);
+        Assert.False(await canSeek.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

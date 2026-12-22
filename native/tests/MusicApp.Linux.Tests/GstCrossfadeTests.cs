@@ -129,21 +129,23 @@ public sealed class GstCrossfadeTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         output.Crossfade = TimeSpan.FromSeconds(1);
-        var loopThread = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
-        {
-            loopThread.TrySetResult(Environment.CurrentManagedThreadId);
-            return false;
-        });
-        var endedOn = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        output.Ended += (_, _) => endedOn.TrySetResult(Environment.CurrentManagedThreadId);
+        // Owning the default main context means running in its dispatch (tests run several loops at once,
+        // so the thread itself says nothing).
+        var onMainLoop = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        output.Ended += (_, _) => onMainLoop.TrySetResult(g_main_context_is_owner(g_main_context_default()));
         output.Open(Tone("a.wav", 2.5));
         output.Preload(Tone("b.wav", 3));
         output.Play();
 
-        Assert.Equal(await loopThread.Task.WaitAsync(TimeSpan.FromSeconds(5)), await endedOn.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(await onMainLoop.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.True(output.IsCrossfading);
     }
+
+    [System.Runtime.InteropServices.DllImport("libglib-2.0.so.0")]
+    private static extern IntPtr g_main_context_default();
+
+    [System.Runtime.InteropServices.DllImport("libglib-2.0.so.0")]
+    private static extern bool g_main_context_is_owner(IntPtr context);
 
     [Fact]
     public async Task Volume_changes_during_the_overlap_apply_to_the_new_song()
