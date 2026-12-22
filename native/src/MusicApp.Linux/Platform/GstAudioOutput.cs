@@ -24,6 +24,9 @@ public sealed partial class GstAudioOutput : IAudioOutput
     private double _volume = 1;
     private TimeSpan _lastPosition;
     private bool _disposed;
+    /// <summary>playbin has prerolled the current file (ASYNC_DONE); a seek before that is dropped, so it is held.</summary>
+    private bool _prerolled;
+    private readonly PendingSeek _pendingSeek = new();
 
     public GstAudioOutput(string? audioSink = null)
     {
@@ -67,6 +70,8 @@ public sealed partial class GstAudioOutput : IAudioOutput
             _playbin.SetProperty("uri", new GObject.Value(new Uri(Path.GetFullPath(filePath)).AbsoluteUri));
             _hasFile = true;
             _lastPosition = TimeSpan.Zero;
+            _prerolled = false;
+            _pendingSeek.Reset();
             _playbin.SetState(Gst.State.Paused); // preroll, so Duration is known before Play
             return ++_source;
         }
@@ -94,6 +99,9 @@ public sealed partial class GstAudioOutput : IAudioOutput
         {
             if (!_hasFile) return;
             if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+            // Before preroll playbin drops the seek ("Resume where you left off" seeks right after Open):
+            // hold it until ASYNC_DONE.
+            if (!_pendingSeek.Request(position, _prerolled)) return;
             _playbin.SeekSimple(Gst.Format.Time, Gst.SeekFlags.Flush | Gst.SeekFlags.Accurate, position.Ticks * 100);
             _lastPosition = position;
         }
@@ -107,7 +115,7 @@ public sealed partial class GstAudioOutput : IAudioOutput
             {
                 if (!_hasFile) return TimeSpan.Zero;
                 if (_playbin.QueryPosition(Gst.Format.Time, out var ns) && ns >= 0) _lastPosition = TimeSpan.FromTicks(ns / 100);
-                return _lastPosition;
+                return _pendingSeek.Position(_lastPosition); // a held seek is where it will play from
             }
         }
     }
@@ -140,7 +148,20 @@ public sealed partial class GstAudioOutput : IAudioOutput
         var message = args.Message;
         long source;
         lock (_gate) source = _source;
-        if (message.Type.HasFlag(Gst.MessageType.Eos))
+        if (message.Type.HasFlag(Gst.MessageType.AsyncDone))
+        {
+            lock (_gate)
+            {
+                if (!_hasFile || _source != source) return;
+                _prerolled = true;
+                if (_pendingSeek.TakeWhenSeekable(canSeek: true) is { } held)
+                {
+                    _playbin.SeekSimple(Gst.Format.Time, Gst.SeekFlags.Flush | Gst.SeekFlags.Accurate, held.Ticks * 100);
+                    _lastPosition = held;
+                }
+            }
+        }
+        else if (message.Type.HasFlag(Gst.MessageType.Eos))
         {
             // playbin stays PLAYING after the end, so a rewind would play again: stop at the end like
             // Windows' MediaPlayer does. Repeat One seeks and plays explicitly.

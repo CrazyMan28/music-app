@@ -61,6 +61,11 @@ public sealed class PlaybackController : IPlaybackController
     private double _fadeGain = 1;
     private bool _stopAfterCurrent;
     private int _crossfade;
+    /// <summary>
+    /// The restored place, while the output still reports 0:00 for it: an output may not seek before the file
+    /// is open (Windows' MediaPlayer before MediaOpened), and the saved session must not become 0:00 meanwhile.
+    /// </summary>
+    private TimeSpan? _heldPosition;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
     /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
@@ -104,7 +109,7 @@ public sealed class PlaybackController : IPlaybackController
                 var duration = _audio.Duration;
                 // Before the engine has read the file it doesn't know the length: the library does.
                 if (duration <= TimeSpan.Zero && song.DurationMs > 0) duration = TimeSpan.FromMilliseconds(song.DurationMs);
-                return new NowPlaying(song, _playing, _audio.Position, duration);
+                return new NowPlaying(song, _playing, PositionLocked(), duration);
             }
         }
     }
@@ -299,7 +304,7 @@ public sealed class PlaybackController : IPlaybackController
                 _original.Select(e => positions[e]).ToList(),
                 _shuffle,
                 _index,
-                (long)Math.Max(0, _audio.Position.TotalMilliseconds));
+                (long)Math.Max(0, PositionLocked().TotalMilliseconds));
         }
     }
 
@@ -386,6 +391,8 @@ public sealed class PlaybackController : IPlaybackController
             }
             else
             {
+                // A restore whose seek the output couldn't do yet: ask again, now that it may have opened the file.
+                if (_heldPosition is { } held && _audio.Position <= TimeSpan.Zero) _audio.Seek(held);
                 _audio.Play();
                 _playing = true;
             }
@@ -410,8 +417,9 @@ public sealed class PlaybackController : IPlaybackController
         lock (_gate)
         {
             if (_index < 0) return;
-            if (_audio.Position > RestartThreshold)
+            if (PositionLocked() > RestartThreshold)
             {
+                _heldPosition = null;
                 _audio.Seek(TimeSpan.Zero);
                 errors = [];
             }
@@ -439,6 +447,7 @@ public sealed class PlaybackController : IPlaybackController
         lock (_gate)
         {
             if (_index < 0) return;
+            _heldPosition = null;
             _audio.Seek(position < TimeSpan.Zero ? TimeSpan.Zero : position);
         }
         Notify();
@@ -453,6 +462,7 @@ public sealed class PlaybackController : IPlaybackController
             _queue = [];
             _index = -1;
             _playing = false;
+            _heldPosition = null;
         }
         Notify();
     }
@@ -529,11 +539,25 @@ public sealed class PlaybackController : IPlaybackController
         }
     }
 
+    /// <summary>The current song's position: the output's, or the restored place while the output still says 0:00. Call under the lock.</summary>
+    private TimeSpan PositionLocked()
+    {
+        var position = _audio.Position;
+        if (_heldPosition is not { } held) return position;
+        if (position > TimeSpan.Zero)
+        {
+            _heldPosition = null; // the output got there (or plays on from where it is)
+            return position;
+        }
+        return held;
+    }
+
     /// <summary>Loads the entry at <paramref name="index"/> without playing it, at <paramref name="position"/>. Call under the lock.</summary>
     private void OpenPaused(int index, TimeSpan position)
     {
         _index = index;
         _playing = false;
+        _heldPosition = null;
         var song = _queue[index].Song;
         try
         {
@@ -542,7 +566,11 @@ public sealed class PlaybackController : IPlaybackController
             _notOpen = false;
             _songGain = GainFor(song.LocalPath);
             ApplyVolume();
-            if (position > TimeSpan.Zero) _audio.Seek(position);
+            if (position > TimeSpan.Zero)
+            {
+                _audio.Seek(position);
+                if (_audio.Position <= TimeSpan.Zero) _heldPosition = position;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
@@ -560,6 +588,7 @@ public sealed class PlaybackController : IPlaybackController
             _lastError = null;
         }
         _index = index;
+        _heldPosition = null;
         while (true)
         {
             var song = _queue[_index].Song;

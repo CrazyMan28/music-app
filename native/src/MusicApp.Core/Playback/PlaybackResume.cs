@@ -106,7 +106,14 @@ public sealed class PlaybackResume : IDisposable
         var songs = await library.GetSongsAsync(ct).ConfigureAwait(false);
         var byId = new Dictionary<long, Song>();
         foreach (var song in songs) byId.TryAdd(song.Id, song);
-        return _player.Restore(snapshot, byId);
+        if (!_player.Restore(snapshot, byId)) return false;
+        // What was just restored is what the file says (unless songs were dropped): Start need not write it again.
+        lock (_gate)
+        {
+            if (!_started && _player.Snapshot() is { } restored && restored.SamePlace(snapshot) && restored.PositionMs == snapshot.PositionMs)
+                _saved = restored;
+        }
+        return true;
     }
 
     /// <summary>Starts saving the session as the player changes.</summary>
