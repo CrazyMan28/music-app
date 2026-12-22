@@ -104,4 +104,46 @@ public class KeyRoutingTests
         Assert.True(KeyRouting.Handle(shortcuts, new KeyChord(ShortcutKey.Comma, KeyModifiers.Ctrl), FocusedControl.None));
         Assert.Equal([ShortcutAction.ToggleMiniPlayer, ShortcutAction.Settings], requested);
     }
+
+    [Fact]
+    public void Holding_Space_toggles_once()
+    {
+        var (player, shortcuts) = Create();
+        var space = new KeyChord(ShortcutKey.Space, KeyModifiers.None);
+        Assert.True(KeyRouting.Handle(shortcuts, space, FocusedControl.None));
+        Assert.True(KeyRouting.Handle(shortcuts, space, FocusedControl.None, isRepeat: true)); // swallowed
+        Assert.True(KeyRouting.Handle(shortcuts, space, FocusedControl.None, isRepeat: true));
+        Assert.Equal(["TogglePlayPause"], player.Calls);
+    }
+
+    [Fact]
+    public void Holding_a_seek_or_volume_key_repeats_it()
+    {
+        var (player, shortcuts) = Create();
+        player.Volume = 0.5;
+        var up = new KeyChord(ShortcutKey.Up, KeyModifiers.Ctrl);
+        KeyRouting.Handle(shortcuts, up, FocusedControl.None);
+        KeyRouting.Handle(shortcuts, up, FocusedControl.None, isRepeat: true);
+        Assert.Equal(0.7, player.Volume, 3);
+    }
+
+    [Fact]
+    public void A_repeated_key_left_to_the_focused_control_stays_with_it()
+    {
+        var (_, shortcuts) = Create();
+        Assert.False(KeyRouting.Handle(shortcuts, new KeyChord(ShortcutKey.Space, KeyModifiers.None), FocusedControl.Button, isRepeat: true));
+        Assert.False(KeyRouting.Handle(shortcuts, new KeyChord(ShortcutKey.Q, KeyModifiers.Ctrl), FocusedControl.None, isRepeat: true));
+    }
+
+    [Fact]
+    public void Holding_Ctrl_M_does_not_flicker_the_mini_player()
+    {
+        var (_, shortcuts) = Create();
+        var count = 0;
+        shortcuts.AppActionRequested += (_, _) => count++;
+        var chord = new KeyChord(ShortcutKey.M, KeyModifiers.Ctrl);
+        KeyRouting.Handle(shortcuts, chord, FocusedControl.None);
+        KeyRouting.Handle(shortcuts, chord, FocusedControl.None, isRepeat: true);
+        Assert.Equal(1, count);
+    }
 }
