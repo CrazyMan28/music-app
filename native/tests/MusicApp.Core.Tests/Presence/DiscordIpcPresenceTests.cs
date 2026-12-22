@@ -145,6 +145,7 @@ public sealed class DiscordIpcPresenceTests : IAsyncDisposable
         await p.ConnectAsync();
         await WaitFor(p, s => s.State == DiscordState.Connected);
         await p.SetActivityAsync(Song).WaitAsync(Wait);
+        for (var i = 0; i < 500 && _discord.Pongs.IsEmpty; i++) await Task.Delay(10); // the server reads it after replying
         Assert.Equal("{\"ping\":1}", Assert.Single(_discord.Pongs));
         Assert.Equal(DiscordState.Connected, p.Status.State);
     }
