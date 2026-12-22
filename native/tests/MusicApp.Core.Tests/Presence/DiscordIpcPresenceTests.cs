@@ -157,9 +157,12 @@ public sealed class DiscordIpcPresenceTests : IAsyncDisposable
         var p = Presence(replyTimeout: TimeSpan.FromMilliseconds(200));
         await p.ConnectAsync();
         await WaitFor(p, s => s.State == DiscordState.Connected);
+        var lost = new List<DiscordState>();
+        p.StatusChanged += (_, s) => { lock (lost) lost.Add(s.State); };
         _discord.Silent = true;
         await p.SetActivityAsync(Song).WaitAsync(Wait);
-        Assert.NotEqual(DiscordState.Connected, p.Status.State);
+        // The keeper may already have reconnected by now (the handshake still works): look at what happened.
+        lock (lost) Assert.Contains(lost, s => s != DiscordState.Connected);
         _discord.Silent = false;
         await WaitFor(p, s => s.State == DiscordState.Connected);
         Assert.True(_discord.Handshakes.Count >= 2);
