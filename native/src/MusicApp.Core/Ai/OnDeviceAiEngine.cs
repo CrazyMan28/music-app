@@ -325,7 +325,22 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
         if (_closing.IsCancellationRequested) return;
         _closing.Cancel();
         CancelIdle();
-        var freed = Task.Run(async () =>
+        // Wait on this thread, not a pool task: an idle engine (the usual case) frees its model before Dispose
+        // returns however busy the machine is. A running answer was just told to stop; it gets half a second.
+        if (_gate.Wait(CloseWait))
+        {
+            try
+            {
+                UnloadLocked();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+            return;
+        }
+        // Still stopping: free the model once the answer lets go.
+        _ = Task.Run(async () =>
         {
             await _gate.WaitAsync().ConfigureAwait(false);
             try
@@ -337,6 +352,5 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
                 _gate.Release();
             }
         });
-        freed.Wait(CloseWait);
     }
 }
