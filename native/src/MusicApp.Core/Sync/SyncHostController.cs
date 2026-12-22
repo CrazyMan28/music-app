@@ -213,7 +213,13 @@ public sealed class SyncHostController : IAsyncDisposable
         var firstRun = !File.Exists(Path.Combine(_hubDirectory, "hub.db"));
         var name = _hostName();
         var defaults = new HubConfig(_hubDirectory, name, HubKind.Pc, _defaultPort, BlobDirectoryOverride: _musicDirectory);
-        var config = HubHost.StoredConfig(_hubDirectory, defaults, c => c with { Name = name, BlobDirectoryOverride = _musicDirectory });
+        // The hub's audio store is this computer's music folder: deletes are left to this computer's own sync,
+        // and uploads into it are recorded as synced, not mistaken for edits made here.
+        Func<string, Func<PutResult>, Task<PutResult>>? commit = _connections is IHubFileGuard guard ? (n, c) => guard.CommitHubFileAsync(n, c) : null;
+        var config = HubHost.StoredConfig(_hubDirectory, defaults, c => c with
+        {
+            Name = name, BlobDirectoryOverride = _musicDirectory, BlobsAreLibraryFiles = true, CommitBlob = commit,
+        });
         try
         {
             return StartHub(config);

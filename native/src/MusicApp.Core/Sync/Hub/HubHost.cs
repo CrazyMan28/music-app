@@ -7,6 +7,10 @@ namespace MusicApp.Core.Sync.Hub;
 /// <param name="BlobDirectoryOverride">Where audio files live; a PC host points this at the app's own music folder.</param>
 /// <param name="PublicAddresses">Addresses for pairing links; null or empty means "work them out from the network".</param>
 /// <param name="DetectAddresses">How addresses are worked out (tests replace it); defaults to <see cref="NetworkAddresses.Detect"/>.</param>
+/// <param name="BlobsAreLibraryFiles">The audio store is a computer's music folder: a delete is left to that computer's own sync
+/// (which knows whether it holds a newer version), and <paramref name="CommitBlob"/> guards every upload into it.</param>
+/// <param name="CommitBlob">Runs an upload's final move into the audio store (name, the move); the computer hosting uses it so
+/// a file written by the hub is not mistaken for an edit on the computer.</param>
 public sealed record HubConfig(
     string DataDirectory,
     string Name,
@@ -15,7 +19,9 @@ public sealed record HubConfig(
     string BindHost = "0.0.0.0",
     string? BlobDirectoryOverride = null,
     IReadOnlyList<HubAddress>? PublicAddresses = null,
-    Func<int, IReadOnlyList<HubAddress>>? DetectAddresses = null)
+    Func<int, IReadOnlyList<HubAddress>>? DetectAddresses = null,
+    bool BlobsAreLibraryFiles = false,
+    Func<string, Func<PutResult>, Task<PutResult>>? CommitBlob = null)
 {
     public const int DefaultPort = 8443;
 
@@ -54,7 +60,11 @@ public sealed class HubHost : IDisposable
             Identity.Dispose();
             throw;
         }
-        _server = new HubServer(Store, Blobs, Identity, config.Kind, () => Config.Name, config.Port, config.BindHost, now, null, limits);
+        _server = new HubServer(Store, Blobs, Identity, config.Kind, () => Config.Name, config.Port, config.BindHost, now, null, limits)
+        {
+            DeleteBlobsOfDeletedSongs = !config.BlobsAreLibraryFiles,
+            CommitBlob = config.CommitBlob,
+        };
     }
 
     public HubConfig Config { get; }

@@ -91,6 +91,12 @@ public sealed class HubServer : IDisposable
         _pairingLimiter = pairingLimiter ?? new FailureRateLimiter(now: _now);
     }
 
+    /// <summary>Reclaim a song's audio when its delete is accepted (a relay); off where the audio store is someone's library.</summary>
+    internal bool DeleteBlobsOfDeletedSongs { get; init; } = true;
+
+    /// <summary>Runs an upload's final move into the audio store; null runs it directly.</summary>
+    internal Func<string, Func<PutResult>, Task<PutResult>>? CommitBlob { get; init; }
+
     /// <summary>The port actually bound (differs from the requested one when that was 0).</summary>
     public int BoundPort => ((IPEndPoint)(_listener ?? throw new InvalidOperationException("The hub is not running")).LocalEndpoint).Port;
 
@@ -461,8 +467,10 @@ public sealed class HubServer : IDisposable
             if (record.Type != RecordTypes.Song || results[i].Status != PushStatus.Accepted) continue;
             if (record.Deleted)
             {
-                // The song is gone everywhere; reclaim its audio, whatever its extension.
-                foreach (var name in BlobNamesForKey(record.Key)) _blobs.Delete(name);
+                // The song is gone everywhere; reclaim its audio, whatever its extension. Not from a computer's
+                // music folder: its own sync deletes the file when it applies the delete, unless it holds a newer version.
+                if (DeleteBlobsOfDeletedSongs)
+                    foreach (var name in BlobNamesForKey(record.Key)) _blobs.Delete(name);
                 continue;
             }
             SongAudio? audio;
@@ -555,7 +563,10 @@ public sealed class HubServer : IDisposable
             if (read == 0) break;
             if (!upload.Write(buffer, 0, read)) return HubResponse.Error(413, "too_large", "That file is larger than this hub accepts");
         }
-        return upload.Commit(sha, declared) switch
+        var committed = CommitBlob is { } guard
+            ? await guard(name, () => upload.Commit(sha, declared)).ConfigureAwait(false)
+            : upload.Commit(sha, declared);
+        return committed switch
         {
             PutResult.Stored => new HubResponse { Status = 204 },
             PutResult.HashMismatch => HubResponse.Error(422, "hash_mismatch", "The upload does not match its SHA-256"),
