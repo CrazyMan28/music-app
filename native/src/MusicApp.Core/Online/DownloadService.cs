@@ -20,6 +20,8 @@ public sealed class DownloadService : IDownloadService, IAsyncDisposable
     public const string BrowserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/89.0.4389.114 Safari/537.36";
     /// <summary>Attempts after the first, for a 5xx answer or a broken connection (YoutubeExplode: 5).</summary>
     public const int MaxRetries = 5;
+    /// <summary>A part file this old belongs to no running download: a crash left it.</summary>
+    public static readonly TimeSpan StalePartAge = TimeSpan.FromDays(1);
     /// <summary>How long <see cref="DisposeAsync"/> waits for cancelled downloads to stop.</summary>
     public static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(3);
 
@@ -56,6 +58,25 @@ public sealed class DownloadService : IDownloadService, IAsyncDisposable
         _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
         _slots = new SemaphoreSlim(maxConcurrent, maxConcurrent);
         _chunkSize = chunkSize;
+        DeleteStaleParts();
+    }
+
+    /// <summary>Removes part files a crash left in the music folder (a running download keeps its file fresh).</summary>
+    private void DeleteStaleParts()
+    {
+        try
+        {
+            if (!Directory.Exists(_paths.MusicDirectory)) return;
+            var cutoff = DateTime.UtcNow - StalePartAge;
+            foreach (var part in Directory.EnumerateFiles(_paths.MusicDirectory, "*.part"))
+            {
+                if (File.GetLastWriteTimeUtc(part) < cutoff) DeleteQuietly(part);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Tidying up is best effort.
+        }
     }
 
     public event EventHandler<DownloadProgress>? ProgressChanged;
