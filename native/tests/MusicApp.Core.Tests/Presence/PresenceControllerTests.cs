@@ -159,6 +159,33 @@ public sealed class PresenceControllerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AnUpdateLostToAQuickReconnectIsSentAgain()
+    {
+        Start();
+        await Settle();
+        _discord.LoseNextActivity = true;
+        _player.Current = At(One, 0);
+        await Settle();
+
+        Assert.Equal(["connect", "clear", "lost:Song One", "set:Song One:playing"], _discord.Log);
+    }
+
+    [Fact]
+    public async Task AReconnectBetweenTwoUpdatesResendsTheSong()
+    {
+        Start();
+        await Settle();
+        _player.Current = At(One, 0);
+        await _controller!.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10)); // sent; the next update must wait 1 s
+        // Discord drops and is back inside that window: the next update never sees it disconnected.
+        _discord.SetStatus(new DiscordStatus(DiscordState.Problem));
+        _discord.SetStatus(new DiscordStatus(DiscordState.Connected, "tester"));
+        await Settle();
+
+        Assert.Equal(["connect", "clear", "set:Song One:playing", "set:Song One:playing"], _discord.Log);
+    }
+
+    [Fact]
     public async Task ADiscordThatStartsLaterGetsTheSongOnceConnected()
     {
         _discord.ConnectSucceeds = false;

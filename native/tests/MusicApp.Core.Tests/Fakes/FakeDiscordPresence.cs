@@ -36,9 +36,20 @@ public sealed class FakeDiscordPresence : IDiscordPresence
         return Task.CompletedTask;
     }
 
+    /// <summary>The next SetActivity is lost: the connection drops under it and is back at once (a quick reconnect).</summary>
+    public volatile bool LoseNextActivity;
+
     public Task SetActivityAsync(ListeningActivity activity, CancellationToken ct = default)
     {
         if (Failing) throw new InvalidOperationException("Discord exploded");
+        if (LoseNextActivity)
+        {
+            LoseNextActivity = false;
+            Add($"lost:{activity.Title}");
+            SetStatus(new DiscordStatus(DiscordState.Problem, Message: "Lost the connection to Discord. Reconnecting…"));
+            SetStatus(new DiscordStatus(DiscordState.Connected, "tester"));
+            return Task.CompletedTask;
+        }
         Add($"set:{activity.Title}:{(activity.Paused ? "paused" : "playing")}");
         lock (_gate) Shown.Add(activity);
         return Task.CompletedTask;
