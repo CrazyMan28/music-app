@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Headers;
 using MusicApp.Core.Library;
 using MusicApp.Core.Platform;
 
@@ -10,7 +8,8 @@ namespace MusicApp.Core.Online;
 /// best audio-only stream goes to <c>&lt;MusicDirectory&gt;/&lt;videoId&gt;.&lt;ext&gt;</c>, a video already in the
 /// library is reused (and still added to the playlist), at most <see cref="DefaultMaxConcurrent"/> run at
 /// once. The file is written as <c>.part</c> and renamed when complete, so a crash or cancel never leaves a
-/// half song behind. Large streams are fetched in Range chunks (YouTube throttles one long request).
+/// half song behind. Streams are requested the way YoutubeExplode's own downloader does (MediaStream): range=
+/// query segments unless the URL says ratebypass=yes, its browser headers, retries for 5xx and broken connections.
 /// </summary>
 public sealed class DownloadService : IDownloadService, IAsyncDisposable
 {
@@ -18,7 +17,9 @@ public sealed class DownloadService : IDownloadService, IAsyncDisposable
     public const long DefaultChunkSize = 9_898_989;
     public const int DefaultMaxConcurrent = 3;
     /// <summary>The browser YoutubeExplode presents itself as (YoutubeHttpHandler); the stream URLs were resolved with it.</summary>
-    public const string BrowserUserAgent = "";
+    public const string BrowserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/89.0.4389.114 Safari/537.36";
+    /// <summary>Attempts after the first, for a 5xx answer or a broken connection (YoutubeExplode: 5).</summary>
+    public const int MaxRetries = 5;
     /// <summary>How long <see cref="DisposeAsync"/> waits for cancelled downloads to stop.</summary>
     public static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(3);
 
@@ -199,44 +200,96 @@ public sealed class DownloadService : IDownloadService, IAsyncDisposable
 
         if (total is null)
         {
-            using var response = await SendAsync(stream.Url, null, ct).ConfigureAwait(false);
+            using var response = await SendAsync(stream.Url, ct).ConfigureAwait(false);
             total = response.Content.Headers.ContentLength is > 0 and var length ? length : null;
             await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
             return;
         }
 
+        // Like YoutubeExplode's MediaStream: a stream YouTube doesn't throttle (ratebypass=yes) is one request,
+        // any other is fetched in segments, each asked for with a range= query parameter.
+        var segment = IsThrottled(stream.Url) ? _chunkSize : total.Value;
         while (written < total)
         {
-            var to = Math.Min(written + _chunkSize, total.Value) - 1;
-            using var response = await SendAsync(stream.Url, new RangeHeaderValue(written, to), ct).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.PartialContent)
-            {
-                // The server ignored the range and sent the whole file.
-                if (written > 0) throw new DownloadFailedException("Download failed: the server restarted the audio stream.");
-                file.SetLength(0);
-                await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
-                if (written < total) throw new DownloadFailedException("Download failed: the audio stream ended early.");
-                return;
-            }
             var before = written;
-            await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
+            var to = Math.Min(written + segment, total.Value) - 1;
+            for (var retries = MaxRetries; ; retries--)
+            {
+                try
+                {
+                    using var response = await SendAsync(SegmentUrl(stream.Url, written, to), ct).ConfigureAwait(false);
+                    await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
+                    break;
+                }
+                catch (Exception e) when (e is HttpRequestException or BrokenStreamException && retries > 0 && !ct.IsCancellationRequested)
+                {
+                    // The connection broke: ask again for the rest of this segment.
+                    if (written > to) break;
+                }
+                catch (BrokenStreamException e)
+                {
+                    throw new DownloadFailedException($"Download failed: {e.InnerException!.Message}", e.InnerException);
+                }
+            }
+            // A server that ignores range= sends the whole file: fine as the first answer, not later.
+            if (written > total) throw new DownloadFailedException("Download failed: the server restarted the audio stream.");
             if (written == before) throw new DownloadFailedException("Download failed: the audio stream ended early.");
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string url, RangeHeaderValue? range, CancellationToken ct)
+    /// <summary>YoutubeExplode's StreamInfoExtensions.IsThrottled.</summary>
+    private static bool IsThrottled(string url) =>
+        !string.Equals(QueryValue(url, "ratebypass"), "yes", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>YoutubeExplode's MediaStream.GetSegmentUrl: the stream URL with range=from-to.</summary>
+    private static string SegmentUrl(string url, long from, long to) => WithQuery(url, "range", $"{from}-{to}");
+
+    private static string? QueryValue(string url, string key)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Range = range;
-        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
+        var q = url.IndexOf('?');
+        if (q < 0) return null;
+        foreach (var pair in url[(q + 1)..].Split('&'))
         {
+            var eq = pair.IndexOf('=');
+            var name = Uri.UnescapeDataString(eq < 0 ? pair : pair[..eq]);
+            if (string.Equals(name, key, StringComparison.Ordinal)) return eq < 0 ? "" : Uri.UnescapeDataString(pair[(eq + 1)..]);
+        }
+        return null;
+    }
+
+    /// <summary>Sets <paramref name="key"/> to <paramref name="value"/> (YoutubeExplode's UrlEx.SetQueryParameter).</summary>
+    private static string WithQuery(string url, string key, string value)
+    {
+        var q = url.IndexOf('?');
+        var path = q < 0 ? url : url[..q];
+        var kept = q < 0 ? [] : url[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => !string.Equals(Uri.UnescapeDataString(p.Split('=')[0]), key, StringComparison.Ordinal));
+        return path + "?" + string.Join("&", kept.Append($"{Uri.EscapeDataString(key)}={Uri.EscapeDataString(value)}"));
+    }
+
+    /// <summary>
+    /// One GET with the headers YoutubeExplode's YoutubeHttpHandler adds (the stream URL was resolved by a
+    /// client presenting itself so), retrying a 5xx answer up to <see cref="MaxRetries"/> times like it does.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAsync(string url, CancellationToken ct)
+    {
+        if (QueryValue(url, "hl") is null) url = WithQuery(url, "hl", "en");
+        for (var retries = MaxRetries; ; retries--)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
+            request.Headers.TryAddWithoutValidation("Origin", $"{request.RequestUri!.Scheme}://{request.RequestUri.Host}");
+            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode) return response;
             var code = (int)response.StatusCode;
             response.Dispose();
+            if (code >= 500 && retries > 0) continue;
             throw new DownloadFailedException($"Download failed: HTTP {code} downloading audio stream");
         }
-        return response;
     }
+
+    /// <summary>The response body broke off (a reset connection), as opposed to a problem writing the file.</summary>
+    private sealed class BrokenStreamException(IOException inner) : Exception(inner.Message, inner);
 
     private static async Task<long> CopyAsync(HttpResponseMessage response, Stream file, Action<int> onWritten, CancellationToken ct)
     {
@@ -244,14 +297,22 @@ public sealed class DownloadService : IDownloadService, IAsyncDisposable
         await using var _ = body.ConfigureAwait(false);
         var buffer = new byte[81920];
         long copied = 0;
-        int read;
-        while ((read = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        while (true)
         {
+            int read;
+            try
+            {
+                read = await body.ReadAsync(buffer, ct).ConfigureAwait(false);
+            }
+            catch (IOException e)
+            {
+                throw new BrokenStreamException(e);
+            }
+            if (read == 0) return copied;
             await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             copied += read;
             onWritten(read);
         }
-        return copied;
     }
 
     private void Report(Job job, DownloadState state, double? fraction, string? error = null)
