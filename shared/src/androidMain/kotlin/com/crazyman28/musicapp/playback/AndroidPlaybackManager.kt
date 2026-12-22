@@ -39,12 +39,16 @@ private fun RepeatMode.toPlayerInt(): Int = when (this) {
 class AndroidPlaybackManager(
     private val context: Context,
     private val playlistRepository: PlaylistRepository,
+    /** Where playback was, so reopening the app (even after Android killed it) carries on from there. */
+    private val resumeStore: PlaybackResumeStore,
 ) : PlaybackManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
     private var positionTicker: Job? = null
 
     private var queueSongs: List<SongEntity> = emptyList()
+    private val queueLookup = QueueSongs { playlistRepository.allSongsOnce() }
+    private var queueSync: Job? = null
     private val durationsPersisted = mutableSetOf<Long>()
 
     private var pendingPlayRequest: (() -> Unit)? = null
@@ -53,8 +57,34 @@ class AndroidPlaybackManager(
     private val _state = MutableStateFlow(PlaybackUiState())
     override val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    private val resumeTracker = ResumeTracker(resumeStore)
+
     init {
         connect()
+        scope.launch { state.collect { resumeTracker.onState(it) } }
+    }
+
+    /**
+     * Puts back the queue and position from last time, paused, when the player starts out empty (the
+     * app was closed or killed). Nothing is prepared or played until the user presses play.
+     */
+    private fun restoreLastSession(c: MediaController) {
+        if (c.mediaItemCount > 0) return
+        val point = resumeStore.load() ?: return
+        scope.launch {
+            val restored = try {
+                point.restore(playlistRepository.allSongsOnce())
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't restore the last queue", e)
+                null
+            } ?: return@launch
+            // The user may have started something while the library loaded.
+            if (controller !== c || c.mediaItemCount > 0 || pendingPlayRequest != null) return@launch
+            queueSongs = restored.songs
+            c.setMediaItems(restored.songs.map { it.toMediaItem() }, restored.index, restored.positionMs)
+            _state.value = _state.value.copy(queue = restored.songs, currentIndex = restored.index)
+            syncFromController()
+        }
     }
 
     private fun connect() {
@@ -81,6 +111,8 @@ class AndroidPlaybackManager(
                     )
                 }
                 syncFromController()
+                syncQueueFromController() // the service may already hold items (a headset/car resume)
+                if (pendingPlayRequest == null) restoreLastSession(connected)
                 pendingPlayRequest?.invoke()
                 pendingPlayRequest = null
             },
@@ -192,12 +224,43 @@ class AndroidPlaybackManager(
         scope.launch { playlistRepository.updateSongDuration(songId, durationMs) }
     }
 
+    private fun mediaIds(c: MediaController): List<String> = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+
+    /**
+     * Mirrors the player's items into [queueSongs] and the state. Items this process didn't queue
+     * itself (the service filled the player on a headset or car "resume" of a killed app) are looked
+     * up in the library, so the queue screen, the resume point and Discord's button still work.
+     */
     private fun syncQueueFromController() {
         val c = controller ?: return
+        val ids = mediaIds(c)
         val byId = queueSongs.associateBy { it.id.toString() }
-        val ordered = (0 until c.mediaItemCount).mapNotNull { byId[c.getMediaItemAt(it).mediaId] }
-        queueSongs = ordered
-        _state.value = _state.value.copy(queue = ordered, currentIndex = c.currentMediaItemIndex)
+        if (ids.all { it in byId }) {
+            applyQueue(c, ids.mapNotNull { byId[it] })
+            return
+        }
+        queueSync?.cancel()
+        queueSync = scope.launch {
+            val songs = try {
+                queueLookup.resolve(ids, queueSongs)
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't look up the queued songs", e)
+                return@launch
+            }
+            // A newer change will sync again by itself.
+            if (controller !== c || mediaIds(c) != ids) return@launch
+            applyQueue(c, songs)
+        }
+    }
+
+    private fun applyQueue(c: MediaController, songs: List<SongEntity>) {
+        queueSongs = songs
+        val id = _state.value.songId
+        _state.value = _state.value.copy(
+            queue = songs,
+            currentIndex = c.currentMediaItemIndex,
+            artworkUrl = _state.value.artworkUrl ?: artworkFor(id),
+        )
     }
 
     override fun playSong(songs: List<SongEntity>, startIndex: Int) {
@@ -271,7 +334,18 @@ class AndroidPlaybackManager(
 
     override fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else c.play()
+        if (c.isPlaying) {
+            c.pause()
+            return
+        }
+        // A restored queue is not prepared until the user asks for it.
+        if (c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0) c.prepare()
+        c.play()
+    }
+
+    override fun pause() {
+        // playWhenReady = false: also holds back a song that is still buffering.
+        controller?.pause()
     }
 
     override fun seekTo(positionMs: Long) {
@@ -314,6 +388,7 @@ class AndroidPlaybackManager(
         c.stop()
         c.clearMediaItems()
         queueSongs = emptyList()
+        resumeTracker.stopped()
         _state.value = _state.value.copy(
             songId = null,
             queue = emptyList(),
@@ -324,23 +399,25 @@ class AndroidPlaybackManager(
         )
     }
 
-    private fun SongEntity.toMediaItem(): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(id.toString())
-            .setUri(localUri.toPlayableUri())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setArtworkUri(thumbnailUrl?.let(Uri::parse))
-                    .build(),
-            )
-            .build()
-
     private companion object {
         const val TAG = "PlaybackManager"
     }
 }
+
+/** The player's item for a song: its file, and the title/artist/cover the notification, lock screen,
+ * Bluetooth (AVRCP) and the car show. */
+internal fun SongEntity.toMediaItem(): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(id.toString())
+        .setUri(localUri.toPlayableUri())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(thumbnailUrl?.let(Uri::parse))
+                .build(),
+        )
+        .build()
 
 private fun String.toPlayableUri(): Uri =
     if (startsWith("file:")) Uri.fromFile(File(Uri.parse(this).path ?: removePrefix("file:"))) else Uri.parse(this)

@@ -4,6 +4,9 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:helpers="using:MusicApp.WinUI.Helpers"
+    xmlns:shell="using:MusicApp.Presentation.Shell"
+    xmlns:presentation="using:MusicApp.Presentation"
     NavigationCacheMode="Required">
 
     <!-- Windows 11 Settings layout: section headings and setting cards, every change saved at once. -->
@@ -32,6 +35,19 @@
                 </ComboBox>
             </toolkit:SettingsCard>
 
+            <!-- AI -->
+            <TextBlock Text="AI" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsCard
+                Header="AI settings"
+                Description="Mistral, OpenRouter, a local server or a model on this PC: who answers Ask AI, and their keys."
+                IsClickEnabled="True"
+                Click="OnOpenAiSettings"
+                AutomationProperties.AutomationId="OpenAiSettingsCard">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE945;" />
+                </toolkit:SettingsCard.HeaderIcon>
+            </toolkit:SettingsCard>
+
             <!-- Playback -->
             <TextBlock Text="Playback" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
             <toolkit:SettingsCard Header="Pause when another app plays sound" Description="For example a video in your browser or a call. Press play again whenever you like.">
@@ -43,6 +59,144 @@
                     AutomationProperties.Name="Pause when another app plays sound"
                     AutomationProperties.AutomationId="PauseWhenOtherAppPlaysToggle" />
             </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Resume where I left off" Description="When MusicApp opens, the last queue is ready, paused at the same spot.">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE81C;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ToggleSwitch
+                    IsOn="{x:Bind ViewModel.ResumePlaybackOnStart, Mode=TwoWay}"
+                    AutomationProperties.Name="Resume where I left off"
+                    AutomationProperties.AutomationId="ResumePlaybackToggle" />
+            </toolkit:SettingsCard>
+            <toolkit:SettingsExpander
+                Header="Pause when headphones are unplugged"
+                Description="Also when Bluetooth headphones disconnect, so the music never plays out loud by surprise."
+                IsExpanded="True"
+                AutomationProperties.AutomationId="HeadphonesExpander">
+                <toolkit:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE7F6;" />
+                </toolkit:SettingsExpander.HeaderIcon>
+                <ToggleSwitch
+                    IsOn="{x:Bind ViewModel.PauseWhenHeadphonesUnplugged, Mode=TwoWay}"
+                    AutomationProperties.Name="Pause when headphones are unplugged"
+                    AutomationProperties.AutomationId="PauseWhenHeadphonesUnpluggedToggle" />
+                <toolkit:SettingsExpander.Items>
+                    <toolkit:SettingsCard Header="Resume when they're reconnected" Description="Only if unplugging paused the music and you haven't pressed play since." IsEnabled="{x:Bind ViewModel.CanResumeWhenHeadphonesReconnect, Mode=OneWay}">
+                        <ToggleSwitch
+                            IsOn="{x:Bind ViewModel.ResumeWhenHeadphonesReconnect, Mode=TwoWay}"
+                            AutomationProperties.Name="Resume when they're reconnected"
+                            AutomationProperties.AutomationId="ResumeWhenHeadphonesReconnectToggle" />
+                    </toolkit:SettingsCard>
+                    <toolkit:SettingsCard Header="Reconnected within" IsEnabled="{x:Bind ViewModel.CanResumeWhenHeadphonesReconnect, Mode=OneWay}">
+                        <ComboBox
+                            MinWidth="160"
+                            ItemsSource="{x:Bind ViewModel.ReconnectWindowChoices}"
+                            SelectedIndex="{x:Bind ViewModel.ReconnectWindowIndex, Mode=TwoWay}"
+                            AutomationProperties.Name="Reconnected within"
+                            AutomationProperties.AutomationId="ReconnectWindowComboBox">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="presentation:ReconnectWindowChoice">
+                                    <TextBlock Text="{x:Bind Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </toolkit:SettingsCard>
+                </toolkit:SettingsExpander.Items>
+            </toolkit:SettingsExpander>
+            <toolkit:SettingsCard Header="Normalize volume" Description="Plays every song at a similar loudness, using its ReplayGain tags.">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE9E9;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ToggleSwitch
+                    IsOn="{x:Bind ViewModel.NormalizeVolume, Mode=TwoWay}"
+                    AutomationProperties.Name="Normalize volume"
+                    AutomationProperties.AutomationId="NormalizeVolumeToggle" />
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard
+                Header="Crossfade"
+                Description="Fades the end of one song into the next."
+                Visibility="{x:Bind helpers:Bind.Visible(ViewModel.CrossfadeSupported)}"
+                AutomationProperties.AutomationId="CrossfadeCard">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8CB;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{x:Bind ViewModel.CrossfadeText, Mode=OneWay}" VerticalAlignment="Center" MinWidth="32" />
+                    <Slider
+                        Width="200"
+                        Minimum="0"
+                        Maximum="12"
+                        StepFrequency="1"
+                        Value="{x:Bind helpers:Bind.ToDouble(ViewModel.CrossfadeSeconds), BindBack=SetCrossfade, Mode=TwoWay}"
+                        AutomationProperties.Name="Crossfade seconds"
+                        AutomationProperties.AutomationId="CrossfadeSlider" />
+                </StackPanel>
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Sleep timer" Description="{x:Bind SleepTimer.StatusText, Mode=OneWay}" AutomationProperties.AutomationId="SleepTimerCard">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE708;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox
+                        x:Name="SleepTimerChoice"
+                        MinWidth="160"
+                        PlaceholderText="Stop music in…"
+                        SelectionChanged="OnSleepTimerChoiceChanged"
+                        AutomationProperties.Name="Stop the music after"
+                        AutomationProperties.AutomationId="SleepTimerComboBox" />
+                    <Button
+                        Content="Turn off"
+                        Command="{x:Bind SleepTimer.CancelCommand}"
+                        AutomationProperties.AutomationId="SleepTimerCancelButton" />
+                </StackPanel>
+            </toolkit:SettingsCard>
+
+            <!-- Window -->
+            <TextBlock Text="Window" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsCard Header="Close button minimizes to the notification area" Description="The music keeps playing; open MusicApp again from its icon next to the clock. Quit from the icon's menu.">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE737;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ToggleSwitch
+                    IsOn="{x:Bind ViewModel.CloseToTray, Mode=TwoWay}"
+                    AutomationProperties.Name="Close button minimizes to the notification area"
+                    AutomationProperties.AutomationId="CloseToTrayToggle" />
+            </toolkit:SettingsCard>
+
+            <!-- Keyboard shortcuts -->
+            <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsExpander
+                Header="Keyboard shortcuts"
+                Description="Work anywhere in MusicApp and the mini player. Keys without Ctrl or Alt are left alone while you type."
+                AutomationProperties.AutomationId="ShortcutsExpander">
+                <toolkit:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE765;" />
+                </toolkit:SettingsExpander.HeaderIcon>
+                <toolkit:SettingsExpander.ItemsHeader>
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.Shortcuts}" Padding="58,8,44,12" AutomationProperties.AutomationId="ShortcutList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="shell:ShortcutRow">
+                                <Grid Padding="0,6" ColumnSpacing="16" AutomationProperties.Name="{x:Bind helpers:Bind.ShortcutName(Label, Keys)}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind Label}" VerticalAlignment="Center" />
+                                    <Border
+                                        Grid.Column="1"
+                                        Padding="8,2"
+                                        CornerRadius="4"
+                                        BorderThickness="1"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                        Background="{ThemeResource ControlFillColorDefaultBrush}">
+                                        <TextBlock Text="{x:Bind Keys}" Style="{StaticResource CaptionTextBlockStyle}" FontFamily="Cascadia Mono, Consolas" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </toolkit:SettingsExpander.ItemsHeader>
+            </toolkit:SettingsExpander>
 
             <!-- Discord -->
             <TextBlock Text="Discord" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
@@ -59,6 +213,52 @@
                     AutomationProperties.Name="Share what I'm listening to on Discord"
                     AutomationProperties.AutomationId="ShareOnDiscordToggle" />
                 <toolkit:SettingsExpander.Items>
+                    <toolkit:SettingsCard Header="How your profile shows it" AutomationProperties.AutomationId="DiscordPreviewCard">
+                        <toolkit:SettingsCard.Description>
+                            <Grid
+                                Margin="0,8,0,0"
+                                Padding="12"
+                                ColumnSpacing="12"
+                                CornerRadius="8"
+                                MaxWidth="420"
+                                HorizontalAlignment="Left"
+                                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                AutomationProperties.Name="{x:Bind ViewModel.DiscordPreviewText, Mode=OneWay}"
+                                AutomationProperties.AutomationId="DiscordPreview">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="64" Height="64" CornerRadius="6" VerticalAlignment="Top" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                                    <Grid>
+                                        <Image Source="ms-appx:///Assets/AppIcon-64.png" Stretch="Uniform" Margin="10" />
+                                        <Image Source="{x:Bind helpers:Bind.Image(ViewModel.DiscordPreviewArtworkUrl), Mode=OneWay}" Stretch="UniformToFill" />
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock
+                                        Text="{x:Bind helpers:Bind.PreviewHeading(ViewModel.HasDiscordPreview, ViewModel.DiscordPreviewHeading, ViewModel.DiscordPreviewText), Mode=OneWay}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        TextWrapping="Wrap"
+                                        AutomationProperties.AutomationId="DiscordPreviewText" />
+                                    <TextBlock Text="{x:Bind ViewModel.DiscordPreviewTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind ViewModel.DiscordPreviewState, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                    <Border
+                                        Margin="0,6,0,0"
+                                        Padding="10,4"
+                                        CornerRadius="4"
+                                        HorizontalAlignment="Left"
+                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                        Visibility="{x:Bind helpers:Bind.Visible(ViewModel.HasDiscordPreviewButton), Mode=OneWay}">
+                                        <TextBlock Text="{x:Bind helpers:Bind.Text(ViewModel.DiscordPreviewButton), Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                        </toolkit:SettingsCard.Description>
+                    </toolkit:SettingsCard>
                     <toolkit:SettingsCard Header="Status">
                         <toolkit:SettingsCard.Description>
                             <TextBlock

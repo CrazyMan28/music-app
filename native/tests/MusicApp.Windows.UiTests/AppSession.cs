@@ -77,6 +77,8 @@ public sealed class AppSession : IDisposable
         {
             var element = Find(root, automationId);
             if (element is not null && !IsOffscreen(element)) return element;
+            // Pages keep their scroll position: an element scrolled out of view by an earlier test is brought back.
+            if (element is not null && TryScrollIntoView(element) && !IsOffscreen(element)) return element;
             if (clock.Elapsed > timeout)
             {
                 var found = element is null ? "not in the UI Automation tree" : "in the tree but off screen";
@@ -85,6 +87,32 @@ public sealed class AppSession : IDisposable
                     SaveDiagnostics($"waitfor-{automationId}"));
             }
             Thread.Sleep(PollInterval);
+        }
+    }
+
+    private static bool TryScrollIntoView(AutomationElement element)
+    {
+        try
+        {
+            if (element.Patterns.ScrollItem.IsSupported)
+            {
+                element.Patterns.ScrollItem.Pattern.ScrollIntoView();
+                return true;
+            }
+            // Plain text has no ScrollItem: scroll the nearest scrollable ancestor back to the top.
+            for (var parent = element.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (!parent.Patterns.Scroll.IsSupported) continue;
+                var scroll = parent.Patterns.Scroll.Pattern;
+                if (!scroll.VerticallyScrollable.Value || scroll.VerticalScrollPercent.Value <= 0) return false;
+                scroll.SetScrollPercent(-1, 0); // -1: leave the horizontal position as it is
+                return true;
+            }
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
@@ -141,6 +169,15 @@ public sealed class AppSession : IDisposable
             var tree = new StringBuilder();
             var count = 0;
             DumpTree(Window, 0, tree, ref count);
+            // The app's other windows (the mini player) too.
+            if (_app is not null && _automation is not null)
+            {
+                foreach (var other in _app.GetAllTopLevelWindows(_automation))
+                {
+                    if (other.Properties.NativeWindowHandle.ValueOrDefault == Window.Properties.NativeWindowHandle.ValueOrDefault) continue;
+                    DumpTree(other, 0, tree, ref count);
+                }
+            }
             File.WriteAllText(prefix + "-uia-tree.txt", tree.ToString());
             report.AppendLine($"UI Automation tree ({count} elements): {prefix}-uia-tree.txt");
             // Also in the test output, so the CI log alone shows it.
@@ -208,6 +245,171 @@ public sealed class AppSession : IDisposable
 
     private static string Sanitize(string label) =>
         string.Concat(label.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+
+    /// <summary>Polls until the element is in the UI Automation tree, on screen or scrolled out of view.</summary>
+    public AutomationElement WaitForInTree(string automationId, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            if (Find(Window, automationId) is { } element) return element;
+            if (clock.Elapsed > timeout)
+            {
+                throw new TimeoutException($"'{automationId}' is not in the UI Automation tree after {timeout.TotalMilliseconds:0} ms.{Environment.NewLine}" +
+                    SaveDiagnostics($"tree-{automationId}"));
+            }
+            Thread.Sleep(PollInterval);
+        }
+    }
+
+    /// <summary>
+    /// Opens a collapsed SettingsExpander: WinUI only creates an expander's rows once it is opened, so they are
+    /// not in the UI Automation tree before that.
+    /// </summary>
+    public void Expand(string expanderAutomationId, TimeSpan timeout)
+    {
+        var expander = WaitForInTree(expanderAutomationId, timeout);
+        // Below the fold the expander is clipped (empty bounds) and ignores Expand: bring it on screen first.
+        if (expander.Patterns.ScrollItem.IsSupported) expander.Patterns.ScrollItem.Pattern.ScrollIntoView();
+        var inner = expander.FindFirstDescendant(cf => cf.ByClassName("Microsoft.UI.Xaml.Controls.Expander"));
+        var clock = Stopwatch.StartNew();
+        foreach (var target in new[] { inner, expander })
+        {
+            if (target is null) continue;
+            if (target.Patterns.ScrollItem.IsSupported) target.Patterns.ScrollItem.Pattern.ScrollIntoView();
+            if (!target.Patterns.ExpandCollapse.IsSupported) continue;
+            var pattern = target.Patterns.ExpandCollapse.Pattern;
+            if (pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded) pattern.Expand();
+            while (clock.Elapsed < timeout && pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded) Thread.Sleep(PollInterval);
+            if (pattern.ExpandCollapseState.Value == ExpandCollapseState.Expanded) return;
+        }
+        throw new InvalidOperationException($"'{expanderAutomationId}' did not open.{Environment.NewLine}{SaveDiagnostics($"expand-{expanderAutomationId}")}");
+    }
+
+    /// <summary>
+    /// Polls every top-level window of the app for an element: a WinUI window's content sits in a child
+    /// window that UI Automation does not always list under the top-level window found by title.
+    /// </summary>
+    public AutomationElement? WaitForInAnyWindow(string automationId, TimeSpan timeout)
+    {
+        if (_app is null || _automation is null) return null;
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                foreach (var window in _app.GetAllTopLevelWindows(_automation))
+                {
+                    if (window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is { } found) return found;
+                }
+                var desktop = _automation.GetDesktop();
+                if (desktop.FindFirstChild(cf => cf.ByProcessId(_app.ProcessId).And(cf.ByName("MusicApp mini player"))) is { } mini &&
+                    mini.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is { } inMini)
+                {
+                    return inMini;
+                }
+            }
+            catch (Exception)
+            {
+                // The window list changed while it was read: look again.
+            }
+            if (clock.Elapsed > timeout) return null;
+            Thread.Sleep(100);
+        }
+    }
+
+    /// <summary>
+    /// Presses a button-like element. A clickable SettingsCard reports the Invoke pattern but its peer can throw
+    /// when asked (InvalidCastException in CI), so fall back to scrolling it into view and clicking it.
+    /// </summary>
+    public static void Press(AutomationElement element)
+    {
+        try
+        {
+            if (element.Patterns.Invoke.IsSupported)
+            {
+                element.Patterns.Invoke.Pattern.Invoke();
+                return;
+            }
+        }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException)
+        {
+            // Fall through to a real click.
+        }
+        if (element.Patterns.ScrollItem.IsSupported) element.Patterns.ScrollItem.Pattern.ScrollIntoView();
+        element.Click();
+    }
+
+    /// <summary>Polls for a descendant of <paramref name="root"/> (a just-opened window fills in its content a moment later).</summary>
+    public static AutomationElement? WaitForDescendant(AutomationElement root, string automationId, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                if (root.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is { } found) return found;
+            }
+            catch (Exception)
+            {
+                // The tree changed while it was read: look again.
+            }
+            if (clock.Elapsed > timeout) return null;
+            Thread.Sleep(100);
+        }
+    }
+
+    /// <summary>Another top-level window of the app (the mini player), or null if none with that title shows within the timeout.</summary>
+    public Window? WaitForTopLevelWindow(string title, TimeSpan timeout)
+    {
+        if (_app is null || _automation is null) return null;
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            try
+            {
+                var window = _app.GetAllTopLevelWindows(_automation).FirstOrDefault(w => w.Title == title && !IsOffscreen(w));
+                if (window is not null) return window;
+            }
+            catch (Exception)
+            {
+                // The window list changed while it was read: look again.
+            }
+            Thread.Sleep(100);
+        }
+        return null;
+    }
+
+    /// <summary>True once no visible top-level window has <paramref name="title"/>.</summary>
+    public bool WaitForTopLevelWindowGone(string title, TimeSpan timeout)
+    {
+        if (_app is null || _automation is null) return true;
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            try
+            {
+                if (!_app.GetAllTopLevelWindows(_automation).Any(w => w.Title == title && !IsOffscreen(w))) return true;
+            }
+            catch (Exception)
+            {
+            }
+            Thread.Sleep(100);
+        }
+        return false;
+    }
+
+    /// <summary>Waits for a line of the app's log containing <paramref name="text"/>, written after <paramref name="skipLines"/>.</summary>
+    public bool WaitForLog(string text, int skipLines, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            if (ReadAppLog().Skip(skipLines).Any(l => l.Contains(text, StringComparison.Ordinal))) return true;
+            Thread.Sleep(50);
+        }
+        return false;
+    }
 
     /// <summary>Selects a navigation pane entry the way a click would, without moving the mouse.</summary>
     public void Navigate(string navItemAutomationId)

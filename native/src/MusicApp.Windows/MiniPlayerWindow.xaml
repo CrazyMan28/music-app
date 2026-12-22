@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="MusicApp.WinUI.MiniPlayerWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:MusicApp.WinUI.Helpers"
+    Title="MusicApp mini player">
+
+    <!--
+        A small always-on-top player: cover, song, transport, seek, like, "open MusicApp" and close.
+        Dragged by the song's title area (the window has no title bar of its own).
+    -->
+    <Grid
+        x:Name="RootGrid"
+        Padding="12"
+        ColumnSpacing="12"
+        AutomationProperties.AutomationId="MiniPlayerRoot">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border
+            Width="96"
+            Height="96"
+            CornerRadius="6"
+            VerticalAlignment="Center"
+            Background="{ThemeResource ControlFillColorSecondaryBrush}">
+            <Grid>
+                <FontIcon Glyph="&#xE8D6;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                <Image Source="{x:Bind helpers:Bind.Image(ViewModel.ArtworkUrl), Mode=OneWay}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Column="1" RowSpacing="0" VerticalAlignment="Center">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Title row: the drag area, then "open MusicApp" and close. -->
+            <Grid ColumnSpacing="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="DragArea" Background="Transparent" VerticalAlignment="Center">
+                    <TextBlock
+                        Text="{x:Bind helpers:Bind.MiniTitle(ViewModel.HasSong, ViewModel.Title), Mode=OneWay}"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        MaxLines="1"
+                        AutomationProperties.AutomationId="MiniPlayerTitle" />
+                    <TextBlock
+                        Text="{x:Bind ViewModel.Artist, Mode=OneWay}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextTrimming="CharacterEllipsis"
+                        MaxLines="1"
+                        AutomationProperties.AutomationId="MiniPlayerArtist" />
+                </StackPanel>
+                <Button
+                    Grid.Column="1"
+                    Style="{StaticResource IconButtonStyle}"
+                    Width="32"
+                    Height="32"
+                    CornerRadius="4"
+                    Click="OnOpenFullClick"
+                    ToolTipService.ToolTip="Open MusicApp"
+                    AutomationProperties.Name="Open MusicApp"
+                    AutomationProperties.AutomationId="MiniPlayerOpenFull">
+                    <FontIcon FontSize="14" Glyph="&#xE8A7;" />
+                </Button>
+                <Button
+                    Grid.Column="2"
+                    Style="{StaticResource IconButtonStyle}"
+                    Width="32"
+                    Height="32"
+                    CornerRadius="4"
+                    Click="OnCloseClick"
+                    ToolTipService.ToolTip="Close the mini player"
+                    AutomationProperties.Name="Close the mini player"
+                    AutomationProperties.AutomationId="MiniPlayerClose">
+                    <FontIcon FontSize="14" Glyph="&#xE711;" />
+                </Button>
+            </Grid>
+
+            <!-- Transport -->
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" Margin="0,2,0,0">
+                <Button
+                    Style="{StaticResource IconButtonStyle}"
+                    Width="36"
+                    Height="36"
+                    IsEnabled="{x:Bind ViewModel.HasSong, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.ToggleLikeCommand}"
+                    ToolTipService.ToolTip="{x:Bind helpers:Bind.LikeLabel(ViewModel.IsLiked), Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind helpers:Bind.LikeLabel(ViewModel.IsLiked), Mode=OneWay}"
+                    AutomationProperties.AutomationId="MiniPlayerLike">
+                    <FontIcon FontSize="14" Glyph="{x:Bind helpers:Bind.HeartGlyph(ViewModel.IsLiked), Mode=OneWay}" />
+                </Button>
+                <Button
+                    Style="{StaticResource IconButtonStyle}"
+                    Width="36"
+                    Height="36"
+                    Command="{x:Bind ViewModel.PreviousCommand}"
+                    ToolTipService.ToolTip="Previous"
+                    AutomationProperties.Name="Previous"
+                    AutomationProperties.AutomationId="MiniPlayerPrevious">
+                    <FontIcon FontSize="14" Glyph="&#xE892;" />
+                </Button>
+                <Button
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    CornerRadius="18"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Command="{x:Bind ViewModel.PlayPauseCommand}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                    AutomationProperties.AutomationId="MiniPlayerPlayPause">
+                    <FontIcon FontSize="14" Glyph="{x:Bind helpers:Bind.PlayPauseGlyph(ViewModel.IsPlaying), Mode=OneWay}" />
+                </Button>
+                <Button
+                    Style="{StaticResource IconButtonStyle}"
+                    Width="36"
+                    Height="36"
+                    Command="{x:Bind ViewModel.NextCommand}"
+                    ToolTipService.ToolTip="Next"
+                    AutomationProperties.Name="Next"
+                    AutomationProperties.AutomationId="MiniPlayerNext">
+                    <FontIcon FontSize="14" Glyph="&#xE893;" />
+                </Button>
+                <Button
+                    Style="{StaticResource IconButtonStyle}"
+                    Width="36"
+                    Height="36"
+                    Command="{x:Bind ViewModel.ToggleMuteCommand}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.MuteLabel, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind ViewModel.MuteLabel, Mode=OneWay}"
+                    AutomationProperties.AutomationId="MiniPlayerMute">
+                    <FontIcon FontSize="14" Glyph="{x:Bind helpers:Bind.VolumeGlyph(ViewModel.Volume), Mode=OneWay}" />
+                </Button>
+            </StackPanel>
+
+            <!-- Seek -->
+            <Slider
+                x:Name="SeekSlider"
+                Grid.Row="2"
+                Minimum="0"
+                Maximum="{x:Bind helpers:Bind.SliderMax(ViewModel.DurationSeconds), Mode=OneWay}"
+                Value="{x:Bind ViewModel.PositionSeconds, Mode=OneWay}"
+                StepFrequency="1"
+                SmallChange="5"
+                LargeChange="15"
+                IsEnabled="{x:Bind ViewModel.HasSong, Mode=OneWay}"
+                IsThumbToolTipEnabled="True"
+                ThumbToolTipValueConverter="{StaticResource TimeTextConverter}"
+                ValueChanged="OnSeekValueChanged"
+                AutomationProperties.Name="Seek"
+                AutomationProperties.AutomationId="MiniPlayerSeek" />
+        </Grid>
+    </Grid>
+</Window>

@@ -176,6 +176,31 @@ class AndroidDiscordTransportTest {
     }
 
     @Test
+    fun `an update Discord turned down is reported, so the controller sends it again`() = runBlocking {
+        val bridge = FakeBridge(rejectPresence = true)
+        val t = transport(bridge)
+        t.connect(interactive = true)
+
+        val failure = runCatching { t.setActivity(activity) }.exceptionOrNull()
+
+        assertTrue("a silently dropped update would never be retried: $failure", failure is PresenceUpdateRejected && failure.retryable)
+        assertTrue("the connection itself is fine", t.status.value is DiscordStatus.Connected)
+        bridge.rejectPresence = false
+        t.setActivity(activity) // and it goes through once Discord takes it
+    }
+
+    @Test
+    fun `an update Discord refuses for good is reported as not worth retrying`() = runBlocking {
+        val bridge = FakeBridge(rejectPresence = true, rejectionRetryable = false)
+        val t = transport(bridge)
+        t.connect(interactive = true)
+
+        val failure = runCatching { t.setActivity(activity) }.exceptionOrNull()
+
+        assertTrue("$failure", failure is PresenceUpdateRejected && !failure.retryable)
+    }
+
+    @Test
     fun `losing the connection is reported`() = runBlocking {
         val bridge = FakeBridge()
         val t = transport(bridge, retryMs = 60_000)
@@ -206,6 +231,10 @@ class AndroidDiscordTransportTest {
         private val holdAuthorize: Boolean = false,
         private val refreshFails: Boolean = false,
         var refreshOffline: Boolean = false,
+        /** Discord turns presence updates down, like it does over its rate limit. */
+        var rejectPresence: Boolean = false,
+        /** Whether Discord says trying the rejected update again may work. */
+        var rejectionRetryable: Boolean = true,
     ) : DiscordBridge {
         val calls = mutableListOf<String>()
         val presences = mutableListOf<ListeningActivity>()
@@ -296,7 +325,7 @@ class AndroidDiscordTransportTest {
 
         override fun updateRichPresence(activity: ListeningActivity, done: (Result<Unit>) -> Unit) {
             presences += activity
-            later { done(Result.success(Unit)) }
+            later { done(if (rejectPresence) Result.failure(DiscordBridgeException("rejected", retryable = rejectionRetryable)) else Result.success(Unit)) }
         }
 
         override fun clearRichPresence() {

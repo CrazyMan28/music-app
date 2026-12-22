@@ -26,8 +26,8 @@ check_metainfo_release() {
 # Debian/Ubuntu dependencies. GTK and libadwaita by package name and minimum version (AdwAboutDialog
 # and AdwAlertDialog need libadwaita 1.5); the .NET runtime is bundled, it needs only libc, libstdc++
 # and OpenSSL (t64 names on Ubuntu 24.04+, plain names on Debian 12). Audio is GStreamer.
-DEB_DEPENDS="libc6, libgcc-s1, libstdc++6, libssl3t64 | libssl3, ca-certificates, libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5), libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav, adwaita-icon-theme"
-DEB_RECOMMENDS="gstreamer1.0-pipewire | gstreamer1.0-pulseaudio, xdg-utils"
+DEB_DEPENDS="libc6, libgcc-s1, libstdc++6, libssl3t64 | libssl3, ca-certificates, libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.5), libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav, adwaita-icon-theme, libgomp1"
+DEB_RECOMMENDS="gstreamer1.0-pipewire | gstreamer1.0-pulseaudio, xdg-utils, pulseaudio-utils"
 
 # The DEBIAN/control file. Package name "musicapp", like the old app's, so installing upgrades it in place.
 deb_control() {
@@ -119,4 +119,34 @@ log_errors() {
   local file="${1:?}"
   [ -f "$file" ] || return 0
   grep ' ERROR ' "$file" || true
+}
+
+# Prints the platforms under runtimes/ other than <rid>, one per line: from a publish folder, or with
+# "-" from a file listing on stdin (dpkg-deb -c, tar t). Nothing printed: only <rid>'s natives ship.
+other_runtimes() {
+  local src=$1 rid=$2
+  if [ "$src" = "-" ]; then
+    grep -o 'runtimes/[^/]*/' | sed 's|runtimes/||; s|/$||' | sort -u | grep -vx "$rid" || true
+  elif [ -d "$src/runtimes" ]; then
+    find "$src/runtimes" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | grep -vx "$rid" || true
+  fi
+}
+
+# Makes <dir> ready for the packages: creates it, removes this script's own earlier packages, and refuses
+# (exit 1) a folder holding anything else, so nothing unrelated gets mixed into or shipped with a release.
+prepare_output_dir() {
+  local dir=$1 f others=()
+  mkdir -p "$dir" || return 1
+  for f in "$dir"/* "$dir"/.[!.]*; do
+    [ -e "$f" ] || continue
+    case "${f##*/}" in
+      musicapp_*_amd64.deb | musicapp-*-1.x86_64.rpm | MusicApp-*-linux-x64.tar.gz) ;;
+      *) others+=("${f##*/}") ;;
+    esac
+  done
+  if [ ${#others[@]} -gt 0 ]; then
+    echo "build-packages: $dir holds other files (${others[*]}); use an empty folder" >&2
+    return 1
+  fi
+  rm -f "$dir"/musicapp_*_amd64.deb "$dir"/musicapp-*-1.x86_64.rpm "$dir"/MusicApp-*-linux-x64.tar.gz
 }

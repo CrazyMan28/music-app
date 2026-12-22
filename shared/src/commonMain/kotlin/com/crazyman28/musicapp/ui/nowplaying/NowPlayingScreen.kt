@@ -95,6 +95,7 @@ import com.crazyman28.musicapp.playback.RepeatMode
 import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.ui.common.displayTitle
 import com.crazyman28.musicapp.playback.PlaybackUiState
+import com.crazyman28.musicapp.playback.SleepTimerState
 import com.crazyman28.musicapp.ui.common.SongActionsHost
 import com.crazyman28.musicapp.ui.common.SongActionsViewModel
 import com.crazyman28.musicapp.ui.components.Artwork
@@ -129,6 +130,7 @@ fun NowPlayingScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val liked by viewModel.isCurrentLiked.collectAsStateWithLifecycle()
     val artworkBackdrop by viewModel.artworkBackdrop.collectAsStateWithLifecycle()
+    val sleepTimer by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     var actionSong by remember { mutableStateOf<SongEntity?>(null) }
 
     PlatformBackHandler(onBack = onCollapse)
@@ -152,8 +154,10 @@ fun NowPlayingScreen(
             onRepeat = viewModel::cycleRepeat,
             onPlayQueueIndex = viewModel::skipToQueueIndex,
             onRemoveQueueIndex = viewModel::removeFromQueue,
+            onSleepTimer = viewModel::setSleepTimer,
         ),
         modifier = modifier,
+        sleepTimer = sleepTimer,
     )
 
     SongActionsHost(
@@ -176,6 +180,7 @@ class PlayerActions(
     val onRepeat: () -> Unit,
     val onPlayQueueIndex: (Int) -> Unit,
     val onRemoveQueueIndex: (Int) -> Unit,
+    val onSleepTimer: (SleepTimerChoice) -> Unit = {},
 )
 
 /**
@@ -189,9 +194,10 @@ fun NowPlayingContent(
     artworkBackdrop: Boolean,
     actions: PlayerActions,
     modifier: Modifier = Modifier,
+    sleepTimer: SleepTimerState = SleepTimerState.Off,
 ) {
     MediaDarkTheme {
-        NowPlayingBody(state, liked, artworkBackdrop, actions, modifier)
+        NowPlayingBody(state, liked, artworkBackdrop, actions, modifier, sleepTimer)
     }
 }
 
@@ -202,6 +208,7 @@ private fun NowPlayingBody(
     artworkBackdrop: Boolean,
     actions: PlayerActions,
     modifier: Modifier,
+    sleepTimer: SleepTimerState,
 ) {
     var showQueue by remember { mutableStateOf(false) }
     val colors = MusicTheme.colors
@@ -296,6 +303,7 @@ private fun NowPlayingBody(
             ) {
                 StatusBadge(text = "Downloaded · on device", color = colors.success, icon = Icons.Rounded.DownloadDone)
                 Spacer(Modifier.weight(1f))
+                SleepTimerButton(state = sleepTimer, onChoose = actions.onSleepTimer, tint = colors.onMedia.copy(alpha = 0.85f))
                 CircleIconButton(
                     Icons.AutoMirrored.Rounded.QueueMusic,
                     contentDescription = "Queue",

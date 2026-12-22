@@ -32,7 +32,17 @@ internal sealed class FakePlayer : IPlaybackController
     public int QueueIndex { get; private set; } = -1;
     public bool Shuffle { get; set; }
     public RepeatMode Repeat { get; set; }
-    public double Volume { get; set; } = 0.8;
+    public double Volume { get => _volume; set { _volume = value; _beforeMute = null; } }
+    private double _volume = 0.8;
+    private double? _beforeMute;
+
+    /// <summary>Like PlaybackController: remembers the volume it muted from.</summary>
+    public void ToggleMute()
+    {
+        Calls.Add("ToggleMute");
+        if (_volume > 0) { _beforeMute = _volume; _volume = 0; }
+        else { _volume = _beforeMute is > 0 ? _beforeMute.Value : 0.5; _beforeMute = null; }
+    }
     public TimeSpan? LastSeek { get; private set; }
 
     public void Raise() => Changed?.Invoke(this, EventArgs.Empty);

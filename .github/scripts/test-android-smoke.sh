@@ -20,7 +20,7 @@ app='<node text="Settings" bounds="[860,2200][1000,2320]">'
 
 SCREEN="$launcher_anr$app"; AFTER_TAP="$app"; TAPS=""
 dismiss_system_dialogs
-check "another app's ANR dialog is waited out" "|540 1360" "$TAPS"
+check "a stalled system app's dialog is closed (Wait lets it stall again)" "|540 1235" "$TAPS"
 
 SCREEN="$app"; AFTER_TAP="$app"; TAPS=""
 dismiss_system_dialogs
@@ -32,7 +32,16 @@ check "MusicApp's own ANR is never hidden" "" "$TAPS"
 
 SCREEN="$launcher_anr$app"; AFTER_TAP="$app"; TAPS=""
 tap_text "Settings" >/dev/null
-check "tap_text clears a system dialog first" "|540 1360|930 2260" "$TAPS"
+check "tap_text clears a system dialog first" "|540 1235|930 2260" "$TAPS"
+
+# A label that only shows up a moment later (the dialog came back, the screen was redrawing) is looked for again.
+SCREEN='<node text="Library" bounds="[0,0][10,10]">'; AFTER_TAP="$app"; TAPS=""
+sleep() { SCREEN="$app"; }
+tap_text "Settings" >/dev/null
+check "tap_text looks again until the label shows" "|930 2260" "$TAPS"
+sleep() { :; }
+SCREEN='<node text="Library" bounds="[0,0][10,10]">'; TAPS=""
+check "tap_text gives up when the label never shows" "1" "$(tap_text "Settings" >/dev/null; echo $?)"
 # scroll_to must not stop while the target is still hidden under the bottom tab bar.
 SWIPES=0
 adb() {

@@ -1,0 +1,35 @@
+// Writes secure_prefs.key and secure_prefs.enc exactly as DesktopSecurePrefs (the old PC app) does.
+import java.io.*;
+import java.nio.file.*;
+import java.security.*;
+import java.util.Properties;
+import javax.crypto.Cipher;
+import javax.crypto.spec.*;
+
+public class MakeSecurePrefs {
+    public static void main(String[] args) throws Exception {
+        File dir = new File(args[0]);
+        dir.mkdirs();
+        byte[] seed = new byte[32];
+        new SecureRandom().nextBytes(seed);
+        Files.write(new File(dir, "secure_prefs.key").toPath(), seed);
+        SecretKeySpec key = new SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(seed), "AES");
+        Properties props = new Properties();
+        props.setProperty("mistral_api_key", "not-a-real-key");
+        props.setProperty("sync_connection", "{\"hubId\":\"hub-1\",\"kind\":\"pc\",\"name\":\"B\u00fcro \u2603 = #1\",\"fingerprint\":\"fp\",\"addresses\":[\"192.168.1.20:8443\"],\"deviceId\":\"dev-1\",\"deviceToken\":\"token: secret\",\"lastGoodAddress\":\"192.168.1.20:8443\",\"isLocalHost\":true}");
+        props.setProperty("sync_cursor", "{\"epoch\":\"epoch-1\",\"hubId\":\"hub-1\",\"seq\":77}");
+        props.setProperty("  odd key", "line1\nline2\t!");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        props.store(out, null);
+        byte[] iv = new byte[12];
+        new SecureRandom().nextBytes(iv);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+        byte[] ct = cipher.doFinal(out.toByteArray());
+        byte[] all = new byte[iv.length + ct.length];
+        System.arraycopy(iv, 0, all, 0, iv.length);
+        System.arraycopy(ct, 0, all, iv.length, ct.length);
+        Files.write(new File(dir, "secure_prefs.enc").toPath(), all);
+        System.out.write(out.toByteArray());
+    }
+}

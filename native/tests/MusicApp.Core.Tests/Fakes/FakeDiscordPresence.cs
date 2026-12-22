@@ -69,8 +69,12 @@ public sealed class FakeDiscordPresence : IDiscordPresence
         return Task.CompletedTask;
     }
 
+    /// <summary>Runs when the app closes Discord (to see what was already done by then).</summary>
+    public Action? Disposing { get; set; }
+
     public ValueTask DisposeAsync()
     {
+        Disposing?.Invoke();
         Add("dispose");
         return ValueTask.CompletedTask;
     }

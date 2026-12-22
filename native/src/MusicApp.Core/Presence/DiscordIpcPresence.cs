@@ -18,9 +18,12 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     private const int ActivityListening = 2;
     private const int StatusDisplayDetails = 2;
     private const int MaxFramesPerReply = 8;
+    private const int MaxButtonUrl = 512;
+    private const string ListenLabel = "Listen on YouTube Music";
     private static readonly TimeSpan ShutdownWait = TimeSpan.FromMilliseconds(1500);
 
     private readonly string _appId;
+    private readonly DiscordAssets _assets;
     private readonly IDiscordIpcConnector _connector;
     private readonly int _processId;
     private readonly TimeSpan _retryInterval;
@@ -37,8 +40,9 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     public DiscordIpcPresence(string applicationId)
         : this(applicationId, SystemDiscordIpcConnector.ForThisMachine(), Environment.ProcessId, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)) { }
 
-    public DiscordIpcPresence(string applicationId, IDiscordIpcConnector connector, int processId, TimeSpan retryInterval, TimeSpan replyTimeout)
+    public DiscordIpcPresence(string applicationId, IDiscordIpcConnector connector, int processId, TimeSpan retryInterval, TimeSpan replyTimeout, DiscordAssets? assets = null)
     {
+        _assets = assets ?? new DiscordAssets();
         _appId = applicationId;
         _connector = connector;
         _processId = processId;
@@ -285,13 +289,16 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     {
         var assets = new JsonObject
         {
-            ["large_image"] = a.ArtworkUrl ?? LogoAsset,
+            ["large_image"] = a.ArtworkUrl ?? _assets.Logo,
             ["large_text"] = a.Title,
         };
-        if (a.ArtworkUrl is not null)
+        // The small picture shows the state: an uploaded play/pause icon, or the logo beside the cover.
+        var stateIcon = a.Paused ? _assets.Paused : _assets.Playing;
+        var small = stateIcon ?? (a.ArtworkUrl is not null ? _assets.Logo : null);
+        if (small is not null)
         {
-            assets["small_image"] = LogoAsset;
-            assets["small_text"] = "MusicApp";
+            assets["small_image"] = small;
+            assets["small_text"] = a.Paused ? "Paused" : "Playing on MusicApp";
         }
         var activity = new JsonObject
         {
@@ -308,6 +315,11 @@ public sealed class DiscordIpcPresence : IDiscordPresence
             activity["timestamps"] = timestamps;
         }
         activity["assets"] = assets;
+        if (a.ListenUrl is { Length: <= MaxButtonUrl } url && url.StartsWith("https://", StringComparison.Ordinal))
+        {
+            // Discord allows two buttons (label ≤ 32 characters, url ≤ 512); others see them, you don't.
+            activity["buttons"] = new JsonArray(new JsonObject { ["label"] = ListenLabel, ["url"] = url });
+        }
         activity["instance"] = false;
         return new JsonObject
         {

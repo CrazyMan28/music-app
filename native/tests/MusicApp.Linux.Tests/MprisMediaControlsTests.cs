@@ -169,3 +169,191 @@ public sealed class MprisMediaControlsTests : IClassFixture<PrivateSessionBus>
         Assert.Contains("Metadata", keys);
     }
 }
+
+/// <summary>Seeking, shuffle and repeat from the desktop (GNOME's media widget has a seek bar; KDE's applet has shuffle and repeat).</summary>
+public sealed class MprisPlayerControlTests : IClassFixture<PrivateSessionBus>
+{
+    private const string Name = "org.mpris.MediaPlayer2.musicapp";
+    private const string Path = "/org/mpris/MediaPlayer2";
+    private const string PlayerIface = "org.mpris.MediaPlayer2.Player";
+    private readonly PrivateSessionBus _bus;
+    private static readonly Song Song = new(7, "Night Drive", "The Synths", "vid7", "/music/vid7.opus", 180_000, DateTimeOffset.UnixEpoch, null);
+
+    public MprisPlayerControlTests(PrivateSessionBus bus) => _bus = bus;
+
+    private sealed class FakePlayer : IMprisPlayer
+    {
+        public TimeSpan? SeekedTo;
+        public bool NextCalled;
+        public Action<TimeSpan>? OnSeek;
+        public bool Shuffle { get; set; }
+        public RepeatMode Repeat { get; set; }
+        public double Volume { get; set; } = 1;
+        public void Seek(TimeSpan position)
+        {
+            SeekedTo = position;
+            OnSeek?.Invoke(position);
+        }
+
+        public void Next() => NextCalled = true;
+    }
+
+    private async Task<(MprisMediaControls, DBusConnection, FakePlayer)> StartAsync()
+    {
+        Assert.True(_bus.Address is not null, "These tests need dbus-daemon (apt install dbus).");
+        var controls = new MprisMediaControls(_bus.Address!, () => TimeSpan.FromSeconds(50));
+        await controls.Ready.WaitAsync(TimeSpan.FromSeconds(10));
+        var player = new FakePlayer();
+        controls.ConnectPlayer(player);
+        controls.Update(new NowPlaying(Song, true, TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(180)));
+        var client = new DBusConnection(_bus.Address!);
+        await client.ConnectAsync();
+        return (controls, client, player);
+    }
+
+    private static Task<VariantValue> GetAsync(DBusConnection c, string property)
+    {
+        using var w = c.GetMessageWriter();
+        w.WriteMethodCallHeader(Name, Path, "org.freedesktop.DBus.Properties", "Get", "ss", MessageFlags.None);
+        w.WriteString(PlayerIface);
+        w.WriteString(property);
+        return c.CallMethodAsync(w.CreateMessage(), (m, _) => m.GetBodyReader().ReadVariantValue(), null);
+    }
+
+    private static Task SetPositionAsync(DBusConnection c, string track, long micros)
+    {
+        using var w = c.GetMessageWriter();
+        w.WriteMethodCallHeader(Name, Path, PlayerIface, "SetPosition", "ox", MessageFlags.None);
+        w.WriteObjectPath(track);
+        w.WriteInt64(micros);
+        return c.CallMethodAsync(w.CreateMessage());
+    }
+
+    private static Task SeekAsync(DBusConnection c, long offset)
+    {
+        using var w = c.GetMessageWriter();
+        w.WriteMethodCallHeader(Name, Path, PlayerIface, "Seek", "x", MessageFlags.None);
+        w.WriteInt64(offset);
+        return c.CallMethodAsync(w.CreateMessage());
+    }
+
+    private static Task SetBoolAsync(DBusConnection c, string property, bool value)
+    {
+        using var w = c.GetMessageWriter();
+        w.WriteMethodCallHeader(Name, Path, "org.freedesktop.DBus.Properties", "Set", "ssv", MessageFlags.None);
+        w.WriteString(PlayerIface);
+        w.WriteString(property);
+        w.WriteVariantBool(value);
+        return c.CallMethodAsync(w.CreateMessage());
+    }
+
+    private static Task SetStringAsync(DBusConnection c, string property, string value)
+    {
+        using var w = c.GetMessageWriter();
+        w.WriteMethodCallHeader(Name, Path, "org.freedesktop.DBus.Properties", "Set", "ssv", MessageFlags.None);
+        w.WriteString(PlayerIface);
+        w.WriteString(property);
+        w.WriteVariantString(value);
+        return c.CallMethodAsync(w.CreateMessage());
+    }
+
+    [Fact]
+    public async Task The_desktop_can_seek()
+    {
+        var (controls, client, player) = await StartAsync();
+        using var _ = controls;
+        using var __ = client;
+        Assert.True((await GetAsync(client, "CanSeek")).GetBool());
+
+        await SetPositionAsync(client, "/io/github/crazyman28/MusicApp/track/7", 30_000_000);
+        Assert.Equal(TimeSpan.FromSeconds(30), player.SeekedTo);
+
+        await SeekAsync(client, -20_000_000);
+        Assert.Equal(TimeSpan.FromSeconds(30), player.SeekedTo);
+    }
+
+    [Fact]
+    public async Task Seeking_is_signalled()
+    {
+        var (controls, client, _) = await StartAsync();
+        using var _c = controls;
+        using var __ = client;
+        var seeked = new TaskCompletionSource<long>();
+        await client.AddMatchAsync(
+            new MatchRule { Type = MessageType.Signal, Interface = PlayerIface, Member = "Seeked", Path = Path },
+            (m, _) => m.GetBodyReader().ReadInt64(),
+            (Notification<long> n) => { if (n.HasValue) seeked.TrySetResult(n.Value); },
+            emitOnCapturedContext: false, ObserverFlags.None, null);
+
+        await SetPositionAsync(client, "/io/github/crazyman28/MusicApp/track/7", 30_000_000);
+
+        Assert.Equal(30_000_000L, await seeked.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task A_desktop_seek_is_signalled_once_even_though_the_player_reports_the_jump()
+    {
+        var (controls, client, player) = await StartAsync();
+        using var _c = controls;
+        using var __ = client;
+        // What the real player does: Seek raises Changed, and the app passes the new position on to MPRIS.
+        player.OnSeek = p => controls.Update(new NowPlaying(Song, true, p, TimeSpan.FromSeconds(180)));
+        var seeked = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        await client.AddMatchAsync(
+            new MatchRule { Type = MessageType.Signal, Interface = PlayerIface, Member = "Seeked", Path = Path },
+            (m, _) => m.GetBodyReader().ReadInt64(),
+            (Notification<long> n) => { if (n.HasValue) seeked.Enqueue(n.Value); },
+            emitOnCapturedContext: false, ObserverFlags.None, null);
+
+        await SetPositionAsync(client, "/io/github/crazyman28/MusicApp/track/7", 30_000_000);
+        await Task.Delay(500);
+
+        Assert.Equal([30_000_000L], seeked.ToArray());
+    }
+
+    [Fact]
+    public async Task CanSeek_changes_are_signalled()
+    {
+        Assert.True(_bus.Address is not null, "These tests need dbus-daemon (apt install dbus).");
+        using var controls = new MprisMediaControls(_bus.Address!, () => TimeSpan.Zero);
+        await controls.Ready.WaitAsync(TimeSpan.FromSeconds(10));
+        controls.ConnectPlayer(new FakePlayer());
+        using var client = new DBusConnection(_bus.Address!);
+        await client.ConnectAsync();
+        var canSeek = System.Threading.Channels.Channel.CreateUnbounded<bool>();
+        await client.AddMatchAsync(
+            new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.DBus.Properties", Member = "PropertiesChanged", Path = Path },
+            (m, _) =>
+            {
+                var r = m.GetBodyReader();
+                r.ReadString();
+                var props = r.ReadDictionaryOfStringToVariantValue();
+                return props.TryGetValue("CanSeek", out var v) ? (bool?)v.GetBool() : null;
+            },
+            (Notification<bool?> n) => { if (n.HasValue && n.Value is { } v) canSeek.Writer.TryWrite(v); },
+            emitOnCapturedContext: false, ObserverFlags.None, null);
+
+        controls.Update(new NowPlaying(Song, true, TimeSpan.Zero, TimeSpan.FromSeconds(180)));
+        // Awaited, not blocked on: the D-Bus client's continuations may need a test thread.
+        Assert.True(await canSeek.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        controls.Update(null);
+        Assert.False(await canSeek.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Shuffle_and_repeat_are_the_players()
+    {
+        var (controls, client, player) = await StartAsync();
+        using var _ = controls;
+        using var __ = client;
+        player.Repeat = RepeatMode.One;
+        Assert.Equal("Track", (await GetAsync(client, "LoopStatus")).GetString());
+        Assert.False((await GetAsync(client, "Shuffle")).GetBool());
+
+        await SetBoolAsync(client, "Shuffle", true);
+        await SetStringAsync(client, "LoopStatus", "Playlist");
+
+        Assert.True(player.Shuffle);
+        Assert.Equal(RepeatMode.All, player.Repeat);
+    }
+}

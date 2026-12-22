@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using MusicApp.Core.Playback;
 using MusicApp.WinUI.Pages;
 using MusicApp.WinUI.Services;
 using Windows.Graphics;
@@ -25,6 +26,9 @@ public sealed partial class MainWindow : Window
         ["library"] = typeof(LibraryPage),
         ["search"] = typeof(SearchPage),
         ["playlists"] = typeof(PlaylistsPage),
+        [ShellNavigation.AskAi] = typeof(AskAiPage),
+        [ShellNavigation.AiSettings] = typeof(AiSettingsPage),
+        [ShellNavigation.Sync] = typeof(SyncPage),
         ["settings"] = typeof(SettingsPage),
     };
 
@@ -60,21 +64,62 @@ public sealed partial class MainWindow : Window
         NavView.SelectedItem = LibraryItem;
     }
 
-    /// <summary>The user closed the window (X, Alt+F4, taskbar). The app shuts down and exits.</summary>
+    /// <summary>The user closed the window (X, Alt+F4, taskbar). The app hides it to the tray or exits.</summary>
     public event EventHandler? CloseRequested;
 
-    /// <summary>Called once the engine is up: shows the screens and the player bar.</summary>
-    public void Attach(ViewModels viewModels)
+    /// <summary>The player bar's mini player button.</summary>
+    public event EventHandler? MiniPlayerToggleRequested;
+
+    /// <summary>Called once the engine is up: shows the screens and the player bar, and starts the keyboard shortcuts.</summary>
+    public void Attach(ViewModels viewModels, PlayerShortcuts shortcuts)
     {
         _viewModels = viewModels;
-        Player.ViewModel = viewModels.Player;
+        Player.Attach(viewModels.Player, viewModels.SleepTimer);
+        Player.MiniPlayerRequested += (_, _) => MiniPlayerToggleRequested?.Invoke(this, EventArgs.Empty);
         Player.Visibility = Visibility.Visible;
+        WindowKeys.Attach(RootGrid, shortcuts);
+        ShellNavigation.Requested += tag =>
+        {
+            var item = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag as string == tag);
+            if (item is not null) ShowScreen(item);
+        };
+        viewModels.AskAi.AiSettingsRequested += (_, _) => ShellNavigation.Go(ShellNavigation.AiSettings);
+        viewModels.LibraryChat.AiSettingsRequested += (_, _) => ShellNavigation.Go(ShellNavigation.AiSettings);
         LoadingPanel.Visibility = Visibility.Collapsed;
         Navigate(_currentTag);
 
         // Build the other screens now, while the user looks at the first one, so the first switch to
         // each is as instant as the later ones (they stay cached: NavigationCacheMode.Required).
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, WarmUpPages);
+    }
+
+    /// <summary>A shortcut for the app rather than the player (like, search, library, settings).</summary>
+    public void RunAppAction(ShortcutAction action)
+    {
+        if (_viewModels is null) return;
+        switch (action)
+        {
+            case ShortcutAction.LikeCurrent:
+                if (_viewModels.Player.ToggleLikeCommand.CanExecute(null)) _viewModels.Player.ToggleLikeCommand.Execute(null);
+                break;
+            case ShortcutAction.Search:
+                ShowScreen(SearchItem);
+                // After the switch has been laid out, so the box can take focus.
+                DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => (ContentFrame.Content as SearchPage)?.FocusSearchBox());
+                break;
+            case ShortcutAction.Library:
+                ShowScreen(LibraryItem);
+                break;
+            case ShortcutAction.Settings:
+                ShowScreen(SettingsItem);
+                break;
+        }
+    }
+
+    private void ShowScreen(NavigationViewItem item)
+    {
+        if (!AppWindow.IsVisible) BringToFront();
+        NavView.SelectedItem = item;
     }
 
     public void ShowStartupError(Exception error, string? logFile)
@@ -184,7 +229,7 @@ public sealed partial class MainWindow : Window
         if (scale <= 0) scale = 1;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            presenter.PreferredMinimumWidth = (int)(560 * scale);
+            presenter.PreferredMinimumWidth = (int)(760 * scale);
             presenter.PreferredMinimumHeight = (int)(480 * scale);
         }
 

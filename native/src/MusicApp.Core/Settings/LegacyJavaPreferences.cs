@@ -22,13 +22,51 @@ public static class LegacyJavaPreferences
         return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
     }
 
+    /// <summary>A string preference, or null when unset or unreadable.</summary>
+    public static string? ReadString(OsKind os, string home, string key) =>
+        os == OsKind.Windows ? ReadWindows(key) is { } stored ? DecodeWindowsValue(stored) : null : ReadLinux(home, key);
+
+    /// <summary>Undoes java.util.prefs.WindowsPreferences' value escaping ("/O/N_/D/E/V/I/C/E" is "ON_DEVICE").</summary>
+    public static string DecodeWindowsValue(string stored)
+    {
+        var sb = new System.Text.StringBuilder(stored.Length);
+        for (var i = 0; i < stored.Length; i++)
+        {
+            var c = stored[i];
+            if (c == '\\')
+            {
+                sb.Append('/');
+            }
+            else if (c == '/' && i + 1 < stored.Length)
+            {
+                var next = stored[++i];
+                if (next == 'u' && i + 4 < stored.Length
+                    && int.TryParse(stored.AsSpan(i + 1, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                {
+                    sb.Append((char)code);
+                    i += 4;
+                }
+                else
+                {
+                    sb.Append(next == '/' ? '\\' : next);
+                }
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.ToString();
+    }
+
     private static string? ReadLinux(string home, string key)
     {
         var file = Path.Combine(home, ".java", ".userPrefs", "com", "crazyman28", "musicapp", "prefs.xml");
         if (!File.Exists(file)) return null;
         try
         {
-            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
+            // CheckCharacters off: tolerate a hand-made or foreign file holding &#31; (the recent lists use U+001F; the JDK itself refuses to write it, so the old app on Linux never managed to save two or more recents).
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, CheckCharacters = false };
             using var reader = XmlReader.Create(file, settings);
             return XDocument.Load(reader).Root?.Elements("entry")
                 .FirstOrDefault(e => (string?)e.Attribute("key") == key)?.Attribute("value")?.Value;

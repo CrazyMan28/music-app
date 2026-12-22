@@ -21,6 +21,11 @@ public sealed class FakeAudioOutput : IAudioOutput
     public bool Disposed { get; private set; }
     /// <summary>Files whose Open throws, like a missing file.</summary>
     public HashSet<string> Broken { get; } = [];
+    /// <summary>Like Windows' MediaPlayer before MediaOpened: a Seek before <see cref="FinishOpening"/> is ignored.</summary>
+    public bool SeekNeedsOpened { get; set; }
+    private bool _opened = true;
+    /// <summary>The engine has read the file (MediaOpened); seeks work from now on.</summary>
+    public void FinishOpening() => _opened = true;
 
     public IReadOnlyList<string> Calls { get { lock (_gate) return _calls.ToList(); } }
     public IReadOnlyList<string> Opened { get { lock (_gate) return _calls.Where(c => c.StartsWith("open:")).Select(c => c[5..]).ToList(); } }
@@ -36,6 +41,7 @@ public sealed class FakeAudioOutput : IAudioOutput
         Playing = false;
         if (Broken.Contains(filePath)) throw new FileNotFoundException("Downloaded audio file is missing.", filePath);
         OpenFile = filePath;
+        _opened = !SeekNeedsOpened;
         Position = TimeSpan.Zero;
         Playing = false;
         return Source;
@@ -44,7 +50,7 @@ public sealed class FakeAudioOutput : IAudioOutput
     /// <summary>With nothing open (never opened, or after a failure) Play does nothing, like playbin.</summary>
     public void Play() { Record("play"); if (OpenFile is not null) Playing = true; }
     public void Pause() { Record("pause"); Playing = false; }
-    public void Seek(TimeSpan position) { Record("seek:" + position.TotalSeconds); Position = position; }
+    public void Seek(TimeSpan position) { Record("seek:" + position.TotalSeconds); if (_opened) Position = position; }
 
     /// <summary>The file played to its end. Like GStreamer's playbin after EOS, the output is still "playing":
     /// a seek would start the sound again unless the controller pauses it.</summary>

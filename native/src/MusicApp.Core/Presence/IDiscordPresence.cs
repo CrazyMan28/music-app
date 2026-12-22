@@ -27,4 +27,18 @@ public sealed record DiscordStatus(DiscordState State, string? UserName = null, 
 /// <param name="EndsAt">When it will end, or null when the length is unknown or while paused.</param>
 /// <param name="Paused">Shows the song without a running clock.</param>
 /// <param name="TrackKey">Identifies the track (the song id), so a change of song is never mistaken for a seek.</param>
-public sealed record ListeningActivity(string Title, string Artist, string? ArtworkUrl, DateTimeOffset StartedAt, DateTimeOffset? EndsAt, bool Paused = false, long TrackKey = 0);
+public sealed record ListeningActivity(string Title, string Artist, string? ArtworkUrl, DateTimeOffset StartedAt, DateTimeOffset? EndsAt, bool Paused = false, long TrackKey = 0)
+{
+    /// <summary>Where others can listen (the song on YouTube Music), shown as a button; null for none.</summary>
+    public string? ListenUrl { get; init; }
+}
+
+/// <summary>Rich Presence art assets uploaded in the Discord Developer Portal (docs/discord-setup.md).</summary>
+public sealed record DiscordAssets
+{
+    public string Logo { get; init; } = "musicapp_logo";
+    /// <summary>Small "playing" icon, or null to show the logo.</summary>
+    public string? Playing { get; init; }
+    /// <summary>Small "paused" icon, or null to show the logo.</summary>
+    public string? Paused { get; init; }
+}

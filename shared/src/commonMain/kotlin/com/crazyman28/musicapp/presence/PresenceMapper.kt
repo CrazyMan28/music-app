@@ -12,6 +12,11 @@ object PresenceMapper {
     /** Discord accepts external image URLs up to this length for the large image. */
     private const val MAX_IMAGE_URL = 300
 
+    const val LISTEN_LABEL = "Listen on YouTube Music"
+
+    /** A YouTube video id: 11 characters of the URL-safe base64 alphabet. Imported files have none. */
+    private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+
     /** Null when nothing is loaded: the player was stopped or never started. */
     fun map(state: PlaybackUiState, nowMs: Long): ListeningActivity? {
         val songId = state.songId ?: return null
@@ -23,6 +28,7 @@ object PresenceMapper {
         val position = state.positionMs.coerceAtLeast(0L)
         val started = if (paused) null else nowMs - position
         val ends = if (paused || started == null || state.durationMs <= 0L) null else started + state.durationMs
+        val listenUrl = listenUrl(state, songId)
         return ListeningActivity(
             trackKey = songId,
             title = title,
@@ -31,7 +37,16 @@ object PresenceMapper {
             paused = paused,
             startedAtMs = started,
             endsAtMs = ends,
+            buttonLabel = listenUrl?.let { LISTEN_LABEL },
+            buttonUrl = listenUrl,
         )
+    }
+
+    /** The song on YouTube Music, found by id (not queue index, which can lag after a shuffle or edit). */
+    private fun listenUrl(state: PlaybackUiState, songId: Long): String? {
+        val videoId = state.queue.firstOrNull { it.id == songId }?.sourceVideoId?.trim() ?: return null
+        if (!VIDEO_ID.matches(videoId)) return null
+        return "https://music.youtube.com/watch?v=$videoId"
     }
 
     private fun fit(text: String): String {
@@ -51,7 +66,7 @@ sealed interface PresenceAction {
 /**
  * Decides when Discord needs an update. Discord rate-limits presence updates, and the player ticks
  * its position several times a second, so the elapsed bar is driven by start/end timestamps and only
- * re-sent when it would be visibly wrong: a different song, play/pause, new title or art, or a seek
+ * re-sent when it would be visibly wrong: a different song, play/pause, new title, art or button, or a seek
  * (the computed start moved by more than [seekToleranceMs]).
  */
 class PresenceDecider(private val seekToleranceMs: Long = 2_000L) {
@@ -91,6 +106,7 @@ class PresenceDecider(private val seekToleranceMs: Long = 2_000L) {
     private fun differs(a: ListeningActivity, b: ListeningActivity): Boolean {
         if (a.trackKey != b.trackKey || a.title != b.title || a.artist != b.artist) return true
         if (a.artworkUrl != b.artworkUrl || a.paused != b.paused) return true
+        if (a.buttonUrl != b.buttonUrl || a.buttonLabel != b.buttonLabel) return true
         val aStart = a.startedAtMs
         val bStart = b.startedAtMs
         if (aStart == null || bStart == null) return aStart != bStart

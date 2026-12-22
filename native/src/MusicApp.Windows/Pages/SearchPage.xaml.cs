@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using MusicApp.Presentation;
 using MusicApp.WinUI.Services;
@@ -17,6 +18,26 @@ public sealed partial class SearchPage : Page
     }
 
     public SearchViewModel ViewModel { get; private set; } = null!;
+
+    /// <summary>Ctrl+F / Ctrl+K: put the cursor in the search box, its text selected.</summary>
+    public void FocusSearchBox()
+    {
+        SearchBox.Focus(FocusState.Keyboard);
+        // AutoSuggestBox has no SelectAll: its template's TextBox does (absent until the template is applied).
+        if (FindTextBox(SearchBox) is { } box) box.SelectAll();
+    }
+
+    private static TextBox? FindTextBox(DependencyObject parent)
+    {
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TextBox box) return box;
+            if (FindTextBox(child) is { } found) return found;
+        }
+        return null;
+    }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {

@@ -23,27 +23,39 @@ center_of() {
 # alive() and the logcat check report that.
 dismiss_system_dialogs() {
   local screen xy
-  for _ in 1 2 3; do
+  for _ in $(seq 1 10); do
     screen=$(dump)
     printf '%s' "$screen" | grep -q "isn't responding" || return 0
     printf '%s' "$screen" | grep -q "MusicApp isn't responding" && return 0
-    xy=$(center_of "Wait")
+    # Close the stalled system app (Pixel Launcher, System UI): with "Wait" it often stalls again at once.
+    # Android restarts it; MusicApp stays in front.
+    xy=$(center_of "Close app")
+    [ -n "$xy" ] || xy=$(center_of "Wait")
     [ -n "$xy" ] || return 0
     echo "Dismissing a system dialog: $(printf '%s' "$screen" | grep -o "[^\"]*isn't responding" | head -n1)"
     # shellcheck disable=SC2086
     adb shell input tap $xy
-    sleep 2
+    sleep 3
   done
 }
 
+# Taps the first label starting with $1. The emulator's own apps can stall and cover the screen at any
+# moment, so look again for up to ~30 s, clearing such dialogs, before giving up.
 tap_text() {
   local xy
-  dismiss_system_dialogs
-  xy=$(center_of "$1")
-  [ -n "$xy" ] || { echo "Could not find \"$1\" on screen"; return 1; }
-  # shellcheck disable=SC2086
-  adb shell input tap $xy
-  sleep 2
+  for _ in $(seq 1 10); do
+    dismiss_system_dialogs
+    xy=$(center_of "$1")
+    if [ -n "$xy" ]; then
+      # shellcheck disable=SC2086
+      adb shell input tap $xy
+      sleep 2
+      return 0
+    fi
+    sleep 3
+  done
+  echo "Could not find \"$1\" on screen"
+  return 1
 }
 
 # Scrolls down until text containing "$1" is on screen (anywhere in a label, not only its start).
