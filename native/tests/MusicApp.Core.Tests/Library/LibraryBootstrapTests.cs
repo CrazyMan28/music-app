@@ -306,6 +306,36 @@ public sealed class LibraryBootstrapTests : IDisposable
     }
 
     [Fact]
+    public async Task After_a_damaged_database_is_moved_aside_liked_songs_do_not_merge_into_another_playlist()
+    {
+        Directory.CreateDirectory(_paths.BackupsDirectory);
+        CreateFixture(Path.Combine(_paths.BackupsDirectory, "music-app-20261201-000000000.db"), 3, c =>
+        {
+            InsertSong(c, 1, "zzzzzzzzzzz", "Liked one");
+            InsertSong(c, 2, "lmnopqrstuv", "Workout one");
+            Exec(c, "INSERT INTO playlists (id,name,createdAt) VALUES (1,'Liked Songs',1), (2,'Workout',2)");
+            Exec(c, "INSERT INTO playlist_song_cross_ref VALUES (1,1,0,1),(2,2,0,1)");
+        });
+        await File.WriteAllTextAsync(_paths.DatabaseFile, "this is not a database, just some bytes that are long enough to look like a header....");
+        MusicFile("zzzzzzzzzzz.m4a");
+        MusicFile("lmnopqrstuv.m4a");
+        var liked = new InMemoryLikedPlaylist { LikedPlaylistId = 1 }; // the old database's id
+
+        var (store, report) = await Boot(liked);
+        using (store)
+        {
+            Assert.Equal(2, report.RecoveredSongs);
+            var playlists = await store.GetPlaylistsAsync();
+            var likedList = playlists.Single(p => p.IsLiked);
+            var workout = playlists.Single(p => p.Name == "Workout");
+            Assert.Equal(["zzzzzzzzzzz"], (await store.GetPlaylistSongsAsync(likedList.Id)).Select(s => s.SourceVideoId));
+            Assert.Equal(["lmnopqrstuv"], (await store.GetPlaylistSongsAsync(workout.Id)).Select(s => s.SourceVideoId));
+            Assert.Equal(likedList.Id, liked.LikedPlaylistId);
+            Assert.False(await store.IsLikedAsync((await store.FindByVideoIdAsync("lmnopqrstuv"))!.Id));
+        }
+    }
+
+    [Fact]
     public void The_taglib_reader_reads_title_artist_and_duration_and_never_throws()
     {
         var wav = _dir.File("abcdefghijk.wav");

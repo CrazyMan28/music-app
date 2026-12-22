@@ -86,7 +86,11 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             Execute(db, "PRAGMA foreign_keys = ON");
             Execute(db, "PRAGMA busy_timeout = 5000");
             if (version < RoomSchemaV3.Version || !HasRoomTables(db)) Upgrade(db);
-            return new SqliteLibraryStore(db, readOnly: false, problem: null, version, options);
+            var store = new SqliteLibraryStore(db, readOnly: false, problem: null, version, options);
+            // A new file (first start, or a damaged one moved aside) restarts playlist ids: an id
+            // remembered for the old file would now name some other playlist.
+            if (!exists) store.ForgetLikedId();
+            return store;
         }
         catch
         {
@@ -269,16 +273,24 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         });
 
     /// <summary>
-    /// The remembered "Liked Songs" id when that playlist still exists; otherwise the oldest playlist
-    /// named "Liked Songs" (the old app kept the id in Java preferences, which the native app may not
-    /// see), which is then remembered.
+    /// The remembered "Liked Songs" id when that playlist still exists and is still called "Liked
+    /// Songs"; otherwise the oldest playlist with that name (the old app kept the id in Java
+    /// preferences, which the native app may not see), which is then remembered. The name check
+    /// matters: after a damaged database is replaced, ids restart and the remembered id may name a
+    /// different playlist.
     /// </summary>
     private long? LikedIdOrNull()
     {
-        if (_liked.LikedPlaylistId is { } remembered && PlaylistExists(remembered)) return remembered;
+        var remembered = _liked.LikedPlaylistId;
+        if (remembered is { } id && PlaylistName(id) == Playlist.LikedName) return id;
         var byName = FindPlaylistByName(Playlist.LikedName);
-        if (byName != null && !IsReadOnly) _liked.LikedPlaylistId = byName;
+        if (byName != remembered && !IsReadOnly) _liked.LikedPlaylistId = byName;
         return byName;
+    }
+
+    private void ForgetLikedId()
+    {
+        if (_liked.LikedPlaylistId != null) _liked.LikedPlaylistId = null;
     }
 
     private long EnsureLikedPlaylist(DateTimeOffset createdAt)
@@ -316,7 +328,13 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     private bool IsInPlaylist(long playlistId, long songId) =>
         ScalarLong(_db, "SELECT EXISTS(SELECT 1 FROM playlist_song_cross_ref WHERE playlistId = $p AND songId = $s)", ("$p", playlistId), ("$s", songId)) == 1;
 
-    private bool PlaylistExists(long id) => ScalarLong(_db, "SELECT COUNT(*) FROM playlists WHERE id = $id", ("$id", id)) == 1;
+    private string? PlaylistName(long id)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT name FROM playlists WHERE id = $id";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteScalar() as string;
+    }
 
     private long? FindPlaylistByName(string name)
     {
