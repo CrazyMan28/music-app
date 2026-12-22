@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using MusicApp.Core.Library;
 using MusicApp.Core.Playback;
 using MusicApp.Core.Settings;
@@ -364,14 +365,57 @@ public sealed class PlaybackControllerTests : IDisposable
     [Fact]
     public void VolumeIsClampedAppliedAndSaved()
     {
-        _player.Volume = 1.7;
-        Assert.Equal(1.0, _audio.Volume);
-        Assert.Equal(1.0, _settings.Current.Volume);
-        _player.Volume = -1;
-        Assert.Equal(0.0, _player.Volume);
-        _player.Volume = 0.25;
-        Assert.Equal(0.25, _audio.Volume);
-        Assert.Equal(0.25, _settings.Current.Volume);
+        var clock = new FakeTimeProvider();
+        var settings = new FakeSettingsStore();
+        var audio = new FakeAudioOutput();
+        using var p = new PlaybackController(audio, new FakeMediaControls(), settings, new Random(1), clock);
+        p.Volume = 1.7;
+        Assert.Equal(1.0, audio.Volume);
+        p.Volume = -1;
+        Assert.Equal(0.0, p.Volume);
+        p.Volume = 0.25;
+        Assert.Equal(0.25, audio.Volume);
+        clock.Advance(PlaybackController.VolumeSaveDelay);
+        Assert.Equal(0.25, settings.Current.Volume);
+    }
+
+    [Fact]
+    public void DraggingTheVolumeSliderSavesOnceAfterItStops()
+    {
+        var clock = new FakeTimeProvider();
+        var settings = new FakeSettingsStore();
+        var audio = new FakeAudioOutput();
+        var changes = 0;
+        using var p = new PlaybackController(audio, new FakeMediaControls(), settings, new Random(1), clock);
+        p.Changed += (_, _) => changes++;
+
+        for (var i = 1; i <= 20; i++)
+        {
+            p.Volume = i / 20.0 * 0.6; // one slider tick each
+            clock.Advance(TimeSpan.FromMilliseconds(30));
+            Assert.Equal(i / 20.0 * 0.6, audio.Volume, 6); // heard at once
+        }
+        Assert.Equal(20, changes);
+        Assert.Equal(0, settings.Updates); // no disk write per tick
+
+        clock.Advance(PlaybackController.VolumeSaveDelay - TimeSpan.FromMilliseconds(31));
+        Assert.Equal(0, settings.Updates);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(1, settings.Updates);
+        Assert.Equal(0.6, settings.Current.Volume, 6);
+    }
+
+    [Fact]
+    public void DisposeSavesAVolumeChangeThatIsStillWaiting()
+    {
+        var clock = new FakeTimeProvider();
+        var settings = new FakeSettingsStore();
+        var p = new PlaybackController(new FakeAudioOutput(), new FakeMediaControls(), settings, new Random(1), clock);
+        p.Volume = 0.4;
+        p.Dispose();
+        Assert.Equal(0.4, settings.Current.Volume);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, settings.Updates);
     }
 
     [Fact]

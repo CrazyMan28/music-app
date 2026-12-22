@@ -21,6 +21,9 @@ public sealed class PlaybackController : IPlaybackController
     /// <summary>Previous restarts the current song when it is further in than this.</summary>
     public static readonly TimeSpan RestartThreshold = TimeSpan.FromSeconds(3);
 
+    /// <summary>A volume change is saved this long after the last one (a slider drag is one save).</summary>
+    public static readonly TimeSpan VolumeSaveDelay = TimeSpan.FromMilliseconds(500);
+
     /// <summary>One place in the queue; the same song can be queued twice.</summary>
     private sealed class Entry(Song song)
     {
@@ -45,7 +48,8 @@ public sealed class PlaybackController : IPlaybackController
     private volatile bool _disposed;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
-    public PlaybackController(IAudioOutput audio, ISystemMediaControls mediaControls, ISettingsStore settings, Random? random = null)
+    /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
+    public PlaybackController(IAudioOutput audio, ISystemMediaControls mediaControls, ISettingsStore settings, Random? random = null, TimeProvider? time = null)
     {
         _audio = audio;
         _media = mediaControls;
