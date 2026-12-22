@@ -40,7 +40,11 @@ public interface IOnDeviceAi
 {
     Task<string> GenerateAsync(InstalledModel model, string system, string user, CancellationToken ct = default);
 
-    /// <summary>Frees the model in <paramref name="filePath"/> if it is loaded, returning once it is freed: call before deleting the file.</summary>
+    /// <summary>
+    /// Frees the model in <paramref name="filePath"/> before its file is deleted: an answer it is writing stops, and once
+    /// it is unloaded the returned hold keeps any question from loading it again until the hold is disposed (after the
+    /// delete). <paramref name="ct"/> stops waiting for a busy engine.
+    /// </summary>
     Task<IDisposable> ReleaseAsync(string filePath, CancellationToken ct = default);
 
     /// <summary>Frees the loaded model soon (another one was picked).</summary>
@@ -79,6 +83,9 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
     private CancellationTokenSource? _idle;
     private ILlamaSession? _session;
     private string? _loadedPath;
+    private readonly Lock _holdsLock = new();
+    private readonly Dictionary<string, int> _deleting = new(StringComparer.Ordinal);
+    private (string Path, CancellationTokenSource Removed)? _running;
 
     public OnDeviceAiEngine(ILlamaBackend backend, OnDeviceAiOptions? options = null)
     {
@@ -92,21 +99,33 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
     {
         ThrowIfClosing();
         await _gate.WaitAsync(ct).ConfigureAwait(false);
+        using var removed = new CancellationTokenSource();
         try
         {
             ThrowIfClosing();
             CancelIdle();
+            lock (_holdsLock)
+            {
+                if (_deleting.ContainsKey(model.FilePath)) throw new LocalLlmException($"{model.Name} is being deleted.");
+                _running = (model.FilePath, removed);
+            }
             try
             {
                 var session = await LoadAsync(model).ConfigureAwait(false);
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closing.Token, removed.Token);
                 var answer = new StringBuilder();
                 var stops = model.Format.StopStrings();
                 var request = new LlamaRequest(model.Format.Format(system, user), AnswerTokens(model), Temperature, TopK, stops);
                 await session.GenerateAsync(request, token => answer.Append(token), linked.Token).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 ThrowIfClosing();
+                ThrowIfRemoved(model, removed);
                 return CutAtStop(answer.ToString(), stops).Trim();
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && removed.IsCancellationRequested && !_closing.IsCancellationRequested)
+            {
+                ThrowIfRemoved(model, removed);
+                throw;
             }
             catch (Exception e) when (e is OperationCanceledException or LocalLlmException)
             {
@@ -124,8 +143,17 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
         }
         finally
         {
+            lock (_holdsLock)
+            {
+                if (_running?.Removed == removed) _running = null;
+            }
             _gate.Release();
         }
+    }
+
+    private static void ThrowIfRemoved(InstalledModel model, CancellationTokenSource removed)
+    {
+        if (removed.IsCancellationRequested) throw new LocalLlmException($"{model.Name} was removed, so it stopped answering.");
     }
 
     private async Task<ILlamaSession> LoadAsync(InstalledModel model)
@@ -197,7 +225,21 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
 
     public async Task<IDisposable> ReleaseAsync(string filePath, CancellationToken ct = default)
     {
-        await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        var hold = new DeletingHold(this, filePath);
+        lock (_holdsLock)
+        {
+            _deleting[filePath] = _deleting.GetValueOrDefault(filePath) + 1;
+            if (_running is { } running && running.Path == filePath) running.Removed.Cancel();
+        }
+        try
+        {
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            hold.Dispose();
+            throw;
+        }
         try
         {
             if (_loadedPath == filePath) UnloadLocked();
@@ -206,12 +248,26 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
         {
             _gate.Release();
         }
-        return new NoHold();
+        return hold;
     }
 
-    private sealed class NoHold : IDisposable
+    private void EndDeleting(string filePath)
     {
-        public void Dispose() { }
+        lock (_holdsLock)
+        {
+            if (_deleting.GetValueOrDefault(filePath) <= 1) _deleting.Remove(filePath);
+            else _deleting[filePath]--;
+        }
+    }
+
+    private sealed class DeletingHold(OnDeviceAiEngine owner, string filePath) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0) owner.EndDeleting(filePath);
+        }
     }
 
     private void UnloadLocked()

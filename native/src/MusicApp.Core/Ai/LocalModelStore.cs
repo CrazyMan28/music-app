@@ -263,7 +263,8 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     /// </summary>
     public async Task<bool> DeleteAsync(InstalledModel model, CancellationToken ct = default)
     {
-        using var hold = await _release(model.FilePath, CancellationToken.None).ConfigureAwait(false);
+        // The hold keeps the engine from loading the file again until it is deleted.
+        using var hold = await _release(model.FilePath, ct).ConfigureAwait(false);
         try
         {
             File.Delete(model.FilePath);
