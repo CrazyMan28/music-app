@@ -11,6 +11,8 @@ public sealed class CoreServicesTests
         Discord = discord,
         YouTube = new FakeYouTubeClient(),
         LegacyLikedPlaylistId = () => null,
+        LegacyAi = () => null,
+        Secrets = new FakeSecretStore(),
     };
 
     [Fact]
@@ -114,5 +116,74 @@ public sealed class CoreServicesTests
         Assert.True(audio.Disposed);
         Assert.True(media.Disposed);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => core.Library.GetSongsAsync());
+    }
+
+    [Fact]
+    public async Task The_AI_services_are_wired_to_the_library_file_the_models_folder_and_the_injected_handler()
+    {
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+        var api = new FakeJsonApi
+        {
+            Handler = _ => FakeJsonApi.Json("""{"choices":[{"message":{"role":"assistant","content":"{\"title\":\"Hello\",\"artist\":\"Adele\",\"alternates\":[],\"search_query\":\"Adele Hello\"}"}}]}"""),
+        };
+        var secrets = new FakeSecretStore();
+        secrets.Set(global::MusicApp.Core.Ai.AiSecretNames.MistralApiKey, "mk-test");
+
+        await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(),
+            Offline(new FakeDiscordPresence()) with { Secrets = secrets, AiHttpHandler = api, LlamaBackend = new FakeLlamaBackend() });
+
+        Assert.Equal(Path.Combine(temp.Path, "models"), core.Models.Directory);
+        Assert.True(core.Ai.Readiness().IsReady);
+        var guess = await core.Ai.ResolveSongQueryAsync("hello from the other side");
+        Assert.Equal("Hello", guess.Value!.Title);
+        Assert.Equal("Bearer mk-test", Assert.Single(api.Requests).Headers["Authorization"]);
+
+        var session = await core.Chats.CreateSessionAsync();
+        Assert.Equal("New chat", (await core.Chats.FindSessionAsync(session))!.Title);
+        Assert.NotNull(core.ChatAssistant);
+        Assert.NotNull(core.CloudAi);
+        Assert.NotNull(core.Labels);
+    }
+
+    [Fact]
+    public async Task The_old_apps_AI_setup_is_imported_at_startup()
+    {
+        using var temp = new TempDirectory();
+        var secrets = new FakeSecretStore();
+        var legacy = new global::MusicApp.Core.Ai.LegacyAiValues(
+            new Dictionary<string, string> { ["openrouter_api_key"] = "sk-or-1" }, "CLOUD", "OPENROUTER", null);
+
+        await using var core = await CoreServices.CreateAsync(new global::MusicApp.Core.Platform.AppPaths(temp.Path), new FakeAudioOutput(),
+            new FakeMediaControls(), Offline(new FakeDiscordPresence()) with { Secrets = secrets, LegacyAi = () => legacy });
+
+        Assert.Equal("sk-or-1", secrets.Get(global::MusicApp.Core.Ai.AiSecretNames.OpenRouterApiKey));
+        Assert.Equal(global::MusicApp.Core.Ai.AiProvider.OpenRouter, core.Settings.Current.AiProvider);
+        Assert.True(core.Settings.Current.LegacyAiImported);
+    }
+
+    [Fact]
+    public async Task Deleting_a_model_frees_it_in_the_engine_and_disposing_frees_the_loaded_one()
+    {
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+        var backend = new FakeLlamaBackend();
+        var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(),
+            Offline(new FakeDiscordPresence()) with { LlamaBackend = backend });
+        Directory.CreateDirectory(core.Models.Directory);
+        await File.WriteAllTextAsync(Path.Combine(core.Models.Directory, "a.gguf"), "gguf");
+        await File.WriteAllTextAsync(Path.Combine(core.Models.Directory, "b.gguf"), "gguf");
+        core.Models.Refresh();
+        var (a, b) = (core.Models.Installed[0], core.Models.Installed[1]);
+
+        await core.OnDeviceAi.GenerateAsync(a, "s", "u");
+        Assert.True(await core.Models.DeleteAsync(a));
+        Assert.Equal(1, backend.Closed);
+
+        await core.OnDeviceAi.GenerateAsync(b, "s", "u");
+        await core.DisposeAsync();
+        await core.DisposeAsync();
+        Assert.Equal(2, backend.Closed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => core.Chats.GetSessionsAsync());
     }
 }

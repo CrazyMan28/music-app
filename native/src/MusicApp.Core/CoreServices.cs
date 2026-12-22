@@ -1,3 +1,4 @@
+using MusicApp.Core.Ai;
 using MusicApp.Core.Library;
 using MusicApp.Core.Online;
 using MusicApp.Core.Playback;
@@ -21,6 +22,27 @@ public sealed class CoreServices : IAsyncDisposable
     public required IDownloadService Downloads { get; init; }
     public required IPlaybackController Player { get; init; }
     public required IDiscordPresence Discord { get; init; }
+
+    /// <summary>"Name that song", Discover, readiness and the AI choice (cloud provider or on-device).</summary>
+    public IAiAssistant Ai { get; init; } = null!;
+
+    /// <summary>Mistral, OpenRouter or a local server, as selected in settings (also connection tests and local server detection).</summary>
+    public ICloudAi CloudAi { get; init; } = null!;
+
+    /// <summary>The library chat's saved sessions and messages (the shared chat tables).</summary>
+    public IChatStore Chats { get; init; } = null!;
+
+    /// <summary>Song labels (shared with the phone).</summary>
+    public ILabelStore Labels { get; init; } = null!;
+
+    /// <summary>Library chat: tools over the library, deletes only after <see cref="LibraryChatAssistant.ConfirmPendingAsync"/>.</summary>
+    public LibraryChatAssistant ChatAssistant { get; init; } = null!;
+
+    /// <summary>On-device models in <c>&lt;data&gt;/models</c>: catalog, downloads, import, delete, active pick.</summary>
+    public LocalModelStore Models { get; init; } = null!;
+
+    /// <summary>The on-device engine (llama.cpp). Rarely needed directly: <see cref="Ai"/> routes to it.</summary>
+    public IOnDeviceAi OnDeviceAi { get; init; } = null!;
 
     /// <summary>What happened to the library at startup (backup made, songs recovered), for a one-time notice.</summary>
     public required LibraryStartupReport StartupReport { get; init; }
@@ -110,6 +132,14 @@ public sealed record CoreServicesOptions
     public ISecretStore? Secrets { get; init; }
     /// <summary>Reads the old app's "Liked Songs" playlist id; defaults to its Java preferences.</summary>
     public Func<long?>? LegacyLikedPlaylistId { get; init; }
+    /// <summary>Handler for every AI request (cloud and local server); defaults to real sockets.</summary>
+    public HttpMessageHandler? AiHttpHandler { get; init; }
+    /// <summary>Handler for model downloads; defaults to real sockets.</summary>
+    public HttpMessageHandler? ModelDownloadHandler { get; init; }
+    /// <summary>The on-device inference backend; defaults to llama.cpp through LLamaSharp.</summary>
+    public ILlamaBackend? LlamaBackend { get; init; }
+    /// <summary>Reads the old PC app's AI keys and choices; defaults to its secrets file and Java preferences.</summary>
+    public Func<LegacyAiValues?>? LegacyAi { get; init; }
 }
 
 /// <summary>Startup outcome. <see cref="RecoveredSongs"/> &gt; 0 when songs were rebuilt from the music folder.</summary>
