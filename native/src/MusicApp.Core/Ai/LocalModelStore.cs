@@ -39,7 +39,7 @@ public sealed record LocalModelStoreOptions
 /// <c>.meta.json</c> sidecar. The active pick is <see cref="AppSettings.ActiveLocalModel"/>. Thread-safe;
 /// <see cref="Changed"/> is raised on any thread.
 /// </summary>
-public sealed class LocalModelStore : IAsyncDisposable
+public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
 {
     public const string MetaSuffix = ".meta.json";
 
