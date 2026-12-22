@@ -91,6 +91,8 @@ public sealed class PlaybackController : IPlaybackController
 
     public int QueueIndex { get { lock (_gate) return _index; } }
 
+    public Song? Upcoming => null;
+
     public bool Shuffle
     {
         get { lock (_gate) return _shuffle; }

@@ -37,3 +37,14 @@ public sealed class AudioFailedEventArgs(long source, string message) : AudioSou
 {
     public string Message { get; } = message;
 }
+
+/// <summary>
+/// An output that can get the next file ready while the current one plays, so the change of song has no gap.
+/// <see cref="PlaybackController"/> calls <see cref="Preload"/> whenever the song after the current one
+/// changes (null: nothing plays next, drop what was preloaded). The next <see cref="IAudioOutput.Open"/> of that
+/// file should then start at once.
+/// </summary>
+public interface IPreloadingAudioOutput : IAudioOutput
+{
+    void Preload(string? filePath);
+}

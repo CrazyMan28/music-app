@@ -40,4 +40,7 @@ public interface IPlaybackController : IDisposable
     void Next();
     void Seek(TimeSpan position);
     void Stop();
+
+    /// <summary>The song that plays when this one ends (per <see cref="Repeat"/>), or null; for preloading and "Up next".</summary>
+    Song? Upcoming => null;
 }
