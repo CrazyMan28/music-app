@@ -230,4 +230,53 @@ public sealed class KotlinInteropTests : IDisposable
         using var pcApi = new HubApi($"https://127.0.0.1:{port2}", fingerprint, local.DeviceToken);
         Assert.Empty((await pcApi.ChangesAsync(0)).Records);
     }
+    [KotlinInteropFact]
+    public async Task Two_csharp_engines_sync_a_library_through_the_kotlin_relay()
+    {
+        var dataDir = _temp.File("relay-engines");
+        var port = FreePort();
+        var bootstrap = PairFromCli(dataDir); // creates the relay's identity
+        Serve(dataDir, port);
+        await WaitUntilServingAsync($"https://127.0.0.1:{port}", bootstrap.Fingerprint);
+        // Links made now carry the address the relay serves on, as a phone would scan them.
+        var first = PairFromCli(dataDir);
+        var second = PairFromCli(dataDir);
+        Assert.Contains(new HubAddress("127.0.0.1", port), first.Addresses);
+
+        using var a = new Engine.Device("A");
+        using var b = new Engine.Device("B");
+        Assert.IsType<global::MusicApp.Core.Sync.Engine.PairResult.Success>(await a.Engine.PairAsync(first, "A", "linux"));
+        Assert.IsType<global::MusicApp.Core.Sync.Engine.PairResult.Success>(await b.Engine.PairAsync(second, "B", "linux"));
+
+        var song = await a.AddSongAsync("dQw4w9WgXcQ", Engine.SyncWorld.Audio(1, 200_000), "Ünïcødé ♫");
+        var playlist = await a.Store.CreatePlaylistAsync("Road trip");
+        await a.Store.AddToPlaylistAsync(playlist.Id, song.Id);
+        a.Prefs.Set("accent", "TEAL");
+        var pushed = await a.SyncAsync();
+        Assert.Equal(1, pushed.AudioUploaded);
+
+        var pulled = await b.SyncAsync();
+        Assert.Equal(1, pulled.AudioDownloaded);
+        Assert.Equal(["Ünïcødé ♫"], b.Rows("SELECT title FROM songs"));
+        Assert.Equal(["Road trip"], b.Rows("SELECT name FROM playlists WHERE name = 'Road trip'"));
+        Assert.Equal(1, b.Exec("SELECT COUNT(*) FROM playlist_song_cross_ref"));
+        Assert.Equal("TEAL", b.Prefs["accent"]);
+        Assert.Equal(Engine.SyncWorld.Audio(1, 200_000), await File.ReadAllBytesAsync(Path.Combine(b.MusicDir, "dQw4w9WgXcQ.m4a")));
+
+        // A conflict the relay decides: B renames later and pushes while A is between its pull and its push.
+        a.Tick(); await a.Store.RenamePlaylistAsync(playlist.Id, "Older name");
+        b.Tick(5_000); await b.Store.RenamePlaylistAsync((await b.Store.GetPlaylistsAsync()).Single(p => p.Name == "Road trip").Id, "Newer name");
+        a.Engine.BeforePush = async () => await b.SyncAsync();
+        var lost = await a.SyncAsync();
+        a.Engine.BeforePush = null;
+        Assert.Equal(1, lost.ConflictsLost);
+        Assert.Contains("Newer name", a.Rows("SELECT name FROM playlists"));
+
+        // A delete travels; the song's file goes with it.
+        await b.Store.DeleteSongAsync((await b.Store.GetSongsAsync()).Single().Id, deleteFile: true);
+        await b.SyncAsync();
+        await a.SyncAsync();
+        Assert.Empty(a.Rows("SELECT title FROM songs"));
+        Assert.False(File.Exists(Path.Combine(a.MusicDir, "dQw4w9WgXcQ.m4a")));
+    }
 }
