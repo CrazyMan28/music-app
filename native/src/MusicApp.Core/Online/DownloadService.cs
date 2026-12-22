@@ -26,6 +26,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
     private readonly long _chunkSize;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Job> _jobs = [];
+    private readonly HashSet<string> _liveParts = [];
 
     private sealed class Job(string videoId, CancellationTokenSource cts, DownloadProgress progress)
     {
@@ -33,6 +34,8 @@ public sealed class DownloadService : IDownloadService, IDisposable
         public CancellationTokenSource Cts { get; } = cts;
         public DownloadProgress Progress { get; set; } = progress;
         public Task<Song> Task { get; set; } = null!;
+        /// <summary>A newer download of the same video replaced this cancelled one: its late reports are dropped.</summary>
+        public bool Superseded { get; set; }
     }
 
     /// <param name="handler">The HTTP handler to download with (tests pass a fake); null uses a normal one.</param>
@@ -65,9 +68,11 @@ public sealed class DownloadService : IDownloadService, IDisposable
         bool joined;
         lock (_gate)
         {
-            joined = _jobs.TryGetValue(result.VideoId, out job!);
+            // A cancelled job may still be winding down: start a new one instead of joining its cancellation.
+            joined = _jobs.TryGetValue(result.VideoId, out job!) && !job.Cts.IsCancellationRequested;
             if (!joined)
             {
+                if (job is not null) job.Superseded = true;
                 job = new Job(result.VideoId, CancellationTokenSource.CreateLinkedTokenSource(ct),
                     new DownloadProgress(result.VideoId, result.Title, DownloadState.Queued, null, null));
                 _jobs[result.VideoId] = job;
@@ -118,10 +123,14 @@ public sealed class DownloadService : IDownloadService, IDisposable
 
                 Directory.CreateDirectory(_paths.MusicDirectory);
                 var finalFile = Path.Combine(_paths.MusicDirectory, $"{result.VideoId}.{stream.FileExtension}");
-                partFile = finalFile + ".part";
+                // Unique per job: a cancelled download of the same video may still be cleaning up its own.
+                partFile = Path.Combine(_paths.MusicDirectory, $"{result.VideoId}.{Guid.NewGuid():N}.part");
+                lock (_gate) _liveParts.Add(partFile);
                 await DownloadToFileAsync(job, stream, partFile, token).ConfigureAwait(false);
                 File.Move(partFile, finalFile, overwrite: true);
+                lock (_gate) _liveParts.Remove(partFile);
                 partFile = null;
+                DeleteLeftoverParts(result.VideoId);
 
                 var song = await _library.AddSongAsync(new NewSong(
                     result.Title, result.Artist, result.VideoId, finalFile,
@@ -158,6 +167,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
             lock (_gate)
             {
                 if (_jobs.TryGetValue(job.VideoId, out var current) && current == job) _jobs.Remove(job.VideoId);
+                if (partFile is not null) _liveParts.Remove(partFile);
             }
             job.Cts.Dispose();
         }
@@ -245,8 +255,29 @@ public sealed class DownloadService : IDownloadService, IDisposable
         {
             progress = job.Progress with { State = state, Fraction = fraction, Error = error };
             job.Progress = progress;
+            if (job.Superseded) return;
         }
         ProgressChanged?.Invoke(this, progress);
+    }
+
+    /// <summary>Part files of this video left by a crash (no running download owns them).</summary>
+    private void DeleteLeftoverParts(string videoId)
+    {
+        string[] parts;
+        try
+        {
+            parts = Directory.GetFiles(_paths.MusicDirectory, $"{videoId}.*.part");
+        }
+        catch (IOException)
+        {
+            return;
+        }
+        foreach (var part in parts)
+        {
+            bool live;
+            lock (_gate) live = _liveParts.Contains(part);
+            if (!live) DeleteQuietly(part);
+        }
     }
 
     private static void DeleteQuietly(string? path)
