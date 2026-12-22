@@ -70,14 +70,41 @@ public static class NetworkAddresses
         }
     }
 
-    internal static string? FindExecutable(string name, string? path, bool windows, Func<string, bool> exists, string? programFiles) => name;
+    /// <summary>
+    /// The full path of <paramref name="name"/> on PATH (then, on Windows, the installer's folder), or null.
+    /// Only absolute PATH entries count: starting a bare name lets Windows run a file of that name from
+    /// the current folder, and a relative entry means the same.
+    /// </summary>
+    internal static string? FindExecutable(string name, string? path, bool windows, Func<string, bool> exists, string? programFiles)
+    {
+        var file = windows ? name + ".exe" : name;
+        var folders = (path ?? "").Split(windows ? ';' : ':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(f => f.Trim('"'))
+            .Where(f => windows ? IsWindowsAbsolute(f) : f.StartsWith('/'))
+            .ToList();
+        if (windows && !string.IsNullOrEmpty(programFiles)) folders.Add(programFiles.TrimEnd('\\') + "\\Tailscale");
+        foreach (var folder in folders)
+        {
+            var candidate = windows ? folder.TrimEnd('\\') + "\\" + file : folder.TrimEnd('/') + "/" + file;
+            if (exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsWindowsAbsolute(string folder) =>
+        (folder.Length >= 3 && char.IsAsciiLetter(folder[0]) && folder[1] == ':' && folder[2] is '\\' or '/') || folder.StartsWith(@"\\", StringComparison.Ordinal);
+
+    private static string? TailscaleExecutable() =>
+        FindExecutable("tailscale", Environment.GetEnvironmentVariable("PATH"), OperatingSystem.IsWindows(), File.Exists,
+            OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) : null);
 
     /// <summary>This machine's MagicDNS name if Tailscale runs; best effort with a short timeout.</summary>
     public static string? TailscaleDnsName()
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("tailscale", "status --json")
+            if (TailscaleExecutable() is not { } tailscale) return null;
+            using var process = Process.Start(new ProcessStartInfo(tailscale, "status --json")
             {
                 RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true,
             });

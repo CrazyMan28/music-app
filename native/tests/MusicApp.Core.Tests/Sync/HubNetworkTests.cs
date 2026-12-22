@@ -90,6 +90,9 @@ public sealed class HubNetworkTests
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Tools\tailscale.exe", @"tailscale.exe", @".\tailscale.exe", @"rel\tailscale.exe" };
         Assert.Equal(@"C:\Tools\tailscale.exe",
             NetworkAddresses.FindExecutable("tailscale", @";.;rel;C:\Tools", windows: true, files.Contains, programFiles: null));
+        // A network share counts, quoted entries too.
+        Assert.Equal(@"\\server\tools\tailscale.exe", NetworkAddresses.FindExecutable("tailscale", @"rel;""\\server\tools""", windows: true,
+            f => f == @"\\server\tools\tailscale.exe", programFiles: null));
         // Only relative entries (which mean "wherever the app was started from"): not found.
         Assert.Null(NetworkAddresses.FindExecutable("tailscale", @";.;rel", windows: true, files.Contains, programFiles: null));
         // The installer's folder, when it is not on PATH.
