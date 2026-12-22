@@ -139,12 +139,18 @@ public sealed partial class MainWindow : Window
     {
         if (_viewModels is null) return;
         var clock = Stopwatch.StartNew();
-        var current = ContentFrame.CurrentSourcePageType;
         foreach (var pageType in PageTypes.Values)
         {
-            if (pageType != current) NavigateFrame(pageType);
+            if (pageType != ContentFrame.CurrentSourcePageType) NavigateFrame(pageType);
         }
-        if (current is not null) NavigateFrame(current);
+        // Back to the screen the user is on (the one selected in the menu), whatever the frame showed when
+        // warming up started: otherwise the app opens on the last screen built (Settings) instead of Library.
+        if (_currentTag is not null && PageTypes.TryGetValue(_currentTag, out var selected) &&
+            ContentFrame.CurrentSourcePageType != selected)
+        {
+            NavigateFrame(selected);
+        }
+        CrashLog.Info($"Warm-up done; showing {ContentFrame.CurrentSourcePageType?.Name}");
         CrashLog.Info(string.Create(CultureInfo.InvariantCulture, $"Screens built in {clock.Elapsed.TotalMilliseconds:0} ms"));
     }
 
