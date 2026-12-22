@@ -25,6 +25,11 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
     private readonly Func<TimeSpan>? _livePosition;
     private Func<double>? _getVolume;
     private Action<double>? _setVolume;
+    private IMprisPlayer? _player;
+    private bool _shuffle;
+    private RepeatMode _repeat;
+    private TimeSpan _lastPosition;
+    private long _lastUpdateTicks;
 
     /// <param name="busAddress">The bus to use; the user's session bus by default.</param>
     /// <param name="livePosition">Reads the playing position now (the audio output's clock).</param>
@@ -71,6 +76,35 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
         }
     }
 
+    /// <summary>
+    /// Lets the desktop seek, and read and set volume, shuffle and repeat (CanSeek is false until this is called).
+    /// </summary>
+    public void ConnectPlayer(IMprisPlayer player)
+    {
+        lock (_gate)
+        {
+            _player = player;
+            _getVolume = () => player.Volume;
+            _setVolume = v => player.Volume = v;
+            _shuffle = player.Shuffle;
+            _repeat = player.Repeat;
+        }
+    }
+
+    /// <summary>Gives the downloaded cover for an artwork URL, or null while it is not there.</summary>
+    public Func<string, string?>? CachedArt { get; set; }
+
+    /// <summary>The cover finished downloading: tells the desktop again, now with the local file.</summary>
+    public void RefreshMetadata()
+    {
+        NowPlaying? now;
+        lock (_gate) now = _now;
+        Signal(new Dictionary<string, VariantValue> { ["Metadata"] = ToVariant(Metadata(now)) });
+    }
+
+    private IReadOnlyDictionary<string, object> Metadata(NowPlaying? now) =>
+        MprisModel.Metadata(now, now?.ArtworkUrl is { } url ? CachedArt?.Invoke(url) : null);
+
     /// <summary>Lets the desktop read and set the player's volume (0..1).</summary>
     public void ConnectVolume(Func<double> get, Action<double> set)
     {
@@ -83,21 +117,40 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
 
     public void Update(NowPlaying? nowPlaying)
     {
-        Dictionary<string, VariantValue> changed;
-        DBusConnection? connection;
+        var changed = new Dictionary<string, VariantValue>();
+        long? seeked = null;
         lock (_gate)
         {
             var before = _now;
             _now = nowPlaying;
-            connection = _connection;
-            changed = new Dictionary<string, VariantValue>();
             if (MprisModel.PlaybackStatus(before) != MprisModel.PlaybackStatus(nowPlaying))
                 changed["PlaybackStatus"] = VariantValue.String(MprisModel.PlaybackStatus(nowPlaying));
             if (before?.Song != nowPlaying?.Song || before?.Duration != nowPlaying?.Duration)
-                changed["Metadata"] = ToVariant(MprisModel.Metadata(nowPlaying));
+                changed["Metadata"] = ToVariant(Metadata(nowPlaying));
+            if (_player is { } player)
+            {
+                if (player.Shuffle != _shuffle) changed["Shuffle"] = VariantValue.Bool(_shuffle = player.Shuffle);
+                if (player.Repeat != _repeat) changed["LoopStatus"] = VariantValue.String(MprisModel.LoopStatus(_repeat = player.Repeat));
+            }
+            // The position is not signalled as it moves, only when it jumps (a seek in the app): Seeked.
+            var nowTicks = Environment.TickCount64;
+            if (before is not null && nowPlaying is not null && before.Song.Id == nowPlaying.Song.Id)
+            {
+                var expected = _lastPosition + (before.IsPlaying ? TimeSpan.FromMilliseconds(nowTicks - _lastUpdateTicks) : TimeSpan.Zero);
+                if ((nowPlaying.Position - expected).Duration() > TimeSpan.FromSeconds(1.5)) seeked = MprisModel.PositionMicros(nowPlaying);
+            }
+            _lastPosition = nowPlaying?.Position ?? TimeSpan.Zero;
+            _lastUpdateTicks = nowTicks;
         }
-        if (connection is null || changed.Count == 0) return;
+        if (changed.Count > 0) Signal(changed);
+        if (seeked is { } position) SignalSeeked(position);
+    }
 
+    private void Signal(Dictionary<string, VariantValue> changed)
+    {
+        DBusConnection? connection;
+        lock (_gate) connection = _connection;
+        if (connection is null) return;
         var w = connection.GetMessageWriter();
         try
         {
@@ -111,6 +164,55 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
         {
             w.Dispose();
         }
+    }
+
+    private void SignalSeeked(long micros)
+    {
+        DBusConnection? connection;
+        lock (_gate) connection = _connection;
+        if (connection is null) return;
+        using var w = connection.GetMessageWriter();
+        w.WriteSignalHeader(null, ObjectPath, PlayerIface, "Seeked", "x");
+        w.WriteInt64(micros);
+        connection.TrySendMessage(w.CreateMessage());
+    }
+
+    /// <summary>Seeks for the desktop, then says where it went (Seeked), as the spec asks.</summary>
+    private void SeekFor(MethodContext context, string member)
+    {
+        IMprisPlayer? player;
+        NowPlaying? now;
+        lock (_gate)
+        {
+            player = _player;
+            now = _now;
+        }
+        var reader = context.Request.GetBodyReader();
+        if (player is not null && now is not null)
+        {
+            if (_livePosition is not null) now = now with { Position = _livePosition() };
+            if (member == "Seek")
+            {
+                if (MprisModel.SeekTarget(now, reader.ReadInt64()) is { } target) Seek(player, target);
+                else player.Next();
+            }
+            else if (MprisModel.SetPositionTarget(now, reader.ReadObjectPathAsString(), reader.ReadInt64()) is { } target)
+            {
+                Seek(player, target);
+            }
+        }
+        ReplyEmpty(context);
+    }
+
+    private void Seek(IMprisPlayer player, TimeSpan target)
+    {
+        player.Seek(target);
+        lock (_gate)
+        {
+            _lastPosition = target;
+            _lastUpdateTicks = Environment.TickCount64;
+        }
+        SignalSeeked((long)(target.TotalMilliseconds * 1000));
     }
 
     public ValueTask HandleMethodAsync(MethodContext context)
@@ -142,8 +244,11 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
                 ButtonPressed?.Invoke(this, button);
                 ReplyEmpty(context);
                 break;
-            case PlayerIface when member is "Seek" or "SetPosition" or "OpenUri":
-                ReplyEmpty(context); // CanSeek is false; accepted and ignored as the spec allows.
+            case PlayerIface when member is "Seek" or "SetPosition":
+                SeekFor(context, member);
+                break;
+            case PlayerIface when member == "OpenUri":
+                ReplyEmpty(context); // no URI schemes are supported; accepted and ignored as the spec allows.
                 break;
             default:
                 context.ReplyUnknownMethodError();
@@ -192,10 +297,23 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
                 var name = reader.ReadString();
                 var value = reader.ReadVariantValue();
                 Action<double>? setVolume;
-                lock (_gate) setVolume = _setVolume;
-                if (iface == PlayerIface && name == "Volume" && value.Type == VariantValueType.Double && setVolume is not null)
-                    setVolume(Math.Clamp(value.GetDouble(), 0, 1));
-                ReplyEmpty(context); // LoopStatus, Rate and Shuffle are ignored, as a player may.
+                IMprisPlayer? player;
+                lock (_gate)
+                {
+                    setVolume = _setVolume;
+                    player = _player;
+                }
+                if (iface == PlayerIface)
+                {
+                    if (name == "Volume" && value.Type == VariantValueType.Double && setVolume is not null)
+                        setVolume(Math.Clamp(value.GetDouble(), 0, 1));
+                    else if (name == "Shuffle" && value.Type == VariantValueType.Bool && player is not null)
+                        player.Shuffle = value.GetBool();
+                    else if (name == "LoopStatus" && value.Type == VariantValueType.String && player is not null
+                             && MprisModel.RepeatFor(value.GetString()) is { } repeat)
+                        player.Repeat = repeat;
+                }
+                ReplyEmpty(context); // Rate is fixed at 1, as a player may.
                 return;
             }
             default:
@@ -223,20 +341,22 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
 
         NowPlaying? now;
         Func<double>? getVolume;
+        IMprisPlayer? player;
         lock (_gate)
         {
             now = _now;
             getVolume = _getVolume;
+            player = _player;
         }
         // Position is never signalled (the spec says so): read it live, not from the last Update.
         if (now is not null && _livePosition is not null) now = now with { Position = _livePosition() };
         return new()
         {
             ["PlaybackStatus"] = VariantValue.String(MprisModel.PlaybackStatus(now)),
-            ["LoopStatus"] = VariantValue.String("None"),
+            ["LoopStatus"] = VariantValue.String(MprisModel.LoopStatus(player?.Repeat ?? RepeatMode.Off)),
             ["Rate"] = VariantValue.Double(1),
-            ["Shuffle"] = VariantValue.Bool(false),
-            ["Metadata"] = ToVariant(MprisModel.Metadata(now)),
+            ["Shuffle"] = VariantValue.Bool(player?.Shuffle ?? false),
+            ["Metadata"] = ToVariant(Metadata(now)),
             ["Volume"] = VariantValue.Double(getVolume?.Invoke() ?? 1),
             ["Position"] = VariantValue.Int64(MprisModel.PositionMicros(now)),
             ["MinimumRate"] = VariantValue.Double(1),
@@ -245,7 +365,7 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
             ["CanGoPrevious"] = VariantValue.Bool(true),
             ["CanPlay"] = VariantValue.Bool(true),
             ["CanPause"] = VariantValue.Bool(true),
-            ["CanSeek"] = VariantValue.Bool(false),
+            ["CanSeek"] = VariantValue.Bool(player is not null && now is not null),
             ["CanControl"] = VariantValue.Bool(true),
         };
     }

@@ -22,6 +22,32 @@ class PlaybackResumeTest {
     }
 
     @Test
+    fun aSaveIsOneWriteSoAKillCanNeverTearIt() {
+        // Android can kill the app between two writes: queue, index and position go together.
+        val store = MemoryStore()
+        var writes = 0
+        val counting = object : com.crazyman28.musicapp.data.settings.KeyValueStore by store {
+            override fun putString(key: String, value: String?) { writes++; store.putString(key, value) }
+            override fun putLong(key: String, value: Long) { writes++; store.putLong(key, value) }
+        }
+        PlaybackResumeStore(counting).save(ResumePoint(listOf(3L, 1L, 2L), index = 1, positionMs = 42_000L))
+        assertEquals(1, writes)
+        assertEquals(ResumePoint(listOf(3L, 1L, 2L), 1, 42_000L), PlaybackResumeStore(store).load())
+    }
+
+    @Test
+    fun aPointSavedByThePreviousVersionStillLoads() {
+        val store = MemoryStore()
+        store.putString("playback.resume.queue", "3,1,2")
+        store.putLong("playback.resume.index", 2L)
+        store.putLong("playback.resume.position", 7_000L)
+        assertEquals(ResumePoint(listOf(3L, 1L, 2L), 2, 7_000L), PlaybackResumeStore(store).load())
+
+        PlaybackResumeStore(store).save(null) // and stopping forgets it too
+        assertNull(PlaybackResumeStore(store).load())
+    }
+
+    @Test
     fun stoppingForgetsIt() {
         val store = MemoryStore()
         val resume = PlaybackResumeStore(store)
@@ -103,6 +129,15 @@ class PlaybackResumeTest {
         assertEquals(ResumePoint(listOf(1L, 2L), 1, 30_000L), PlaybackResumeStore(store).load())
 
         tracker.stopped()
+        assertNull(PlaybackResumeStore(store).load())
+    }
+    @Test
+    fun removingEverySongFromTheQueueForgetsIt() {
+        val store = MemoryStore()
+        val tracker = ResumeTracker(PlaybackResumeStore(store))
+        tracker.onState(playing(5_000L))
+        // The user removed the songs one by one until the queue was empty.
+        tracker.onState(PlaybackUiState(connected = true, songId = null, queue = emptyList()))
         assertNull(PlaybackResumeStore(store).load())
     }
 }

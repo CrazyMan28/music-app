@@ -83,7 +83,7 @@ public sealed class SyncHostControllerTests : IAsyncDisposable
 
     private static void AssertPortFree(int port)
     {
-        var l = new TcpListener(IPAddress.Any, port);
+        var l = new TcpListener(IPAddress.Loopback, port);
         l.Start();
         l.Stop();
     }
@@ -278,7 +278,7 @@ public sealed class SyncHostControllerTests : IAsyncDisposable
     [Fact]
     public async Task A_taken_port_on_the_first_run_moves_to_a_free_one()
     {
-        var taken = new TcpListener(IPAddress.Any, 0);
+        var taken = new TcpListener(IPAddress.Loopback, 0); // the same address the test hub binds: Windows lets a specific address bind over a wildcard one
         taken.Start();
         _blockers.Add(taken);
         var host = Controller(((IPEndPoint)taken.LocalEndpoint).Port);
@@ -296,7 +296,7 @@ public sealed class SyncHostControllerTests : IAsyncDisposable
         var port = first.State.Port!.Value;
         await first.DisposeAsync();
 
-        var blocker = new TcpListener(IPAddress.Any, port);
+        var blocker = new TcpListener(IPAddress.Loopback, port);
         blocker.Start();
         _blockers.Add(blocker);
         var second = Controller(port);

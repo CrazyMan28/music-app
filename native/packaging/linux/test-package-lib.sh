@@ -28,6 +28,10 @@ check "control carries the size" "Installed-Size: 4567" "$(grep '^Installed-Size
 check "control needs libadwaita 1.5" "1" "$(grep -c 'libadwaita-1-0 (>= 1.5)' <<<"$control")"
 check "control needs GStreamer's AAC/M4A decoder" "1" "$(grep -c 'gstreamer1.0-libav' <<<"$control")"
 check "control does not need VLC any more" "0" "$(grep -c vlc <<<"$control")"
+check "control needs libgomp for the on-device AI (llama.cpp)" "1" "$(grep '^Depends:' <<<"$control" | grep -c 'libgomp1')"
+check "the rpm needs libgomp too" "1" "$(grep -c '^Requires: *libgomp' "$here/musicapp.spec")"
+check "control recommends pactl, for pausing when headphones are unplugged" "1" "$(grep '^Recommends:' <<<"$control" | grep -c pulseaudio-utils)"
+check "the rpm recommends pactl too" "1" "$(grep -c '^Recommends: *pulseaudio-utils' "$here/musicapp.spec")"
 check "control description lines are indented" "0" "$(sed -n '/^Description:/,$p' <<<"$control" | tail -n +2 | grep -vc '^ ')"
 if command -v dpkg-deb >/dev/null; then
   mkdir -p "$tmp/pkg/DEBIAN" "$tmp/pkg/opt/x" && echo hi > "$tmp/pkg/opt/x/f"
