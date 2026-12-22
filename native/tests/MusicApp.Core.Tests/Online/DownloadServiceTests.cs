@@ -245,6 +245,29 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadingAgainRightAfterCancelStartsAFreshDownload()
+    {
+        var data = Serve("v");
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _http.RequestArrived += _ => arrived.TrySetResult();
+        _http.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _http.CancelWhileHeld = false; // the cancelled download is still cleaning up when the next one starts
+        var service = Service();
+        var first = service.DownloadAsync(Result("v"));
+        await arrived.Task.WaitAsync(Timeout);
+
+        service.Cancel("v");
+        var second = service.DownloadAsync(Result("v")); // the user clicks Download again at once
+        _http.Gate.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Timeout));
+
+        var song = await second.WaitAsync(Timeout);
+        Assert.Equal(data, await File.ReadAllBytesAsync(song.LocalPath));
+        Assert.Equal(["v.m4a"], FilesInMusicFolder());
+        Assert.Equal(DownloadState.Done, _events.Last().State);
+    }
+
+    [Fact]
     public async Task AJoinerThatGivesUpOnlyStopsWaiting()
     {
         Serve("v");

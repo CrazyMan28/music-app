@@ -239,6 +239,8 @@ public sealed class LibraryBootstrapTests : IDisposable
         MusicFile("short.m4a");
         MusicFile(".abcdefghijk.m4a.import-part");
         MusicFile("abcdefghijk.part");
+        MusicFile("abcdefghijk.m4a.part");
+        MusicFile("abcdefghijk.0123456789abcdef0123456789abcdef.part"); // a download in progress
         MusicFile("Abc Def Ghi.mp3");
         Directory.CreateDirectory(Path.Combine(_paths.MusicDirectory, "abcdefghijk.m4a"));
         var before = Directory.GetFileSystemEntries(_paths.MusicDirectory).Order().ToArray();

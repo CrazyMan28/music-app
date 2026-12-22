@@ -18,6 +18,8 @@ public sealed class FakeHttpHandler : HttpMessageHandler
     public bool HideLength { get; set; }
     /// <summary>When set, every request waits for it before answering.</summary>
     public TaskCompletionSource? Gate { get; set; }
+    /// <summary>When false, a held request notices cancellation only once the gate opens (a slow socket).</summary>
+    public bool CancelWhileHeld { get; set; } = true;
     /// <summary>Raised as a request arrives (before the gate).</summary>
     public event Action<HttpRequestMessage>? RequestArrived;
 
@@ -29,7 +31,7 @@ public sealed class FakeHttpHandler : HttpMessageHandler
         var url = request.RequestUri!.ToString();
         lock (_gate) Requests.Add((url, request.Headers.Range));
         RequestArrived?.Invoke(request);
-        if (Gate is { } gate) await gate.Task.WaitAsync(ct);
+        if (Gate is { } gate) await (CancelWhileHeld ? gate.Task.WaitAsync(ct) : gate.Task);
         ct.ThrowIfCancellationRequested();
 
         if (Errors.TryGetValue(url, out var code)) return new HttpResponseMessage(code) { RequestMessage = request };
