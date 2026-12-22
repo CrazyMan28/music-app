@@ -48,20 +48,145 @@
             if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
           }
 
+      # build.ps1 prints all of dotnet's and ISCC's output and writes installer=<path> to GITHUB_OUTPUT.
       - name: Publish and build the installer
         id: package
         shell: pwsh
         run: |
-          $installer = & native/packaging/windows/build.ps1 | Select-Object -Last 1
+          & native/packaging/windows/build.ps1
+          $installer = Get-Content native/artifacts/installer/installer-path.txt
           if (-not (Test-Path $installer)) { throw "build.ps1 did not produce an installer" }
-          "installer=$installer" >> $env:GITHUB_OUTPUT
-          Get-Item $installer | Format-List Name, Length
+          Get-Item $installer | Format-List FullName, Length
 
       - name: UI tests against the published app
         shell: pwsh
         env:
           MUSICAPP_UI_TEST_LOG_DIR: ${{ runner.temp }}\musicapp-ui-logs
         run: dotnet test native/tests/MusicApp.Windows.UiTests --configuration Release --logger "console;verbosity=normal"
+
+      # The owner lost their library when the old app was upgraded: its jpackage MSI installed INTO the
+      # data folder and deletes its whole install folder on uninstall. Prove, with the REAL old 0.2.0 MSI,
+      # that the new setup removes it and keeps the database, deleted-songs.json and the song files
+      # byte-identical, and deletes only the old program files.
+      - name: Installer replaces the old MSI app without losing the library
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = '${{ steps.package.outputs.installer }}'
+          $work = Join-Path $env:RUNNER_TEMP 'old-app-upgrade'
+          $data = Join-Path $env:LOCALAPPDATA 'MusicApp'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\MusicApp'
+          $safety = Join-Path $env:LOCALAPPDATA 'MusicApp-backups'
+          $oldUpgradeCode = '{8F2B6B2E-6C1A-4E7A-9C3A-2A1E6F7D9B10}'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+          Add-Type -Namespace Msi -Name Native -MemberDefinition @'
+          [DllImport("msi.dll", CharSet = CharSet.Unicode)] public static extern uint MsiEnumRelatedProducts(string upgradeCode, uint reserved, uint index, System.Text.StringBuilder productCode);
+          [DllImport("msi.dll", CharSet = CharSet.Unicode)] public static extern uint MsiGetProductInfo(string product, string property, System.Text.StringBuilder value, ref uint size);
+          '@
+          function Get-OldProducts {
+            $codes = @()
+            for ($i = 0; ; $i++) {
+              $code = [Text.StringBuilder]::new(39)
+              if ([Msi.Native]::MsiEnumRelatedProducts($oldUpgradeCode, 0, $i, $code) -ne 0) { break }
+              $codes += $code.ToString()
+            }
+            $codes
+          }
+          function Get-ProductInfo([string] $code, [string] $property) {
+            $size = [uint32] 1024; $value = [Text.StringBuilder]::new(1024)
+            if ([Msi.Native]::MsiGetProductInfo($code, $property, $value, [ref] $size) -eq 0) { $value.ToString() } else { '' }
+          }
+          function Get-Hashes {
+            $h = [ordered] @{}
+            foreach ($f in 'music-app.db', 'deleted-songs.json', 'native-settings.json', 'music\abcdefghijk.m4a') {
+              $path = Join-Path $data $f
+              $h[$f] = if (Test-Path $path) { (Get-FileHash $path -Algorithm SHA256).Hash } else { 'MISSING' }
+            }
+            $h
+          }
+
+          try {
+            # A clean start: nothing from earlier steps.
+            foreach ($dir in @($data, $safety) + @(Get-ChildItem $env:LOCALAPPDATA -Directory -Filter 'MusicApp.*' | ForEach-Object FullName)) {
+              if (Test-Path $dir) { Write-Host "Removing leftover $dir"; Remove-Item $dir -Recurse -Force }
+            }
+            if (@(Get-OldProducts).Count -ne 0) { throw "An old MusicApp is already installed on the runner: $(Get-OldProducts)" }
+
+            Write-Host '==== Download and install the old app (MusicApp-0.2.0.msi from release build-116), per user, silently'
+            gh release download build-116 --repo $env:GITHUB_REPOSITORY --pattern 'MusicApp-0.2.0.msi' --dir $work --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release download failed ($LASTEXITCODE)" }
+            $msi = Join-Path $work 'MusicApp-0.2.0.msi'
+            Get-Item $msi | Format-List FullName, Length
+            $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$work\old-install.log`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content "$work\old-install.log" -Tail 80; throw "Installing the old MSI failed ($($p.ExitCode))" }
+
+            $old = @(Get-OldProducts)
+            if ($old.Count -ne 1) { throw "Expected one old product after installing the MSI, found $($old.Count)" }
+            $location = Get-ProductInfo $old[0] 'InstallLocation'
+            Write-Host "Old product $($old[0]) $(Get-ProductInfo $old[0] 'VersionString'), InstallLocation '$location'"
+            if ($location.TrimEnd('\') -ne $data) { throw "The old app installed into '$location', not the data folder ${data}: this test no longer reproduces the danger" }
+            foreach ($f in 'MusicApp.exe', 'app\MusicApp.cfg', 'runtime') {
+              if (-not (Test-Path (Join-Path $data $f))) { throw "The old app's $f is not in $data" }
+            }
+            Write-Host 'The old uninstaller''s recursive delete is armed at:'
+            Get-ChildItem 'HKCU:\Software\CrazyMan28\MusicApp' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Format-List | Out-String | Write-Host
+
+            Write-Host '==== Seed a library in the data folder, where the old app is installed'
+            New-Item -ItemType Directory -Force -Path (Join-Path $data 'music') | Out-Null
+            $random = [Random]::new(116)
+            foreach ($seed in @(@('music-app.db', 1MB), @('music\abcdefghijk.m4a', 3MB))) {
+              $bytes = [byte[]]::new($seed[1]); $random.NextBytes($bytes)
+              [IO.File]::WriteAllBytes((Join-Path $data $seed[0]), $bytes)
+            }
+            Set-Content -Path (Join-Path $data 'deleted-songs.json') -Value '["deletedVid1"]' -NoNewline
+            Set-Content -Path (Join-Path $data 'native-settings.json') -Value '{"theme":"Dark"}' -NoNewline
+            $before = Get-Hashes
+            $before.GetEnumerator() | Format-Table Name, Value -AutoSize | Out-String -Width 200 | Write-Host
+
+            Write-Host '==== Run the new setup silently'
+            $p = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$work\new-setup.log" -Wait -PassThru
+            Write-Host "::group::New setup's log"
+            Get-Content "$work\new-setup.log"
+            Write-Host '::endgroup::'
+            if ($p.ExitCode -ne 0) { throw "The new setup exited with $($p.ExitCode)" }
+
+            Write-Host '==== Check'
+            $failures = @()
+            $left = @(Get-OldProducts)
+            if ($left.Count -ne 0) { $failures += "The old app is still installed: $left" }
+            if (Get-ProductInfo $old[0] 'VersionString') { $failures += "Windows Installer still knows $($old[0])" }
+            $after = Get-Hashes
+            $after.GetEnumerator() | Format-Table Name, Value -AutoSize | Out-String -Width 200 | Write-Host
+            foreach ($f in $before.Keys) {
+              if ($after[$f] -ne $before[$f]) { $failures += "$f changed: $($before[$f]) -> $($after[$f])" }
+            }
+            foreach ($f in 'MusicApp.exe', 'app', 'runtime') {
+              if (Test-Path (Join-Path $data $f)) { $failures += "The old app's $f is still in $data" }
+            }
+            if (-not (Test-Path (Join-Path $app 'MusicApp.exe'))) { $failures += "The new MusicApp.exe is not in $app" }
+            $kept = @(Get-ChildItem $env:LOCALAPPDATA -Directory -Filter 'MusicApp.keep-*')
+            if ($kept.Count -ne 0) { $failures += "Setup left $($kept.FullName -join ', ') behind" }
+            if (-not (Get-ChildItem $safety -Recurse -Filter 'music-app.db' -ErrorAction SilentlyContinue)) { $failures += "No safety copy of the database in $safety" }
+            Write-Host 'Data folder now:'
+            Get-ChildItem $data -Recurse | Select-Object -First 50 | ForEach-Object { $_.FullName } | Write-Host
+            if ($failures.Count -ne 0) { $failures | ForEach-Object { Write-Host "::error::$_" }; throw "$($failures.Count) check(s) failed" }
+            Write-Host 'The old app is gone; the library, deleted-songs.json, settings and songs are byte-identical'
+          }
+          finally {
+            # msiexec logs of the old app's removal are written next to the safety copy; keep them for upload.
+            Get-ChildItem $safety -Filter '*.log' -ErrorAction SilentlyContinue | Copy-Item -Destination $work -Force
+            Get-ChildItem $work -Filter '*.log' -ErrorAction SilentlyContinue | Format-Table Name, Length | Out-String | Write-Host
+            # Clean up for the next step, which seeds its own data folder.
+            $uninstaller = Join-Path $app 'unins000.exe'
+            if (Test-Path $uninstaller) { Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait | Out-Null }
+            foreach ($code in @(Get-OldProducts)) { Start-Process msiexec.exe -ArgumentList '/x', $code, '/qn', '/norestart' -Wait | Out-Null }
+            Start-Sleep -Seconds 2
+            foreach ($dir in @($data, $safety, $app) + @(Get-ChildItem $env:LOCALAPPDATA -Directory -Filter 'MusicApp.*' | ForEach-Object FullName)) {
+              if (Test-Path $dir) { Remove-Item $dir -Recurse -Force -ErrorAction Continue }
+            }
+          }
 
       # The owner lost their library on an upgrade once. Prove: install, upgrade over itself and
       # uninstall all leave %LOCALAPPDATA%\MusicApp (songs, database) exactly as it was.
@@ -74,6 +199,7 @@
           New-Item -ItemType Directory -Force -Path (Join-Path $data 'music') | Out-Null
           Set-Content -Path (Join-Path $data 'music\keep-me.m4a') -Value 'song'
           Set-Content -Path (Join-Path $data 'music-app.db') -Value 'library'
+          Set-Content -Path (Join-Path $data 'deleted-songs.json') -Value '["gone"]'
 
           function Install([string] $log) {
             $p = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
@@ -91,6 +217,7 @@
           if (Test-Path (Join-Path $app 'MusicApp.exe')) { throw 'Uninstall left MusicApp.exe behind' }
           if ((Get-Content (Join-Path $data 'music\keep-me.m4a')) -ne 'song') { throw 'Uninstall touched the music folder' }
           if ((Get-Content (Join-Path $data 'music-app.db')) -ne 'library') { throw 'Uninstall touched the library database' }
+          if ((Get-Content (Join-Path $data 'deleted-songs.json')) -ne '["gone"]') { throw 'Uninstall touched deleted-songs.json' }
           Write-Host 'install, upgrade and uninstall kept the data folder'
 
       - name: Upload logs
@@ -103,6 +230,7 @@
           path: |
             ${{ runner.temp }}\musicapp-ui-logs
             ${{ runner.temp }}\setup-*.log
+            ${{ runner.temp }}\old-app-upgrade\*.log
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4

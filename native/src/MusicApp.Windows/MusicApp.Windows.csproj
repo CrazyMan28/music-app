@@ -53,7 +53,15 @@
     <ProjectReference Include="..\MusicApp.Presentation\MusicApp.Presentation.csproj" />
   </ItemGroup>
 
+  <!--
+    Each asset exactly once, copied next to MusicApp.exe (ms-appx:///Assets/... and AppWindow.SetIcon read
+    them from there). Evaluated today (`dotnet msbuild -getItem:Content`), the SDK adds no default Assets\**
+    Content, so `Content Update` would silently drop these files; the Remove guards against a future SDK
+    that does add them (duplicate items, and TreatWarningsAsErrors is on). build.ps1 checks the publish has
+    Assets\MusicApp.ico.
+  -->
   <ItemGroup>
+    <Content Remove="Assets\**" />
     <Content Include="Assets\AppIcon-64.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon-256.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\MusicApp.ico" CopyToOutputDirectory="PreserveNewest" />

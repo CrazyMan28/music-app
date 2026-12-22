@@ -3,13 +3,18 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using MusicApp.Presentation;
+using MusicApp.WinUI.Services;
 
 namespace MusicApp.WinUI.Pages;
 
 /// <summary>YouTube search with a Download button per result and the download queue.</summary>
 public sealed partial class SearchPage : Page
 {
-    public SearchPage() => InitializeComponent();
+    public SearchPage()
+    {
+        InitializeComponent();
+        CrashLog.Info("SearchPage created");
+    }
 
     public SearchViewModel ViewModel { get; private set; } = null!;
 

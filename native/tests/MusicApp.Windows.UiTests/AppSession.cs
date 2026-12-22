@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using FlaUI.Core;
+using System.Text;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
 
@@ -13,6 +15,14 @@ namespace MusicApp.Windows.UiTests;
 public sealed class AppSession : IDisposable
 {
     public static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How often WaitFor looks again. Every look is a cross-process UI Automation search, so polling much
+    /// faster only loads the app it is measuring.
+    /// </summary>
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);
+
+    private int _diagnostics;
 
     private readonly Application? _app;
     private readonly UIA3Automation? _automation;
@@ -40,21 +50,164 @@ public sealed class AppSession : IDisposable
     public SeededLibrary? Library { get; }
     public Window Window { get; } = null!;
 
-    public AutomationElement? Find(string automationId) =>
-        Window.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
+    /// <summary>The app's own log (CrashLog), which also records how long each screen switch took.</summary>
+    public string? AppLogFile => Library is null ? null : Path.Combine(Library.DataDirectory, "logs", "musicapp.log");
 
-    /// <summary>Polls (every 5 ms) until the element is on screen.</summary>
-    public AutomationElement WaitFor(string automationId, TimeSpan timeout)
+    public AutomationElement? Find(string automationId) => Find(Window, automationId);
+
+    private static AutomationElement? Find(AutomationElement root, string automationId) =>
+        root.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
+
+    /// <summary>
+    /// The navigation view (pane and the screen it shows). Searching under it rather than the whole window
+    /// keeps each look small; falls back to the window if the app's tree has no such element.
+    /// </summary>
+    public AutomationElement ContentRoot => _contentRoot ??= Find(Window, "NavView") ?? Window;
+
+    private AutomationElement? _contentRoot;
+
+    /// <summary>Polls (every 25 ms) until the element is on screen. On timeout, saves what is on screen.</summary>
+    public AutomationElement WaitFor(string automationId, TimeSpan timeout) => WaitFor(Window, automationId, timeout);
+
+    /// <summary>Like <see cref="WaitFor(string, TimeSpan)"/>, searching only under <paramref name="root"/>.</summary>
+    public AutomationElement WaitFor(AutomationElement root, string automationId, TimeSpan timeout)
     {
         var clock = Stopwatch.StartNew();
         while (true)
         {
-            var element = Find(automationId);
+            var element = Find(root, automationId);
             if (element is not null && !IsOffscreen(element)) return element;
-            if (clock.Elapsed > timeout) throw new TimeoutException($"'{automationId}' did not appear within {timeout.TotalMilliseconds:0} ms");
-            Thread.Sleep(5);
+            if (clock.Elapsed > timeout)
+            {
+                var found = element is null ? "not in the UI Automation tree" : "in the tree but off screen";
+                throw new TimeoutException(
+                    $"'{automationId}' did not appear within {timeout.TotalMilliseconds:0} ms ({found}).{Environment.NewLine}" +
+                    SaveDiagnostics($"waitfor-{automationId}"));
+            }
+            Thread.Sleep(PollInterval);
         }
     }
+
+    /// <summary>
+    /// Writes a screenshot of the window and a dump of its UI Automation tree to MUSICAPP_UI_TEST_LOG_DIR
+    /// (CI uploads that folder when a test fails), and returns a summary with the end of the app's log.
+    /// Never throws.
+    /// </summary>
+    public string SaveDiagnostics(string label)
+    {
+        var report = new StringBuilder();
+        try
+        {
+            report.AppendLine($"App process: {(_app is null ? "none" : _app.HasExited ? $"EXITED (code {_app.ExitCode})" : $"running, pid {_app.ProcessId}")}");
+        }
+        catch (Exception ex)
+        {
+            report.AppendLine($"App process: unknown ({ex.Message})");
+        }
+
+        var dir = Environment.GetEnvironmentVariable("MUSICAPP_UI_TEST_LOG_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) dir = Path.Combine(Path.GetTempPath(), "musicapp-ui-logs");
+        var prefix = Path.Combine(dir, $"{Interlocked.Increment(ref _diagnostics):00}-{Sanitize(label)}");
+        try
+        {
+            Directory.CreateDirectory(dir);
+        }
+        catch (Exception ex)
+        {
+            report.AppendLine($"Could not create {dir}: {ex.Message}");
+        }
+
+        try
+        {
+            Capture.Element(Window).ToFile(prefix + ".png");
+            report.AppendLine($"Screenshot: {prefix}.png");
+        }
+        catch (Exception ex)
+        {
+            report.AppendLine($"Screenshot failed: {ex.Message}");
+            try
+            {
+                Capture.Screen().ToFile(prefix + "-screen.png");
+                report.AppendLine($"Whole-screen screenshot: {prefix}-screen.png");
+            }
+            catch (Exception screen)
+            {
+                report.AppendLine($"Whole-screen screenshot failed: {screen.Message}");
+            }
+        }
+
+        try
+        {
+            var tree = new StringBuilder();
+            var count = 0;
+            DumpTree(Window, 0, tree, ref count);
+            File.WriteAllText(prefix + "-uia-tree.txt", tree.ToString());
+            report.AppendLine($"UI Automation tree ({count} elements): {prefix}-uia-tree.txt");
+            // Also in the test output, so the CI log alone shows it.
+            report.AppendLine(tree.Length > 12_000 ? tree.ToString(0, 12_000) + "... (truncated)" : tree.ToString());
+        }
+        catch (Exception ex)
+        {
+            report.AppendLine($"UI Automation tree dump failed: {ex.Message}");
+        }
+
+        report.AppendLine("End of the app's log:");
+        report.AppendLine(string.Join(Environment.NewLine, ReadAppLog().TakeLast(40)));
+        return report.ToString();
+    }
+
+    /// <summary>The app's log lines so far (empty if there is no log yet). Reads while the app writes.</summary>
+    public IReadOnlyList<string> ReadAppLog()
+    {
+        var file = AppLogFile;
+        if (file is null || !File.Exists(file)) return [];
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        }
+        catch (IOException ex)
+        {
+            return [$"(could not read {file}: {ex.Message})"];
+        }
+    }
+
+    private const int MaxDumpDepth = 8;
+    private const int MaxDumpElements = 2000;
+
+    private static void DumpTree(AutomationElement element, int depth, StringBuilder into, ref int count)
+    {
+        if (count >= MaxDumpElements) return;
+        count++;
+        string line;
+        try
+        {
+            var p = element.Properties;
+            line = $"{p.ControlType.ValueOrDefault} name=\"{p.Name.ValueOrDefault}\" id=\"{p.AutomationId.ValueOrDefault}\" " +
+                   $"class=\"{p.ClassName.ValueOrDefault}\" offscreen={p.IsOffscreen.ValueOrDefault} rect={p.BoundingRectangle.ValueOrDefault}";
+        }
+        catch (Exception ex)
+        {
+            line = $"(unreadable: {ex.Message})";
+        }
+        into.Append(' ', depth * 2).AppendLine(line);
+        if (depth >= MaxDumpDepth) return;
+        AutomationElement[] children;
+        try
+        {
+            children = element.FindAllChildren();
+        }
+        catch (Exception ex)
+        {
+            into.Append(' ', (depth + 1) * 2).AppendLine($"(children unreadable: {ex.Message})");
+            return;
+        }
+        foreach (var child in children) DumpTree(child, depth + 1, into, ref count);
+    }
+
+    private static string Sanitize(string label) =>
+        string.Concat(label.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
 
     /// <summary>Selects a navigation pane entry the way a click would, without moving the mouse.</summary>
     public void Navigate(string navItemAutomationId)

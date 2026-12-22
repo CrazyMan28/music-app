@@ -73,12 +73,27 @@ internal sealed class WindowsAudioOutput : IAudioOutput
         set => _player.Volume = Math.Clamp(value, 0, 1);
     }
 
+    /// <summary>Never throws: CoreServices disposes this before the downloads and the library.</summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        (_player.Source as IDisposable)?.Dispose();
-        _player.Source = null;
-        _player.Dispose();
+        try
+        {
+            (_player.Source as IDisposable)?.Dispose();
+            _player.Source = null;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Info($"Could not release the last song at shutdown: {ex.Message}");
+        }
+        try
+        {
+            _player.Dispose();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Info($"Could not close the media player at shutdown: {ex.Message}");
+        }
     }
 }

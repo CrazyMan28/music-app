@@ -1,4 +1,5 @@
 using System.Text;
+using MusicApp.Core.Platform;
 
 namespace MusicApp.WinUI.Services;
 
@@ -41,7 +42,8 @@ internal static class CrashLog
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                // The logs folder is inside the data folder: create both the way the engine does.
+                AppPaths.CreateOwnerOnlyDirectory(Path.GetDirectoryName(file)!);
                 if (File.Exists(file) && new FileInfo(file).Length > MaxBytes)
                 {
                     File.Move(file, file + ".old", overwrite: true);
