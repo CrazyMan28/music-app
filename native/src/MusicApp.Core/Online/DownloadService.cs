@@ -17,6 +17,8 @@ public sealed class DownloadService : IDownloadService, IAsyncDisposable
     /// <summary>Just under 10 MB, the chunk YouTube serves at full speed.</summary>
     public const long DefaultChunkSize = 9_898_989;
     public const int DefaultMaxConcurrent = 3;
+    /// <summary>The browser YoutubeExplode presents itself as (YoutubeHttpHandler); the stream URLs were resolved with it.</summary>
+    public const string BrowserUserAgent = "";
     /// <summary>How long <see cref="DisposeAsync"/> waits for cancelled downloads to stop.</summary>
     public static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(3);
 

@@ -89,12 +89,56 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AKnownSizeIsFetchedInRangeChunks()
+    public async Task AKnownSizeIsFetchedInRangeChunksLikeYoutubeExplode()
     {
         var data = Serve("v", size: 1000);
         await Service(chunkSize: 400).DownloadAsync(Result("v")).WaitAsync(Timeout);
-        Assert.Equal([(0L, 399L), (400L, 799L), (800L, 999L)],
-            _http.Requests.Select(r => (r.Range!.Ranges.Single().From!.Value, r.Range.Ranges.Single().To!.Value)));
+        // YoutubeExplode's MediaStream asks for each segment with a range= query parameter, not a Range header.
+        Assert.Equal([(0L, 399L), (400L, 799L), (800L, 999L)], _http.Requests.Select(r => r.QueryRange!.Value));
+        Assert.All(_http.Requests, r => Assert.Null(r.Range));
+        Assert.Equal(data, await File.ReadAllBytesAsync(Path.Combine(_paths.MusicDirectory, "v.m4a")));
+    }
+
+    [Fact]
+    public async Task RequestsLookLikeYoutubeExplodesOwn()
+    {
+        Serve("v");
+        await Service().DownloadAsync(Result("v")).WaitAsync(Timeout);
+        var request = Assert.Single(_http.Requests);
+        Assert.Equal(DownloadService.BrowserUserAgent, request.UserAgent);
+        Assert.Contains("Chrome/", request.UserAgent);
+        Assert.Equal("https://media.test", request.Origin);
+        Assert.Equal("en", request.Hl);
+    }
+
+    [Fact]
+    public async Task AStreamThatIsNotThrottledIsFetchedInOneRequest()
+    {
+        var data = Enumerable.Range(0, 1000).Select(i => (byte)i).ToArray();
+        _http.Files["https://media.test/v?ratebypass=yes"] = data;
+        _resolver.Streams["v"] = new ResolvedAudioStream("https://media.test/v?ratebypass=yes", "m4a", 128_000, 1000);
+        await Service(chunkSize: 400).DownloadAsync(Result("v")).WaitAsync(Timeout);
+        Assert.Equal((0L, 999L), Assert.Single(_http.Requests).QueryRange);
+        Assert.Equal(data, await File.ReadAllBytesAsync(Path.Combine(_paths.MusicDirectory, "v.m4a")));
+    }
+
+    [Fact]
+    public async Task AServerErrorIsRetried()
+    {
+        var data = Serve("v");
+        _http.ServerErrorsFirst = 2;
+        await Service().DownloadAsync(Result("v")).WaitAsync(Timeout);
+        Assert.Equal(3, _http.RequestCount);
+        Assert.Equal(data, await File.ReadAllBytesAsync(Path.Combine(_paths.MusicDirectory, "v.m4a")));
+    }
+
+    [Fact]
+    public async Task AConnectionThatDropsMidSegmentResumesWhereItStopped()
+    {
+        var data = Serve("v", size: 1000);
+        _http.DropNextBodyAfter = 300;
+        await Service(chunkSize: 600).DownloadAsync(Result("v")).WaitAsync(Timeout);
+        Assert.Equal([(0L, 599L), (300L, 599L), (600L, 999L)], _http.Requests.Select(r => r.QueryRange!.Value));
         Assert.Equal(data, await File.ReadAllBytesAsync(Path.Combine(_paths.MusicDirectory, "v.m4a")));
     }
 
@@ -115,7 +159,9 @@ public sealed class DownloadServiceTests : IDisposable
         _http.HideLength = true;
         await Service(chunkSize: 400).DownloadAsync(Result("v")).WaitAsync(Timeout);
         Assert.Equal(data, await File.ReadAllBytesAsync(Path.Combine(_paths.MusicDirectory, "v.m4a")));
-        Assert.Null(Assert.Single(_http.Requests).Range);
+        var only = Assert.Single(_http.Requests);
+        Assert.Null(only.Range);
+        Assert.Null(only.QueryRange);
         Assert.Contains(_events, e => e.State == DownloadState.Downloading && e.Fraction is null);
     }
 

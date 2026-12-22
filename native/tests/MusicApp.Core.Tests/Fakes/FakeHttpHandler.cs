@@ -1,11 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Web;
 
 namespace MusicApp.Core.Tests.Fakes;
 
 /// <summary>
-/// Serves byte arrays by URL, honouring Range headers (206), and can hold requests until released,
-/// fail with a status code, or stop the body part-way. Never touches the network.
+/// Serves byte arrays by URL like YouTube's media servers: a <c>range=from-to</c> query parameter answers
+/// 200 with that slice, a Range header answers 206. Can hold requests until released, fail with a status
+/// code, answer server errors a few times, or drop the connection part-way. Never touches the network.
+/// Files and errors are keyed by the URL without the <c>range</c> and <c>hl</c> query parameters.
 /// </summary>
 public sealed class FakeHttpHandler : HttpMessageHandler
 {
@@ -20,45 +23,87 @@ public sealed class FakeHttpHandler : HttpMessageHandler
     public TaskCompletionSource? Gate { get; set; }
     /// <summary>When false, a held request notices cancellation only once the gate opens (a slow socket).</summary>
     public bool CancelWhileHeld { get; set; } = true;
+    /// <summary>The next this-many requests answer 503.</summary>
+    public int ServerErrorsFirst { get; set; }
+    /// <summary>When set, the next response body breaks with an IOException after this many bytes.</summary>
+    public int? DropNextBodyAfter { get; set; }
     /// <summary>Raised as a request arrives (before the gate).</summary>
     public event Action<HttpRequestMessage>? RequestArrived;
 
-    public List<(string Url, RangeHeaderValue? Range)> Requests { get; } = [];
+    /// <param name="Url">The full URL as requested.</param>
+    /// <param name="QueryRange">The <c>range=</c> query parameter, if any.</param>
+    public sealed record Request(string Url, RangeHeaderValue? Range, (long From, long To)? QueryRange, string? Hl, string? UserAgent, string? Origin);
+
+    public List<Request> Requests { get; } = [];
     public int RequestCount { get { lock (_gate) return Requests.Count; } }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var url = request.RequestUri!.ToString();
-        lock (_gate) Requests.Add((url, request.Headers.Range));
+        var uri = request.RequestUri!;
+        var query = HttpUtility.ParseQueryString(uri.Query);
+        (long, long)? queryRange = query["range"] is { } r && r.Split('-') is [var f, var t] ? (long.Parse(f), long.Parse(t)) : null;
+        var hl = query["hl"];
+        query.Remove("range");
+        query.Remove("hl");
+        var key = new UriBuilder(uri) { Query = query.ToString() }.Uri.ToString();
+        var seen = new Request(uri.ToString(), request.Headers.Range, queryRange, hl,
+            request.Headers.UserAgent.ToString() is { Length: > 0 } ua ? ua : null,
+            request.Headers.TryGetValues("Origin", out var origin) ? origin.Single() : null);
+        lock (_gate) Requests.Add(seen);
         RequestArrived?.Invoke(request);
         if (Gate is { } gate) await (CancelWhileHeld ? gate.Task.WaitAsync(ct) : gate.Task);
         ct.ThrowIfCancellationRequested();
 
-        if (Errors.TryGetValue(url, out var code)) return new HttpResponseMessage(code) { RequestMessage = request };
-        if (!Files.TryGetValue(url, out var data)) return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
-
-        var range = request.Headers.Range?.Ranges.FirstOrDefault();
-        HttpResponseMessage response;
-        if (range is null || IgnoreRange)
+        lock (_gate)
         {
-            response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Body(data) };
+            if (ServerErrorsFirst > 0)
+            {
+                ServerErrorsFirst--;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
+            }
+        }
+        if (Errors.TryGetValue(key, out var code)) return new HttpResponseMessage(code) { RequestMessage = request };
+        if (!Files.TryGetValue(key, out var data)) return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+
+        HttpResponseMessage response;
+        if (queryRange is var (from, to) && !IgnoreRange)
+        {
+            response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Body(Slice(data, from, to)) };
+        }
+        else if (request.Headers.Range?.Ranges.FirstOrDefault() is { } range && !IgnoreRange)
+        {
+            var start = range.From!.Value;
+            var end = Math.Min(range.To ?? data.Length - 1, data.Length - 1);
+            response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = Body(Slice(data, start, end)) };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, Math.Max(start, end), data.Length);
         }
         else
         {
-            var from = (int)range.From!.Value;
-            var to = (int)Math.Min(range.To ?? data.Length - 1, data.Length - 1);
-            var slice = from > to ? [] : data[from..(to + 1)];
-            response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = Body(slice) };
-            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, Math.Max(from, to), data.Length);
+            response = new HttpResponseMessage(HttpStatusCode.OK) { Content = Body(data) };
         }
         response.RequestMessage = request;
         return response;
     }
 
+    private static byte[] Slice(byte[] data, long from, long to)
+    {
+        to = Math.Min(to, data.Length - 1);
+        return from > to ? [] : data[(int)from..(int)(to + 1)];
+    }
+
     private HttpContent Body(byte[] data)
     {
-        HttpContent content = HideLength ? new StreamContent(new NoLengthStream(data)) : new ByteArrayContent(data);
+        int? dropAfter;
+        lock (_gate)
+        {
+            dropAfter = DropNextBodyAfter;
+            DropNextBodyAfter = null;
+        }
+        HttpContent content = dropAfter is { } n ? new StreamContent(new DroppingStream(data, n))
+            : HideLength ? new StreamContent(new NoLengthStream(data))
+            : new ByteArrayContent(data);
         if (HideLength) content.Headers.ContentLength = null;
+        else if (dropAfter is not null) content.Headers.ContentLength = data.Length;
         return content;
     }
 
@@ -66,5 +111,39 @@ public sealed class FakeHttpHandler : HttpMessageHandler
     private sealed class NoLengthStream(byte[] data) : MemoryStream(data)
     {
         public override bool CanSeek => false;
+    }
+
+    /// <summary>The connection breaks after <paramref name="limit"/> bytes.</summary>
+    private sealed class DroppingStream(byte[] data, int limit) : Stream
+    {
+        private int _position;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_position >= limit) throw new IOException("The connection was reset.");
+            var n = Math.Min(count, Math.Min(limit, data.Length) - _position);
+            Array.Copy(data, _position, buffer, offset, n);
+            _position += n;
+            return n;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => Task.FromResult(Read(buffer, offset, count));
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            var array = new byte[buffer.Length];
+            var n = Read(array, 0, array.Length);
+            array.AsSpan(0, n).CopyTo(buffer.Span);
+            return ValueTask.FromResult(n);
+        }
     }
 }
