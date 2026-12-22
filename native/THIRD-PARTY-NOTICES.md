@@ -18,5 +18,6 @@ Each is used under its license; the full texts are at the linked projects.
 | LLamaSharp / LLamaSharp.Backend.Cpu (on-device AI) | MIT | https://github.com/SciSharp/LLamaSharp |
 | llama.cpp / ggml (native, via LLamaSharp.Backend.Cpu) | MIT | https://github.com/ggml-org/llama.cpp |
 | QRCoder (pairing QR codes) | MIT | https://github.com/Shane32/QRCoder |
+| System.Security.Cryptography.Pkcs (sync hub identity file) | MIT | https://github.com/dotnet/runtime |
 
 Test-only (not shipped): xUnit, FlaUI, Xunit.SkippableFact, coverlet, Microsoft.NET.Test.Sdk.
