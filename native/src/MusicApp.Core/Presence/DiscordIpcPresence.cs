@@ -21,6 +21,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     private static readonly TimeSpan ShutdownWait = TimeSpan.FromMilliseconds(1500);
 
     private readonly string _appId;
+    private readonly DiscordAssets _assets;
     private readonly IDiscordIpcConnector _connector;
     private readonly int _processId;
     private readonly TimeSpan _retryInterval;
@@ -37,8 +38,9 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     public DiscordIpcPresence(string applicationId)
         : this(applicationId, SystemDiscordIpcConnector.ForThisMachine(), Environment.ProcessId, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)) { }
 
-    public DiscordIpcPresence(string applicationId, IDiscordIpcConnector connector, int processId, TimeSpan retryInterval, TimeSpan replyTimeout)
+    public DiscordIpcPresence(string applicationId, IDiscordIpcConnector connector, int processId, TimeSpan retryInterval, TimeSpan replyTimeout, DiscordAssets? assets = null)
     {
+        _assets = assets ?? new DiscordAssets();
         _appId = applicationId;
         _connector = connector;
         _processId = processId;
