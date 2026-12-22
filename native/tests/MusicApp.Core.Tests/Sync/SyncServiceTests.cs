@@ -220,4 +220,23 @@ public sealed class SyncServiceTests : IAsyncDisposable
         listener.Stop();
         Assert.True(core.Settings.Current.SyncHostEnabled);
     }
+    [Fact]
+    public async Task Chats_that_arrive_by_sync_tell_the_chat_screen()
+    {
+        var host = await CoreAsync("host", Options("PC A"));
+        var session = await host.Chats.CreateSessionAsync("Road trip ideas");
+        await host.Chats.AppendMessageAsync(session, "user", "Something upbeat");
+        await host.Sync.SetHostingAsync(true);
+        Assert.IsType<SyncOutcome.Success>(await host.Sync.SyncNowAsync());
+        await host.Sync.ShowPairingCodeAsync();
+
+        var client = await CoreAsync("client", Options("PC B"));
+        var told = new TaskCompletionSource();
+        client.Chats.Changed += (_, _) => told.TrySetResult();
+        Assert.IsType<PairResult.Success>(await client.Sync.PairAsync(host.Sync.Status.PairingQrPayload!));
+        Assert.IsType<SyncOutcome.Success>(await client.Sync.SyncNowAsync());
+
+        Assert.Equal(["Road trip ideas"], (await client.Chats.GetSessionsAsync()).Select(c => c.Title));
+        Assert.Same(told.Task, await Task.WhenAny(told.Task, Task.Delay(TimeSpan.FromSeconds(5))));
+    }
 }

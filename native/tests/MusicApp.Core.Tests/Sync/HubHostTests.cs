@@ -107,4 +107,38 @@ public sealed class HubHostTests
         var e = Assert.ThrowsAny<Exception>(second.Start);
         Assert.True(HubHost.IsAddressInUse(e));
     }
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
+    [Fact]
+    public void A_program_already_on_127_0_0_1_makes_the_hubs_port_in_use()
+    {
+        using var temp = new TempDir();
+        var port = FreePort();
+        using var other = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+        other.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port));
+        other.Listen();
+        // The app's real configuration: every address, so phones on the network can reach it.
+        using var host = new HubHost(new HubConfig(temp.File("hub"), "My PC", HubKind.Pc, port, DetectAddresses: _ => []));
+        var e = Assert.ThrowsAny<Exception>(host.Start);
+        Assert.True(HubHost.IsAddressInUse(e), e.ToString());
+    }
+
+    [Fact]
+    public void While_the_hub_runs_no_other_program_can_take_its_port_on_127_0_0_1()
+    {
+        using var temp = new TempDir();
+        var port = FreePort();
+        using var host = new HubHost(new HubConfig(temp.File("hub"), "My PC", HubKind.Pc, port, DetectAddresses: _ => []));
+        host.Start();
+        using var other = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+        var e = Assert.Throws<System.Net.Sockets.SocketException>(() => other.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port)));
+        Assert.True(HubHost.IsAddressInUse(e), e.ToString());
+    }
 }

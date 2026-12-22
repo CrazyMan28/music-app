@@ -70,6 +70,8 @@ public static class NetworkAddresses
         }
     }
 
+    internal static string? FindExecutable(string name, string? path, bool windows, Func<string, bool> exists, string? programFiles) => name;
+
     /// <summary>This machine's MagicDNS name if Tailscale runs; best effort with a short timeout.</summary>
     public static string? TailscaleDnsName()
     {
