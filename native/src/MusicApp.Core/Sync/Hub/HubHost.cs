@@ -34,7 +34,11 @@ public sealed class HubHost : IDisposable
     private bool _running;
     private bool _closed;
 
-    public HubHost(HubConfig config, Func<long>? now = null)
+    public HubHost(HubConfig config, Func<long>? now = null) : this(config, now, null)
+    {
+    }
+
+    internal HubHost(HubConfig config, Func<long>? now, HubServerLimits? limits)
     {
         Config = config;
         OwnerOnlyFiles.CreateDirectory(config.DataDirectory);
@@ -50,7 +54,7 @@ public sealed class HubHost : IDisposable
             Identity.Dispose();
             throw;
         }
-        _server = new HubServer(Store, Blobs, Identity, config.Kind, () => Config.Name, config.Port, config.BindHost, now);
+        _server = new HubServer(Store, Blobs, Identity, config.Kind, () => Config.Name, config.Port, config.BindHost, now, null, limits);
     }
 
     public HubConfig Config { get; }

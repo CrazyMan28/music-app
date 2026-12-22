@@ -8,6 +8,33 @@ using System.Text.Json;
 
 namespace MusicApp.Core.Sync.Hub;
 
+/// <summary>How long and how many: what keeps one device on the network from locking the others out.</summary>
+internal sealed record HubServerLimits
+{
+    /// <summary>Connections that finished their TLS handshake and are being served.</summary>
+    public int MaxConnections { get; init; } = 64;
+
+    /// <summary>Connections one address may hold, handshaking or served.</summary>
+    public int MaxPerAddress { get; init; } = 8;
+
+    /// <summary>Connections still in their TLS handshake, from everyone.</summary>
+    public int MaxHandshakes { get; init; } = 128;
+
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>A request's head, and a kept-alive connection's wait for the next one.</summary>
+    public TimeSpan HeadDeadline { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>The whole body of a small request (pairing), however steadily it trickles.</summary>
+    public TimeSpan SmallBodyDeadline { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The whole body of a push (at most 5 MB).</summary>
+    public TimeSpan ChangesBodyDeadline { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>Longest silence within an audio upload (large: no overall deadline, but it must keep moving).</summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+}
+
 /// <summary>
 /// The hub's HTTPS API (HubServer.kt), served over TLS 1.2/1.3 with the hub's own certificate and
 /// HTTP/1.1 only: <c>/v1/info</c>, <c>/v1/pair</c>, <c>/v1/changes</c>, <c>/v1/blobs/{name}</c> and
@@ -34,6 +61,7 @@ public sealed class HubServer : IDisposable
     private readonly string _bindHost;
     private readonly Func<long> _now;
     private readonly FailureRateLimiter _pairingLimiter;
+    private readonly HubServerLimits _limits;
     private readonly SemaphoreSlim _connections = new(MaxConnections, MaxConnections);
     private readonly Lock _lock = new();
     private TcpListener? _listener;
@@ -43,7 +71,14 @@ public sealed class HubServer : IDisposable
 
     public HubServer(HubStore store, BlobStore blobs, HubIdentity identity, string kind, Func<string> name, int port,
         string bindHost = "0.0.0.0", Func<long>? now = null, FailureRateLimiter? pairingLimiter = null)
+        : this(store, blobs, identity, kind, name, port, bindHost, now, pairingLimiter, null)
     {
+    }
+
+    internal HubServer(HubStore store, BlobStore blobs, HubIdentity identity, string kind, Func<string> name, int port,
+        string bindHost, Func<long>? now, FailureRateLimiter? pairingLimiter, HubServerLimits? limits)
+    {
+        _limits = limits ?? new HubServerLimits();
         _store = store;
         _blobs = blobs;
         _identity = identity;
