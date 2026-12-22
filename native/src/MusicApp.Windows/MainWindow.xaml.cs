@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
         ["playlists"] = typeof(PlaylistsPage),
         [ShellNavigation.AskAi] = typeof(AskAiPage),
         [ShellNavigation.AiSettings] = typeof(AiSettingsPage),
+        [ShellNavigation.Sync] = typeof(SyncPage),
         ["settings"] = typeof(SettingsPage),
     };
 

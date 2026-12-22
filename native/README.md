@@ -7,9 +7,9 @@ The PC versions of MusicApp, rebuilt as real native apps. They replace the old C
 |---|---|---|
 | `src/MusicApp.Core` | Shared C# engine: library, playback queue, YouTube search and download, Discord, settings | Windows + Linux |
 | `tests/MusicApp.Core.Tests` | xUnit tests for the engine (no UI, no network, no audio device) | Windows + Linux |
-| `src/MusicApp.Presentation` | View models for the screens (Library, Search, Playlists, Settings, player bar); no UI toolkit | Windows + Linux |
+| `src/MusicApp.Presentation` | View models for the screens (Library, Search, Playlists, Settings, AI, phone sync, player bar); no UI toolkit | Windows + Linux |
 | `tests/MusicApp.Presentation.Tests` | xUnit tests for the view models, including "every change happens on the UI thread" | Windows + Linux |
-| `src/MusicApp.Windows` | WinUI 3 app (Windows App SDK, Mica, NavigationView, SMTC media keys, keyboard shortcuts, mini player, tray icon, taskbar buttons, Ask AI and AI settings) | Windows 10 1809+ / 11 |
+| `src/MusicApp.Windows` | WinUI 3 app (Windows App SDK, Mica, NavigationView, SMTC media keys, keyboard shortcuts, mini player, tray icon, taskbar buttons, Ask AI and AI settings, phone sync) | Windows 10 1809+ / 11 |
 | `src/MusicApp.Linux` | GTK 4 + libadwaita app (Gir.Core), GStreamer audio, MPRIS media keys | Linux x64 |
 | `tests/MusicApp.Windows.UiTests` | FlaUI tests of the published Windows app (not in the solution) | Windows |
 | `packaging/windows` | Inno Setup script + `build.ps1` for `MusicApp-Setup-<version>.exe` | |
