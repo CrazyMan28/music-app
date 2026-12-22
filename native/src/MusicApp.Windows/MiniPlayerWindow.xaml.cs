@@ -31,6 +31,8 @@ public sealed partial class MiniPlayerWindow : Window
     private readonly DispatcherQueueTimer _timer;
     private bool _dragging;
     private bool _shownOnce;
+    /// <summary>Where it was when last hidden (also saved to the file); null until then.</summary>
+    private ScreenPoint? _lastPosition;
 
     public MiniPlayerWindow(PlayerViewModel viewModel, PlayerShortcuts shortcuts, string positionFile)
     {
@@ -86,11 +88,10 @@ public sealed partial class MiniPlayerWindow : Window
 
     public void Show()
     {
-        if (!_shownOnce)
-        {
-            _shownOnce = true;
-            Place();
-        }
+        // Every time, not only the first: a screen may have been unplugged or rearranged while it was hidden,
+        // and the last place must be brought back onto one that exists.
+        if (!AppWindow.IsVisible) Place(); // already open: leave it where the user has it
+        _shownOnce = true;
         AppWindow.Show();
         Activate();
         _viewModel.Tick();
@@ -112,7 +113,8 @@ public sealed partial class MiniPlayerWindow : Window
     {
         if (!_shownOnce || !AppWindow.IsVisible) return;
         var position = AppWindow.Position;
-        _positions.Save(new ScreenPoint(position.X, position.Y));
+        _lastPosition = new ScreenPoint(position.X, position.Y);
+        _positions.Save(_lastPosition.Value);
     }
 
     private void Place()
@@ -122,7 +124,7 @@ public sealed partial class MiniPlayerWindow : Window
             var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
             if (scale <= 0) scale = 1;
             var rect = WindowPlacement.Place(
-                _positions.Load(),
+                _lastPosition ?? _positions.Load(),
                 (int)Math.Round(LogicalWidth * scale),
                 (int)Math.Round(LogicalHeight * scale),
                 WorkAreas(),
