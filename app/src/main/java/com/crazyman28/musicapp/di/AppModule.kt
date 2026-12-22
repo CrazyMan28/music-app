@@ -41,6 +41,7 @@ import com.crazyman28.musicapp.data.spotify.SpotifyImportWorker
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
 import com.crazyman28.musicapp.playback.AndroidPlaybackManager
+import com.crazyman28.musicapp.playback.PlaybackResumeStore
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.presence.AndroidDiscordTokenStore
 import com.crazyman28.musicapp.presence.AndroidDiscordTransport
@@ -109,7 +110,7 @@ val appModule = module {
     single<DownloadRepository> { AndroidDownloadRepository(get(), get()) }
     single<SpotifyImportRepository> { AndroidSpotifyImportRepository(get()) }
     single { BackupRepository(get(), get()) }
-    single<PlaybackManager> { AndroidPlaybackManager(get(), get()) }
+    single<PlaybackManager> { AndroidPlaybackManager(get(), get(), PlaybackResumeStore(get())) }
     single { PendingSongQueryHolder() }
     single { LocalLlm(get()) }
     single { LocalModelRepository(get(), get()) }

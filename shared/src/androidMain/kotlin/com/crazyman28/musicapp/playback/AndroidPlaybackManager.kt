@@ -39,6 +39,8 @@ private fun RepeatMode.toPlayerInt(): Int = when (this) {
 class AndroidPlaybackManager(
     private val context: Context,
     private val playlistRepository: PlaylistRepository,
+    /** Where playback was, so reopening the app (even after Android killed it) carries on from there. */
+    private val resumeStore: PlaybackResumeStore,
 ) : PlaybackManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
@@ -53,8 +55,34 @@ class AndroidPlaybackManager(
     private val _state = MutableStateFlow(PlaybackUiState())
     override val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    private val resumeTracker = ResumeTracker(resumeStore)
+
     init {
         connect()
+        scope.launch { state.collect { resumeTracker.onState(it) } }
+    }
+
+    /**
+     * Puts back the queue and position from last time, paused, when the player starts out empty (the
+     * app was closed or killed). Nothing is prepared or played until the user presses play.
+     */
+    private fun restoreLastSession(c: MediaController) {
+        if (c.mediaItemCount > 0) return
+        val point = resumeStore.load() ?: return
+        scope.launch {
+            val restored = try {
+                point.restore(playlistRepository.allSongsOnce())
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't restore the last queue", e)
+                null
+            } ?: return@launch
+            // The user may have started something while the library loaded.
+            if (controller !== c || c.mediaItemCount > 0 || pendingPlayRequest != null) return@launch
+            queueSongs = restored.songs
+            c.setMediaItems(restored.songs.map { it.toMediaItem() }, restored.index, restored.positionMs)
+            _state.value = _state.value.copy(queue = restored.songs, currentIndex = restored.index)
+            syncFromController()
+        }
     }
 
     private fun connect() {
@@ -81,6 +109,7 @@ class AndroidPlaybackManager(
                     )
                 }
                 syncFromController()
+                if (pendingPlayRequest == null) restoreLastSession(connected)
                 pendingPlayRequest?.invoke()
                 pendingPlayRequest = null
             },
@@ -271,7 +300,13 @@ class AndroidPlaybackManager(
 
     override fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else c.play()
+        if (c.isPlaying) {
+            c.pause()
+            return
+        }
+        // A restored queue is not prepared until the user asks for it.
+        if (c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0) c.prepare()
+        c.play()
     }
 
     override fun seekTo(positionMs: Long) {
@@ -314,6 +349,7 @@ class AndroidPlaybackManager(
         c.stop()
         c.clearMediaItems()
         queueSongs = emptyList()
+        resumeTracker.stopped()
         _state.value = _state.value.copy(
             songId = null,
             queue = emptyList(),
