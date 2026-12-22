@@ -296,6 +296,12 @@ class DesktopPlaybackManager(
         }.onFailure(::reportPlaybackFailure)
     }
 
+    override fun pause() {
+        val mediaPlayer = playerOrReportUnavailable() ?: return
+        // setPause(true) only ever pauses, also while VLC is still opening or buffering the song.
+        runCatching { mediaPlayer.controls().setPause(true) }.onFailure(::reportPlaybackFailure)
+    }
+
     override fun seekTo(positionMs: Long) {
         val mediaPlayer = playerOrReportUnavailable() ?: return
         runCatching { mediaPlayer.controls().setTime(positionMs) }

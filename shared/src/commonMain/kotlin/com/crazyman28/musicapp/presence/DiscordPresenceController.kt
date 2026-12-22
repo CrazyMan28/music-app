@@ -55,7 +55,12 @@ class DiscordPresenceController(
 
     /** Bumped to re-run the update after a failure, even when the player has nothing new to say. */
     private val retryTick = MutableStateFlow(0)
-    private var failedAttempts = 0
+
+    /** The update Discord turned down last, how often, and whether its backed-off retry is due. */
+    private class BackOff(val key: Any, val attempts: Int, @Volatile var due: Boolean = false)
+
+    /** Only touched under [calls]. */
+    private var backOff: BackOff? = null
 
     /**
      * False until playback first starts in this process. The queue restored at launch sits paused,
@@ -91,33 +96,48 @@ class DiscordPresenceController(
                 .collect { (on, isConnected, state) ->
                     val fresh = isConnected && !wasConnected
                     wasConnected = isConnected
+                    // Before the connection check: playing while Discord is still connecting counts too.
+                    if (state.isPlaying || state.isBuffering) playedSinceLaunch = true
                     if (!isConnected) return@collect
                     var acted = false
+                    var rejected: Any? = null
                     // The decider is only ever touched under the lock, so a stop or disconnect can't race it.
-                    val ok = guarded("update") {
-                        if (fresh) decider.forget() // a fresh connection shows nothing yet
-                        if (state.isPlaying || state.isBuffering) playedSinceLaunch = true
+                    guarded("update") {
+                        if (fresh) {
+                            decider.forget() // a fresh connection shows nothing yet
+                            backOff = null
+                        }
                         val desired = if (on && playedSinceLaunch) PresenceMapper.map(state, now()) else null
                         val action = decider.next(desired)
                         if (action == PresenceAction.Nothing) return@guarded
-                        acted = true
-                        when (action) {
-                            is PresenceAction.Show -> transport.setActivity(action.activity)
-                            PresenceAction.Clear -> transport.clearActivity()
-                            PresenceAction.Nothing -> Unit
+                        val key = keyOf(action)
+                        val waiting = backOff
+                        if (waiting != null) {
+                            // Discord turned this down: position ticks must not re-send it before the backed-off
+                            // retry is due. A different song, play/pause or clear goes out straight away.
+                            if (waiting.key == key && !waiting.due) return@guarded
+                            if (waiting.key != key) backOff = null
                         }
+                        acted = true
+                        try {
+                            when (action) {
+                                is PresenceAction.Show -> transport.setActivity(action.activity)
+                                PresenceAction.Clear -> transport.clearActivity()
+                                PresenceAction.Nothing -> Unit
+                            }
+                        } catch (e: PresenceUpdateRejected) {
+                            if (e.retryable) {
+                                rejected = key
+                                logError(TAG, "Discord turned the presence update down (${e.message}); retrying later")
+                                return@guarded
+                            }
+                            // Sending the same thing again can't help: count it as done until something changes.
+                            logError(TAG, "Discord refused the presence update for good: ${e.message}")
+                        }
+                        backOff = null
                         decider.applied(action)
                     }
-                    if (ok) {
-                        failedAttempts = 0
-                    } else if (++failedAttempts <= MAX_RETRIES) {
-                        // Not applied, so the decider still wants it; ask again once Discord may take it.
-                        // Bounded: a Discord that keeps refusing waits for the next real change instead.
-                        scope.launch(dispatcher) {
-                            delay(retryDelayMs)
-                            retryTick.value++
-                        }
-                    }
+                    rejected?.let { key -> scheduleRetry(key) }
                     if (acted) delay(minIntervalMs)
                 }
         }
@@ -139,6 +159,29 @@ class DiscordPresenceController(
             } catch (t: Throwable) {
                 logError(TAG, "Discord connect failed; playback is unaffected", t)
             }
+        }
+    }
+
+    /** What a retry is about: the same song in the same play/pause state, or clearing. */
+    private fun keyOf(action: PresenceAction): Any = when (action) {
+        is PresenceAction.Show -> action.activity.trackKey to action.activity.paused
+        else -> action
+    }
+
+    /**
+     * Retries [key] after [retryDelayMs], doubling each time, at most [MAX_RETRIES] times; after that a
+     * Discord that keeps refusing waits for the next real change instead.
+     */
+    private suspend fun scheduleRetry(key: Any) {
+        val next = calls.withLock {
+            val previous = backOff?.takeIf { it.key == key }
+            BackOff(key, (previous?.attempts ?: 0) + 1).also { backOff = it }
+        }
+        if (next.attempts > MAX_RETRIES) return
+        scope.launch(dispatcher) {
+            delay(retryDelayMs shl (next.attempts - 1))
+            next.due = true
+            retryTick.value++
         }
     }
 

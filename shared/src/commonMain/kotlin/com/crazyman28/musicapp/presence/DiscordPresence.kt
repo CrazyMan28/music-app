@@ -82,3 +82,10 @@ interface DiscordPresenceTransport {
     /** App exit: clear what is showing and release the connection, quickly and best effort. */
     fun shutdown()
 }
+
+/**
+ * Thrown by [DiscordPresenceTransport.setActivity] when Discord answered that it did not take the
+ * update. [retryable]: Discord says the same update may work later (a rate limit, network trouble);
+ * otherwise sending it again cannot help.
+ */
+class PresenceUpdateRejected(message: String, val retryable: Boolean) : Exception(message)

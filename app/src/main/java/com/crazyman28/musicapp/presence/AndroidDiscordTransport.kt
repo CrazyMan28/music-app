@@ -127,7 +127,10 @@ class AndroidDiscordTransport internal constructor(
             val result = request<Unit>(requestTimeoutMs) { bridge.updateRichPresence(activity, it) }
             // Thrown, not swallowed: the controller then keeps it as not shown and sends it again
             // (a rate limit or a dropped request would otherwise leave the old song up for good).
-            result.exceptionOrNull()?.let { throw DiscordBridgeException("Discord didn't take the activity: ${it.message}", retryable = true) }
+            // A timeout counts as retryable; otherwise Discord's own flag says whether trying again can help.
+            result.exceptionOrNull()?.let {
+                throw PresenceUpdateRejected("Discord didn't take the activity: ${it.message}", retryable = it.isRetryable())
+            }
         }
     }
 
