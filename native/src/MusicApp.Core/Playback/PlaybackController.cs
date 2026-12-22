@@ -57,7 +57,7 @@ public sealed class PlaybackController : IPlaybackController
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
     /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
-    public PlaybackController(IAudioOutput audio, ISystemMediaControls mediaControls, ISettingsStore settings, Random? random = null, TimeProvider? time = null)
+    public PlaybackController(IAudioOutput audio, ISystemMediaControls mediaControls, ISettingsStore settings, Random? random = null, TimeProvider? time = null, ILoudnessAnalyzer? loudness = null)
     {
         _audio = audio;
         _media = mediaControls;
@@ -155,6 +155,9 @@ public sealed class PlaybackController : IPlaybackController
             Notify();
         }
     }
+
+    /// <summary>A fade applied on top of <see cref="Volume"/> (sleep timer, crossfade), 0..1; never saved.</summary>
+    public double FadeGain { get; set; } = 1;
 
     public double Volume
     {

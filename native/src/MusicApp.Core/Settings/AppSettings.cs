@@ -11,6 +11,9 @@ public sealed record AppSettings
     public bool Shuffle { get; init; }
     public Playback.RepeatMode Repeat { get; init; } = Playback.RepeatMode.Off;
 
+    /// <summary>Plays every song at a similar loudness, using its ReplayGain tags when it has them.</summary>
+    public bool NormalizeVolume { get; init; }
+
     /// <summary>Id of the "Liked Songs" playlist (the old app kept it in Java preferences as <c>liked_playlist_id</c>).</summary>
     public long? LikedPlaylistId { get; init; }
 }
