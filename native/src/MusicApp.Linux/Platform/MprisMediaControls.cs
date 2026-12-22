@@ -81,15 +81,22 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
     /// </summary>
     public void ConnectPlayer(IMprisPlayer player)
     {
+        bool canSeekChanged;
+        bool canSeek;
         lock (_gate)
         {
+            canSeekChanged = _player is null && _now is not null;
+            canSeek = CanSeek(player, _now);
             _player = player;
             _getVolume = () => player.Volume;
             _setVolume = v => player.Volume = v;
             _shuffle = player.Shuffle;
             _repeat = player.Repeat;
         }
+        if (canSeekChanged) Signal(new Dictionary<string, VariantValue> { ["CanSeek"] = VariantValue.Bool(canSeek) });
     }
+
+    private static bool CanSeek(IMprisPlayer? player, NowPlaying? now) => player is not null && now is not null;
 
     /// <summary>Gives the downloaded cover for an artwork URL, or null while it is not there.</summary>
     public Func<string, string?>? CachedArt { get; set; }
@@ -123,6 +130,8 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
         {
             var before = _now;
             _now = nowPlaying;
+            if (CanSeek(_player, before) != CanSeek(_player, nowPlaying))
+                changed["CanSeek"] = VariantValue.Bool(CanSeek(_player, nowPlaying));
             if (MprisModel.PlaybackStatus(before) != MprisModel.PlaybackStatus(nowPlaying))
                 changed["PlaybackStatus"] = VariantValue.String(MprisModel.PlaybackStatus(nowPlaying));
             if (before?.Song != nowPlaying?.Song || before?.Duration != nowPlaying?.Duration)
@@ -206,12 +215,13 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
 
     private void Seek(IMprisPlayer player, TimeSpan target)
     {
-        player.Seek(target);
+        // Expected before the player reports the jump (in Update, often during Seek), so only this signals it.
         lock (_gate)
         {
             _lastPosition = target;
             _lastUpdateTicks = Environment.TickCount64;
         }
+        player.Seek(target);
         SignalSeeked((long)(target.TotalMilliseconds * 1000));
     }
 
@@ -365,7 +375,7 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
             ["CanGoPrevious"] = VariantValue.Bool(true),
             ["CanPlay"] = VariantValue.Bool(true),
             ["CanPause"] = VariantValue.Bool(true),
-            ["CanSeek"] = VariantValue.Bool(player is not null && now is not null),
+            ["CanSeek"] = VariantValue.Bool(CanSeek(player, now)),
             ["CanControl"] = VariantValue.Bool(true),
         };
     }
