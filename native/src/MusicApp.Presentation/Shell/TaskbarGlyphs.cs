@@ -58,3 +58,12 @@ public static class TaskbarGlyphs
         return Math.Abs(v - 0.5) <= half;
     }
 }
+
+/// <summary>Red-phase stub.</summary>
+public static class TaskbarTheme
+{
+    public const string PersonalizeKey = "";
+    public static bool SystemUsesLightTheme(object? value) => false;
+    public static uint SymbolColor(bool lightTaskbar) => 0;
+    public static bool IsThemeChange(string? setting) => false;
+}
