@@ -17,6 +17,8 @@ internal sealed class WindowsAudioEndpointSource : IAudioEndpointSource
 
     private readonly MMDeviceEnumerator _enumerator;
     private readonly MMDeviceNotificationClient _notifications;
+    /// <summary>One notification at a time, in the order Windows sent them (the thread pool alone would reorder them).</summary>
+    private readonly OrderedWorkQueue _events = new(ex => CrashLog.Error("Audio device change could not be handled", ex));
     private int _disposed;
 
     public WindowsAudioEndpointSource()
@@ -54,7 +56,7 @@ internal sealed class WindowsAudioEndpointSource : IAudioEndpointSource
     }
 
     // Windows calls these on its own thread and must not be kept waiting (or called back from it):
-    // hand them to the thread pool.
+    // hand them, in order, to the thread pool.
 
     private void OnDefaultDeviceChanged(object? sender, DefaultDeviceChangedEventArgs e)
     {
@@ -77,22 +79,16 @@ internal sealed class WindowsAudioEndpointSource : IAudioEndpointSource
         Later(() => OutputGone?.Invoke(this, id));
     }
 
-    private void Later(Action raise) => ThreadPool.QueueUserWorkItem(_ =>
+    private void Later(Action raise) => _events.Post(() =>
     {
         if (Volatile.Read(ref _disposed) == 1) return;
-        try
-        {
-            raise();
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Error("Audio device change could not be handled", ex);
-        }
+        raise();
     });
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        _events.Dispose();
         try
         {
             _notifications.DefaultDeviceChanged -= OnDefaultDeviceChanged;
