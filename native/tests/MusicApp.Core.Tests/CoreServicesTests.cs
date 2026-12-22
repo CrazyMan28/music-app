@@ -1,5 +1,6 @@
 using MusicApp.Core.Presence;
 using MusicApp.Core.Tests.Fakes;
+using MusicApp.Core.Tests.Support;
 
 namespace MusicApp.Core.Tests;
 
@@ -74,5 +75,32 @@ public sealed class CoreServicesTests
 
         Assert.True(audio.Disposed);
         Assert.Contains("dispose", discord.Log);
+    }
+
+    [Fact]
+    public async Task Disposing_on_a_blocked_UI_thread_finishes_quickly_and_closes_everything()
+    {
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+        Directory.CreateDirectory(paths.MusicDirectory);
+        await File.WriteAllBytesAsync(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.m4a"), [0]);
+        var audio = new FakeAudioOutput();
+        var media = new FakeMediaControls();
+        var discord = new DiscordIpcPresence(CoreServices.DiscordApplicationId, new FakeDiscordServer(), 1, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5));
+        var core = await CoreServices.CreateAsync(paths, audio, media, Offline(new FakeDiscordPresence()) with { Discord = discord });
+        await discord.ConnectAsync();
+        Assert.Equal(DiscordState.Connected, discord.Status.State);
+        core.Player.PlayQueue(await core.Library.GetSongsAsync(), 0);
+
+        // The Linux app's shutdown used to block the GLib main thread like this, whose context never runs posts.
+        var (completed, elapsed) = BlockedUiThread.Wait(() => core.DisposeAsync().AsTask(), TimeSpan.FromSeconds(5));
+
+        Assert.True(completed, "DisposeAsync never completed");
+        Assert.True(elapsed < TimeSpan.FromSeconds(2), $"took {elapsed}");
+        Assert.Equal(DiscordState.Off, discord.Status.State);
+        Assert.False(audio.HasListeners); // the player detached
+        Assert.True(audio.Disposed);
+        Assert.True(media.Disposed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => core.Library.GetSongsAsync());
     }
 }

@@ -4,6 +4,7 @@ using System.Text;
 using MusicApp.Core.Platform;
 using MusicApp.Core.Presence;
 using MusicApp.Core.Tests.Fakes;
+using MusicApp.Core.Tests.Support;
 
 namespace MusicApp.Core.Tests.Presence;
 
@@ -286,5 +287,21 @@ public sealed class DiscordIpcPresenceTests : IAsyncDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => p.ConnectAsync(cts.Token));
         await DiscordIpcFrames.ReadAsync(connector.ServerEnd!); // the handshake did arrive
         Assert.Equal(0, await connector.ServerEnd!.ReadAsync(new byte[1]).AsTask().WaitAsync(Wait)); // then the client hung up
+    }
+
+    [Fact]
+    public async Task DisposingFromABlockedUiThreadStillClearsAndClosesPromptly()
+    {
+        var p = Presence();
+        await p.ConnectAsync();
+        await WaitFor(p, s => s.State == DiscordState.Connected);
+
+        // MusicApplication.OnShutdown waits on the GLib main thread, whose context can't run continuations.
+        var (completed, elapsed) = BlockedUiThread.Wait(() => p.DisposeAsync().AsTask(), TimeSpan.FromSeconds(5));
+
+        Assert.True(completed, "DisposeAsync never completed");
+        Assert.True(elapsed < TimeSpan.FromSeconds(1), $"took {elapsed}");
+        Assert.Equal(DiscordState.Off, p.Status.State);
+        Assert.False(_discord.NextReceived()["args"]!.AsObject().ContainsKey("activity")); // the clear did go out
     }
 }

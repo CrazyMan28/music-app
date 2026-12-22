@@ -16,5 +16,6 @@ public sealed class FakeMediaControls : ISystemMediaControls
 
     public void Update(NowPlaying? nowPlaying) { lock (_gate) _updates.Add(nowPlaying); }
     public void Press(MediaButton button) => ButtonPressed?.Invoke(this, button);
-    public void Dispose() { }
+    public bool Disposed { get; private set; }
+    public void Dispose() => Disposed = true;
 }
