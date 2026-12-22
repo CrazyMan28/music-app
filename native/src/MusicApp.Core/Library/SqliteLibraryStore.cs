@@ -59,7 +59,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     {
         options ??= new LibraryStoreOptions();
         var dir = Path.GetDirectoryName(Path.GetFullPath(databaseFile));
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (!string.IsNullOrEmpty(dir)) Platform.AppPaths.CreateOwnerOnlyDirectory(dir);
 
         var exists = File.Exists(databaseFile);
         var version = 0;

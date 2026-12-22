@@ -27,6 +27,18 @@ public sealed class CoreServicesTests
     }
 
     [Fact]
+    public async Task The_data_folder_is_owner_only_on_linux()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(Path.Combine(temp.Path, "musicapp"));
+
+        await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(), Offline(new FakeDiscordPresence()));
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(paths.DataDirectory));
+    }
+
+    [Fact]
     public async Task Songs_left_in_the_music_folder_are_recovered_at_startup()
     {
         using var temp = new TempDirectory();

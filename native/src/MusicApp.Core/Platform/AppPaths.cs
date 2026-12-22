@@ -7,7 +7,7 @@ namespace MusicApp.Core.Platform;
 /// (absolute XDG_DATA_HOME only) or <c>~/.local/share/musicapp</c>.
 /// An absolute <c>MUSICAPP_DATA_DIR</c> overrides the data directory on every OS (UI tests and CI
 /// smoke tests use it so they never touch a real library).
-/// Only computes paths; callers create directories.
+/// Computes paths; callers create directories (the data directory with <see cref="CreateDataDirectory"/>).
 /// </summary>
 public sealed class AppPaths
 {
@@ -54,6 +54,41 @@ public sealed class AppPaths
                           (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/'),
         _ => path.StartsWith('/'),
     };
+
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    /// <summary>
+    /// Creates the data directory, owner-only (0700) on Linux, and tightens an existing one that
+    /// others can read (like the old app's AppPaths.createDataDir): it holds the library, settings,
+    /// secrets and logs.
+    /// </summary>
+    public void CreateDataDirectory()
+    {
+        CreateOwnerOnlyDirectory(DataDirectory);
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            if (File.GetUnixFileMode(DataDirectory) != OwnerOnly) File.SetUnixFileMode(DataDirectory, OwnerOnly);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Not ours to change (e.g. a MUSICAPP_DATA_DIR owned by someone else): use it as it is.
+        }
+    }
+
+    /// <summary>Creates <paramref name="dir"/> and any missing parents; on Linux every directory created is owner-only (0700).</summary>
+    public static void CreateOwnerOnlyDirectory(string dir)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(dir);
+            return;
+        }
+        var missing = new Stack<string>();
+        for (var d = Path.GetFullPath(dir); !string.IsNullOrEmpty(d) && !Directory.Exists(d); d = Path.GetDirectoryName(d))
+            missing.Push(d);
+        while (missing.TryPop(out var d)) Directory.CreateDirectory(d, OwnerOnly);
+    }
 
     /// <summary>The paths for this machine.</summary>
     public static AppPaths Default => For(

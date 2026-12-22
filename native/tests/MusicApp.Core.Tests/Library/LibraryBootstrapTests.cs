@@ -404,6 +404,40 @@ public sealed class LibraryBootstrapTests : IDisposable
     }
 
     [Fact]
+    public void Donor_databases_are_read_from_an_owner_only_temporary_copy_that_is_removed_afterwards()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var donor = _dir.File("donor.db");
+        CreateFixture(donor, 3, c => InsertSong(c, 1, "abcdefghijk", "Song"));
+        string? copyDir = null;
+        UnixFileMode? mode = null;
+
+        var count = DonorDatabase.Read<long?>(donor, c =>
+        {
+            copyDir = Path.GetDirectoryName(c.DataSource);
+            mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(copyDir!);
+            return Scalar<long>(c, "SELECT COUNT(*) FROM songs");
+        });
+
+        Assert.Equal(1, count);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, mode);
+        Assert.False(Directory.Exists(copyDir));
+    }
+
+    [Fact]
+    public async Task The_backups_folder_is_owner_only_on_linux()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3);
+
+        var (store, _) = await Boot();
+        store.Dispose();
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_paths.BackupsDirectory));
+    }
+
+    [Fact]
     public void The_taglib_reader_reads_title_artist_and_duration_and_never_throws()
     {
         var wav = _dir.File("abcdefghijk.wav");

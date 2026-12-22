@@ -18,7 +18,8 @@ public static class AppLog
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                // The log folder sits in the data folder: both owner-only, like the rest of the user's data.
+                Core.Platform.AppPaths.CreateOwnerOnlyDirectory(Path.GetDirectoryName(file)!);
                 if (File.Exists(file) && new FileInfo(file).Length > MaxBytes) File.Move(file, file + ".1", overwrite: true);
                 _writer = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
                 FilePath = file;

@@ -39,7 +39,7 @@ public static class LibraryBootstrap
         options ??= new LibraryBootstrapOptions();
         var clock = options.Clock ?? (() => DateTimeOffset.UtcNow);
         var stamp = clock().UtcDateTime.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
-        CreateOwnerOnlyDirectory(paths.DataDirectory);
+        paths.CreateDataDirectory();
 
         string? backup = null;
         string? backupProblem = null;
@@ -92,7 +92,7 @@ public static class LibraryBootstrap
         string? dest = null;
         try
         {
-            Directory.CreateDirectory(paths.BackupsDirectory);
+            AppPaths.CreateOwnerOnlyDirectory(paths.BackupsDirectory);
             dest = Path.Combine(paths.BackupsDirectory, $"{BackupPrefix}{stamp}.db");
             for (var n = 2; File.Exists(dest); n++) dest = Path.Combine(paths.BackupsDirectory, $"{BackupPrefix}{stamp}-{n}.db");
             try
@@ -210,25 +210,21 @@ public static class LibraryBootstrap
             throw;
         }
     }
-
-    /// <summary>Like the old app's AppPaths.createDataDir: new directories are owner-only on Linux.</summary>
-    private static void CreateOwnerOnlyDirectory(string dir)
-    {
-        if (Directory.Exists(dir)) return;
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
-        else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
 }
 
-/// <summary>Reads another database file (a backup, a <c>.bak-v</c> file) through a temporary copy, so the file itself is never touched.</summary>
+/// <summary>
+/// Reads another database file (a backup, a <c>.bak-v</c> file) through a temporary copy, so the file
+/// itself is never touched. The copy holds the user's library, so it lives in an owner-only (0700 on
+/// Linux) temporary folder that is removed afterwards.
+/// </summary>
 internal static class DonorDatabase
 {
     public static T? Read<T>(string file, Func<SqliteConnection, T> read)
     {
-        var temp = Path.Combine(Path.GetTempPath(), "musicapp-donor-" + Guid.NewGuid().ToString("N"));
+        string? temp = null;
         try
         {
-            Directory.CreateDirectory(temp);
+            temp = Directory.CreateTempSubdirectory("musicapp-donor-").FullName;
             var copy = Path.Combine(temp, "donor.db");
             File.Copy(file, copy);
             if (File.Exists(file + "-wal")) File.Copy(file + "-wal", copy + "-wal");
@@ -242,7 +238,10 @@ internal static class DonorDatabase
         }
         finally
         {
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (temp != null)
+            {
+                try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
     }
 }

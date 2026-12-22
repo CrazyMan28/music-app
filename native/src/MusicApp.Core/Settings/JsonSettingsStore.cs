@@ -96,7 +96,7 @@ public sealed class JsonSettingsStore : ISettingsStore
     private void Save(AppSettings settings)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(_file));
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (!string.IsNullOrEmpty(dir)) Platform.AppPaths.CreateOwnerOnlyDirectory(dir);
         var temp = _file + ".tmp";
         using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {

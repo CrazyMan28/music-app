@@ -40,7 +40,7 @@ public sealed class CoreServices : IAsyncDisposable
         CoreServicesOptions? options = null, CancellationToken ct = default)
     {
         options ??= new CoreServicesOptions();
-        Directory.CreateDirectory(paths.DataDirectory);
+        paths.CreateDataDirectory();
         var settings = new JsonSettingsStore(paths.SettingsFile);
         var legacyLiked = options.LegacyLikedPlaylistId ?? (() => LegacyJavaPreferences.ReadLikedPlaylistId(
             OperatingSystem.IsWindows() ? OsKind.Windows : OsKind.Linux,
