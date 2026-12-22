@@ -21,6 +21,8 @@ public sealed class SleepTimer : IDisposable
     private SleepTimerMode _mode;
     private DateTimeOffset _deadline;
     private ITimer? _ticker;
+    /// <summary>Changes with every Start, Cancel and finish: a tick that read an older one does nothing.</summary>
+    private int _generation;
     private bool _disposed;
 
     public SleepTimer(PlaybackController player, TimeProvider? time = null)
@@ -58,12 +60,13 @@ public sealed class SleepTimer : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
+            _generation++;
             _mode = SleepTimerMode.After;
             _deadline = _time.GetUtcNow() + duration;
             StartTicking();
+            _player.StopAfterCurrent = false;
+            _player.FadeGain = 1;
         }
-        _player.StopAfterCurrent = false;
-        _player.FadeGain = 1;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -73,19 +76,23 @@ public sealed class SleepTimer : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
+            _generation++;
             _mode = SleepTimerMode.EndOfSong;
             StartTicking();
+            _player.FadeGain = 1;
+            _player.StopAfterCurrent = true; // under the lock: a tick must not see the mode without it
         }
-        _player.FadeGain = 1;
-        _player.StopAfterCurrent = true;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void Cancel()
     {
-        if (!TurnOff()) return;
-        _player.StopAfterCurrent = false;
-        _player.FadeGain = 1;
+        lock (_gate)
+        {
+            if (!TurnOff(null)) return;
+            _player.StopAfterCurrent = false;
+            _player.FadeGain = 1;
+        }
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -94,28 +101,37 @@ public sealed class SleepTimer : IDisposable
         _ticker ??= _time.CreateTimer(_ => Tick(), null, TickInterval, TickInterval);
     }
 
-    /// <summary>True when it was on.</summary>
-    private bool TurnOff()
+    /// <summary>
+    /// Turns the timer off; true when it was on. With <paramref name="generation"/>, only if no Start or Cancel
+    /// came since that tick read the state (then the newer call decides). Call under the lock.
+    /// </summary>
+    private bool TurnOff(int? generation)
     {
-        lock (_gate)
-        {
-            _ticker?.Dispose();
-            _ticker = null;
-            if (_mode == SleepTimerMode.Off) return false;
-            _mode = SleepTimerMode.Off;
-            return true;
-        }
+        if (generation is { } g && g != _generation) return false;
+        _ticker?.Dispose();
+        _ticker = null;
+        if (_mode == SleepTimerMode.Off) return false;
+        _mode = SleepTimerMode.Off;
+        _generation++;
+        return true;
     }
 
+    /// <remarks>
+    /// The state is read, then the player is looked at (the clock, the song's place) outside the lock; anything
+    /// the tick then changes is done under the lock and only if <see cref="_generation"/> is still the one it read,
+    /// so a Cancel or Start meanwhile is never undone by a stale fade or pause.
+    /// </remarks>
     private void Tick()
     {
         SleepTimerMode mode;
         DateTimeOffset deadline;
+        int generation;
         lock (_gate)
         {
             if (_disposed) return;
             mode = _mode;
             deadline = _deadline;
+            generation = _generation;
         }
         switch (mode)
         {
@@ -123,30 +139,47 @@ public sealed class SleepTimer : IDisposable
                 var left = deadline - _time.GetUtcNow();
                 if (left <= TimeSpan.Zero)
                 {
+                    lock (_gate)
+                    {
+                        if (_disposed || !TurnOff(generation)) return;
+                    }
                     _player.Pause();
-                    Finish();
+                    _player.FadeGain = 1; // the next Play is at the normal volume
+                    Changed?.Invoke(this, EventArgs.Empty);
                 }
                 else
                 {
-                    _player.FadeGain = Fade(left);
+                    SetFade(generation, Fade(left));
                 }
                 break;
             case SleepTimerMode.EndOfSong:
                 if (!_player.StopAfterCurrent)
                 {
-                    Finish(); // the song ended and the player stopped (or the user turned it off there)
+                    Finish(generation); // the song ended and the player stopped (or the user turned it off there)
                     break;
                 }
                 var now = _player.Current;
-                _player.FadeGain = now is { IsPlaying: true } && now.Duration > TimeSpan.Zero ? Fade(now.Duration - now.Position) : 1;
+                SetFade(generation, now is { IsPlaying: true } && now.Duration > TimeSpan.Zero ? Fade(now.Duration - now.Position) : 1);
                 break;
         }
     }
 
-    private void Finish()
+    private void SetFade(int generation, double fade)
     {
-        if (!TurnOff()) return;
-        _player.FadeGain = 1;
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation) return;
+            _player.FadeGain = fade;
+        }
+    }
+
+    private void Finish(int generation)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !TurnOff(generation)) return;
+            _player.FadeGain = 1;
+        }
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
