@@ -4,7 +4,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * What the user's Discord profile shows while a song is loaded: "Listening to <title>", the artist,
- * the artwork and - while playing - an elapsed/remaining bar. [startedAtMs]/[endsAtMs] are wall-clock
+ * the artwork, a "Listen on YouTube Music" button when the song came from YouTube, and - while
+ * playing - an elapsed/remaining bar. [startedAtMs]/[endsAtMs] are wall-clock
  * epoch milliseconds and are null while paused (Discord would otherwise keep counting).
  */
 data class ListeningActivity(
@@ -17,6 +18,10 @@ data class ListeningActivity(
     val paused: Boolean,
     val startedAtMs: Long?,
     val endsAtMs: Long?,
+    /** A button under the status that opens the song for whoever looks at it, or null for none. */
+    val buttonLabel: String? = null,
+    /** Where [buttonLabel] leads: a public https link. Set together with [buttonLabel]. */
+    val buttonUrl: String? = null,
 )
 
 /** Where Discord stands on this device, in words the Settings screen can show. */

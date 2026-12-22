@@ -230,7 +230,7 @@ Java_com_crazyman28_musicapp_presence_NativeDiscordBridge_nativeCurrentUserName(
 JNIEXPORT void JNICALL
 Java_com_crazyman28_musicapp_presence_NativeDiscordBridge_nativeUpdatePresence(
     JNIEnv* env, jobject, jlong id, jstring details, jstring state, jstring largeImage, jstring largeText,
-    jstring smallImage, jstring smallText, jlong startMs, jlong endMs) {
+    jstring smallImage, jstring smallText, jlong startMs, jlong endMs, jstring buttonLabel, jstring buttonUrl) {
     if (!gClient) {
         Deliver(id, false, {}, "Discord isn't started");
         return;
@@ -256,6 +256,16 @@ Java_com_crazyman28_musicapp_presence_NativeDiscordBridge_nativeUpdatePresence(
         timestamps.SetStart(static_cast<uint64_t>(startMs));
         if (endMs > 0) timestamps.SetEnd(static_cast<uint64_t>(endMs));
         activity.SetTimestamps(timestamps);
+    }
+
+    // "Listen on YouTube Music": opens the song for whoever looks at the profile (up to two allowed).
+    auto label = ToOptional(env, buttonLabel);
+    auto url = ToOptional(env, buttonUrl);
+    if (label && url && !label->empty() && !url->empty()) {
+        discordpp::ActivityButton button;
+        button.SetLabel(*label);
+        button.SetUrl(*url);
+        activity.AddButton(button);
     }
 
     gClient->UpdateRichPresence(activity, [id](discordpp::ClientResult result) { DeliverResult(id, result); });
