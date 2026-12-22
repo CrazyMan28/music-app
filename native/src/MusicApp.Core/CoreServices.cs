@@ -22,8 +22,11 @@ public sealed class CoreServices : IAsyncDisposable
     public required IPlaybackController Player { get; init; }
     public required IDiscordPresence Discord { get; init; }
 
+    /// <summary>Stop after N minutes or at the end of the song, with a fade-out.</summary>
     public SleepTimer SleepTimer { get; init; } = null!;
+    /// <summary>Keyboard shortcuts: the apps turn key events into <see cref="KeyChord"/>s and call <see cref="PlayerShortcuts.Handle"/>.</summary>
     public PlayerShortcuts Shortcuts { get; init; } = null!;
+    /// <summary>Pauses when headphones are unplugged; null when the app passed no <see cref="CoreServicesOptions.AudioDevices"/>.</summary>
     public HeadphoneAutoPause? HeadphoneGuard { get; init; }
 
     /// <summary>What happened to the library at startup (backup made, songs recovered), for a one-time notice.</summary>
@@ -37,6 +40,8 @@ public sealed class CoreServices : IAsyncDisposable
     private PresenceController? _presence;
     private DownloadService? _downloads;
     private IDisposable? _library;
+    private PlaybackResume? _resume;
+    private IAudioDeviceMonitor? _devices;
     private int _disposed;
 
     /// <summary>Opens the library (backup first, recovery if needed) and wires every service.</summary>
@@ -55,7 +60,19 @@ public sealed class CoreServices : IAsyncDisposable
 
         var youTube = options.YouTube ?? new YoutubeExplodeClient();
         var downloads = new DownloadService(paths, new YouTubeAudioResolver(youTube), library);
-        var player = new PlaybackController(audio, mediaControls, settings);
+        var player = new PlaybackController(audio, mediaControls, settings, loudness: options.Loudness ?? new ReplayGainTagReader());
+        var resume = new PlaybackResume(player, new PlaybackSessionStore(paths.PlaybackSessionFile), settings);
+        try
+        {
+            await resume.RestoreAsync(library, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Resuming is a convenience: start with an empty player rather than not at all.
+        }
+        resume.Start();
+        var sleep = new SleepTimer(player);
+        var headphones = options.AudioDevices is { } devices ? new HeadphoneAutoPause(player, devices, settings) : null;
         var discord = options.Discord ?? new DiscordIpcPresence(DiscordApplicationId);
         var presence = new PresenceController(player, settings, discord);
         presence.Start();
@@ -70,12 +87,17 @@ public sealed class CoreServices : IAsyncDisposable
             Downloads = downloads,
             Player = player,
             Discord = discord,
+            SleepTimer = sleep,
+            Shortcuts = new PlayerShortcuts(player),
+            HeadphoneGuard = headphones,
             StartupReport = report,
             _audio = audio,
             _mediaControls = mediaControls,
             _presence = presence,
             _downloads = downloads,
             _library = library,
+            _resume = resume,
+            _devices = options.AudioDevices,
         };
     }
 
@@ -97,6 +119,10 @@ public sealed class CoreServices : IAsyncDisposable
     {
         if (_presence is not null) await _presence.DisposeAsync().ConfigureAwait(false);
         await Discord.DisposeAsync().ConfigureAwait(false);
+        SleepTimer?.Dispose();
+        HeadphoneGuard?.Dispose();
+        _devices?.Dispose();
+        _resume?.Dispose(); // saves the final position: before the player goes
         Player.Dispose();
         _audio?.Dispose();
         _mediaControls?.Dispose();
@@ -114,6 +140,8 @@ public sealed record CoreServicesOptions
     public ISecretStore? Secrets { get; init; }
     /// <summary>The OS audio devices, for "pause when headphones are unplugged"; null when the app has none.</summary>
     public IAudioDeviceMonitor? AudioDevices { get; init; }
+    /// <summary>Reads songs' loudness for "Normalize volume"; defaults to their ReplayGain tags.</summary>
+    public ILoudnessAnalyzer? Loudness { get; init; }
     /// <summary>Reads the old app's "Liked Songs" playlist id; defaults to its Java preferences.</summary>
     public Func<long?>? LegacyLikedPlaylistId { get; init; }
 }
