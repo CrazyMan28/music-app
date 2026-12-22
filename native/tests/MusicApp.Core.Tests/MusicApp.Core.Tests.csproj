@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <None Include="Sync\Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Sync\Interop\*.java" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
