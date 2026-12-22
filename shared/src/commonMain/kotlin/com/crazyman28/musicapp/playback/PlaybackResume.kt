@@ -24,30 +24,59 @@ data class ResumePoint(val songIds: List<Long>, val index: Int, val positionMs: 
 
 data class RestoredQueue(val songs: List<SongEntity>, val index: Int, val positionMs: Long)
 
-/** Keeps the [ResumePoint] in the app's preferences, so it survives the process being killed. */
+/**
+ * Keeps the [ResumePoint] in the app's preferences, so it survives the process being killed. The
+ * whole point is one value ("index|position|id,id,..."), written in one go: a kill can never leave
+ * a new queue with an old index. (SharedPreferences rewrites its whole file on every write anyway, so
+ * splitting the queue off into its own key would save no I/O.)
+ */
 class PlaybackResumeStore(private val store: KeyValueStore) {
+    /** The last queue written and its text, so a position-only save doesn't rebuild it. */
+    private var lastIds: List<Long>? = null
+    private var lastIdsText = ""
+
     /** [point] null forgets it (the user stopped playback). */
     fun save(point: ResumePoint?) {
         if (point == null || point.songIds.isEmpty()) {
-            store.putString(KEY_QUEUE, null)
+            store.putString(KEY_POINT, null)
+            if (store.getString(LEGACY_QUEUE, null) != null) store.putString(LEGACY_QUEUE, null)
             return
         }
-        store.putString(KEY_QUEUE, point.songIds.joinToString(","))
-        store.putLong(KEY_INDEX, point.index.toLong())
-        store.putLong(KEY_POSITION, point.positionMs.coerceAtLeast(0L))
+        if (point.songIds != lastIds) {
+            lastIds = point.songIds
+            lastIdsText = point.songIds.joinToString(",")
+        }
+        store.putString(KEY_POINT, "${point.index}|${point.positionMs.coerceAtLeast(0L)}|$lastIdsText")
     }
 
     fun load(): ResumePoint? {
-        val raw = store.getString(KEY_QUEUE, null)?.takeIf { it.isNotBlank() } ?: return null
-        val ids = raw.split(',').map { it.trim().toLongOrNull() ?: return null }
-        val index = store.getLong(KEY_INDEX, 0L).toInt().coerceIn(0, ids.lastIndex)
-        return ResumePoint(ids, index, store.getLong(KEY_POSITION, 0L).coerceAtLeast(0L))
+        val raw = store.getString(KEY_POINT, null)
+        if (raw == null) return loadLegacy()
+        val parts = raw.split('|', limit = 3)
+        if (parts.size != 3) return null
+        val index = parts[0].toIntOrNull() ?: return null
+        val position = parts[1].toLongOrNull() ?: return null
+        val ids = parseIds(parts[2]) ?: return null
+        return ResumePoint(ids, index.coerceIn(0, ids.lastIndex), position.coerceAtLeast(0L))
+    }
+
+    /** The three separate keys the first version wrote. */
+    private fun loadLegacy(): ResumePoint? {
+        val ids = parseIds(store.getString(LEGACY_QUEUE, null) ?: return null) ?: return null
+        val index = store.getLong(LEGACY_INDEX, 0L).toInt().coerceIn(0, ids.lastIndex)
+        return ResumePoint(ids, index, store.getLong(LEGACY_POSITION, 0L).coerceAtLeast(0L))
+    }
+
+    private fun parseIds(text: String): List<Long>? {
+        if (text.isBlank()) return null
+        return text.split(',').map { it.trim().toLongOrNull() ?: return null }
     }
 
     private companion object {
-        const val KEY_QUEUE = "playback.resume.queue"
-        const val KEY_INDEX = "playback.resume.index"
-        const val KEY_POSITION = "playback.resume.position"
+        const val KEY_POINT = "playback.resume.point"
+        const val LEGACY_QUEUE = "playback.resume.queue"
+        const val LEGACY_INDEX = "playback.resume.index"
+        const val LEGACY_POSITION = "playback.resume.position"
     }
 }
 
