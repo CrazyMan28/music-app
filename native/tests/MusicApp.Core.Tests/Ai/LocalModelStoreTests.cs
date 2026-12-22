@@ -78,8 +78,10 @@ public sealed class LocalModelStoreTests : IAsyncDisposable
         var changes = 0;
         _store.Changed += (_, _) => Interlocked.Increment(ref changes);
 
+        _http.Gate = new TaskCompletionSource(); // hold the transfer: on a free pool it could finish before the next line
         _store.Download(_store.Catalog[0]);
         Assert.Equal(ModelDownloadState.Queued, _store.Downloads["tiny"].State);
+        _http.Gate.SetResult();
         await _store.WhenIdleAsync();
 
         var active = _store.ActiveModel!;
