@@ -1,0 +1,30 @@
+namespace MusicApp.Core.Settings;
+
+/// <summary>User settings of the native PC apps, stored as JSON in <see cref="Platform.AppPaths.SettingsFile"/>.</summary>
+public sealed record AppSettings
+{
+    public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+    public bool ShareOnDiscord { get; init; }
+    public bool PauseWhenOtherAppPlays { get; init; } = true;
+    public bool CloseToTray { get; init; }
+    public double Volume { get; init; } = 0.8;
+    public bool Shuffle { get; init; }
+    public Playback.RepeatMode Repeat { get; init; } = Playback.RepeatMode.Off;
+}
+
+public enum ThemeChoice { System, Light, Dark }
+
+public interface ISettingsStore
+{
+    event EventHandler<AppSettings>? Changed;
+    AppSettings Current { get; }
+    /// <summary>Applies <paramref name="change"/> and saves atomically (write temp file, then replace).</summary>
+    void Update(Func<AppSettings, AppSettings> change);
+}
+
+/// <summary>API keys and tokens: DPAPI (current user) on Windows, an owner-only (0600) file on Linux. Never synced.</summary>
+public interface ISecretStore
+{
+    string? Get(string name);
+    void Set(string name, string? value);
+}

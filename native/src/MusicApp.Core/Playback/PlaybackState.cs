@@ -1,0 +1,8 @@
+using MusicApp.Core.Library;
+
+namespace MusicApp.Core.Playback;
+
+public enum RepeatMode { Off, All, One }
+
+/// <summary>What the player is doing, for the player bar and the media controls.</summary>
+public sealed record NowPlaying(Song Song, bool IsPlaying, TimeSpan Position, TimeSpan Duration);
