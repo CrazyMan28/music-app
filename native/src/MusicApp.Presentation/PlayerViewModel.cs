@@ -23,6 +23,7 @@ public sealed partial class PlayerViewModel : ObservableObject
         _library = library;
         _ui = ui;
         _player.Changed += (_, _) => _ui.Post(Refresh);
+        _player.Error += (_, message) => _ui.Post(() => ErrorMessage = message);
         // A heart toggled on the Library screen must show here too.
         _library.Changed += (_, _) => _ui.Post(() => { if (_songId is { } id) PendingLikeLookup = LookUpLikeAsync(id); });
         Refresh();
@@ -82,6 +83,13 @@ public sealed partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsLiked { get; private set; }
 
+    /// <summary>Why the current song couldn't play (missing file, unsupported format); cleared by the next song.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    public partial string? ErrorMessage { get; private set; }
+
+    public bool HasError => ErrorMessage is not null;
+
     public Task PendingLikeLookup { get; private set; } = Task.CompletedTask;
 
     /// <summary>Re-reads everything from the player.</summary>
@@ -109,6 +117,7 @@ public sealed partial class PlayerViewModel : ObservableObject
             {
                 _songId = songId;
                 IsLiked = false;
+                ErrorMessage = null;
                 if (songId is { } id) PendingLikeLookup = LookUpLikeAsync(id);
             }
         }

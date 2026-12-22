@@ -147,10 +147,28 @@
                                     <TextBlock Text="Download" />
                                 </StackPanel>
                             </Button>
-                            <StackPanel Spacing="4" Visibility="{x:Bind helpers:Bind.Visible(IsBusy), Mode=OneWay}">
-                                <ProgressBar Maximum="100" Value="{x:Bind ProgressPercent, Mode=OneWay}" IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}" />
-                                <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" />
-                            </StackPanel>
+                            <Grid ColumnSpacing="4" Visibility="{x:Bind helpers:Bind.Visible(IsBusy), Mode=OneWay}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="4">
+                                    <ProgressBar Maximum="100" Value="{x:Bind ProgressPercent, Mode=OneWay}" IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}" />
+                                    <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    Width="32"
+                                    Height="32"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderBrush="Transparent"
+                                    Click="OnCancelClick"
+                                    ToolTipService.ToolTip="Cancel download"
+                                    AutomationProperties.Name="Cancel download">
+                                    <FontIcon Glyph="&#xE711;" FontSize="12" />
+                                </Button>
+                            </Grid>
                             <Button
                                 HorizontalAlignment="Right"
                                 Click="OnPlayClick"

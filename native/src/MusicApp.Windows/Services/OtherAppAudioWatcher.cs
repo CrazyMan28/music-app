@@ -7,13 +7,13 @@ using NAudio.CoreAudioApi.Interfaces;
 namespace MusicApp.WinUI.Services;
 
 /// <summary>
-/// "Pause when another app plays sound": every ~500 ms, off the UI thread, reads the audio sessions of
+/// "Pause when another app plays sound": every ~250 ms, off the UI thread, reads the audio sessions of
 /// the default playback device (WASAPI), and asks <see cref="OtherAppPauseDecider"/> whether to pause.
 /// Follows the default device when it changes (headphones plugged in, Bluetooth connected).
 /// </summary>
 internal sealed class OtherAppAudioWatcher : IDisposable
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(250);
 
     /// <summary>Below this peak (0..1) a session counts as silent.</summary>
     private const float AudibleLevel = 0.0005f;
@@ -56,6 +56,7 @@ internal sealed class OtherAppAudioWatcher : IDisposable
                 {
                     if (_deviceChanged || sessions is null)
                     {
+                        if (_deviceChanged && device is not null) _decider.OutputDeviceChanged();
                         _deviceChanged = false;
                         sessions?.Dispose();
                         device?.Dispose();
@@ -105,11 +106,12 @@ internal sealed class OtherAppAudioWatcher : IDisposable
         for (var i = 0; i < all.Count; i++)
         {
             using var session = all[i];
-            if (session.IsSystemSoundsSession) continue;
             var pid = session.GetProcessID;
             using var volume = session.SimpleAudioVolume;
             using var meter = session.AudioMeterInformation;
-            var audible = session.State == AudioSessionState.AudioSessionStateActive
+            // Windows' own beeps and notification sounds never pause the music.
+            var audible = !session.IsSystemSoundsSession
+                          && session.State == AudioSessionState.AudioSessionStateActive
                           && !volume.Mute
                           && volume.Volume > 0
                           && meter.MasterPeakValue > AudibleLevel;

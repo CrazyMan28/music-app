@@ -49,6 +49,11 @@ public sealed partial class SearchPage : Page
         }
     }
 
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SearchResultItem item) ViewModel.Cancel(item);
+    }
+
     private void OnPlayClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is SearchResultItem item) ViewModel.Play(item);

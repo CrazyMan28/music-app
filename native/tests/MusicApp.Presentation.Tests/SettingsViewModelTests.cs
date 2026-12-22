@@ -38,8 +38,10 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.False(_settings.Current.PauseWhenOtherAppPlays);
     }
 
+    // The engine (PresenceController) connects and disconnects when the setting changes; the screen
+    // only saves it, so the two never race.
     [Fact]
-    public void Turning_on_Discord_sharing_saves_it_and_connects()
+    public void Turning_on_Discord_sharing_only_saves_the_setting()
     {
         var vm = Create();
         Assert.False(vm.ShareOnDiscord);
@@ -47,11 +49,12 @@ public sealed class SettingsViewModelTests : IDisposable
         vm.ShareOnDiscord = true;
 
         Assert.True(_settings.Current.ShareOnDiscord);
-        Assert.Equal(1, _discord.Connects);
+        Assert.Equal(0, _discord.Connects);
+        Assert.Equal("Not connected", vm.DiscordStatusText);
     }
 
     [Fact]
-    public void Turning_off_Discord_sharing_disconnects()
+    public void Turning_off_Discord_sharing_only_saves_the_setting()
     {
         _settings = new FakeSettings(new AppSettings { ShareOnDiscord = true });
         var vm = Create();
@@ -59,17 +62,17 @@ public sealed class SettingsViewModelTests : IDisposable
         vm.ShareOnDiscord = false;
 
         Assert.False(_settings.Current.ShareOnDiscord);
-        Assert.Equal(1, _discord.Disconnects);
+        Assert.Equal(0, _discord.Disconnects);
         Assert.Equal("Not sharing", vm.DiscordStatusText);
     }
 
     [Fact]
-    public async Task Startup_connects_when_sharing_was_already_on()
+    public async Task Startup_leaves_connecting_to_the_engine()
     {
         _settings = new FakeSettings(new AppSettings { ShareOnDiscord = true });
         var vm = Create();
         await vm.InitializeAsync();
-        Assert.Equal(1, _discord.Connects);
+        Assert.Equal(0, _discord.Connects);
     }
 
     [Theory]

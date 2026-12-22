@@ -76,12 +76,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public string VersionText { get; }
 
-    /// <summary>Connects to Discord if sharing is on, and measures the music folder.</summary>
-    public async Task InitializeAsync()
-    {
-        if (ShareOnDiscord && _discord.Status.State is DiscordState.Off) await SafeAsync(() => _discord.ConnectAsync()).ConfigureAwait(false);
-        await RefreshMusicSizeAsync().ConfigureAwait(false);
-    }
+    /// <summary>Measures the music folder. (The engine connects to Discord when sharing is on.)</summary>
+    public Task InitializeAsync() => RefreshMusicSizeAsync();
 
     public async Task RefreshMusicSizeAsync()
     {
@@ -109,12 +105,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!_syncing) _settings.Update(s => s with { PauseWhenOtherAppPlays = value });
     }
 
+    /// <summary>Only saves: the engine's presence controller connects or disconnects when the setting changes.</summary>
     partial void OnShareOnDiscordChanged(bool value)
     {
         UpdateDiscordStatus(DiscordStatus);
-        if (_syncing) return;
-        _settings.Update(s => s with { ShareOnDiscord = value });
-        _ = value ? SafeAsync(() => _discord.ConnectAsync()) : SafeAsync(() => _discord.DisconnectAsync());
+        if (!_syncing) _settings.Update(s => s with { ShareOnDiscord = value });
     }
 
     private void SyncFrom(AppSettings current)

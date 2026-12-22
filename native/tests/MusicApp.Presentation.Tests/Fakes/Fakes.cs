@@ -15,8 +15,18 @@ internal sealed class ImmediateDispatcher : IUiDispatcher
 internal sealed class FakePlayer : IPlaybackController
 {
     public event EventHandler? Changed;
+    public event EventHandler<string>? Error;
 
     public List<string> Calls { get; } = [];
+    public string? LastError { get; private set; }
+
+    public void RaiseError(string message)
+    {
+        LastError = message;
+        Error?.Invoke(this, message);
+    }
+
+    public void PlayAt(int queueIndex) => Calls.Add($"PlayAt({queueIndex})");
     public NowPlaying? Current { get; set; }
     public IReadOnlyList<Song> Queue { get; private set; } = [];
     public int QueueIndex { get; private set; } = -1;
@@ -105,6 +115,14 @@ internal sealed class FakeDownloads : IDownloadService
         var tcs = new TaskCompletionSource<Song>();
         _pending[result.VideoId] = tcs;
         return tcs.Task;
+    }
+
+    public List<string> Cancelled { get; } = [];
+
+    public void Cancel(string videoId)
+    {
+        Cancelled.Add(videoId);
+        if (_pending.TryGetValue(videoId, out var tcs)) tcs.TrySetCanceled();
     }
 
     public bool IsPending(string videoId) => _pending.ContainsKey(videoId);

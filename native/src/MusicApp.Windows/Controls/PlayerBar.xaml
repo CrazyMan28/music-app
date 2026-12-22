@@ -45,7 +45,17 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     TextTrimming="CharacterEllipsis"
                     MaxLines="1"
+                    Visibility="{x:Bind helpers:Bind.Collapsed(ViewModel.HasError), Mode=OneWay}"
                     AutomationProperties.AutomationId="NowPlayingArtist" />
+                <TextBlock
+                    Text="{x:Bind helpers:Bind.Text(ViewModel.ErrorMessage), Mode=OneWay}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    MaxLines="1"
+                    Visibility="{x:Bind helpers:Bind.Visible(ViewModel.HasError), Mode=OneWay}"
+                    AutomationProperties.LiveSetting="Assertive"
+                    AutomationProperties.AutomationId="PlayerErrorText" />
             </StackPanel>
             <Button
                 Grid.Column="2"

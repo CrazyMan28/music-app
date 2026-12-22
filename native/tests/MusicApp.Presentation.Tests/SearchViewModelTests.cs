@@ -38,6 +38,36 @@ public class SearchViewModelTests
     }
 
     [Fact]
+    public async Task Results_show_the_cleaned_title()
+    {
+        Returns(new SearchResult("v1", "Artist - Song (Official Video)", "Artist", null, null));
+        var vm = Create();
+        vm.Query = "song";
+        await vm.SearchAsync();
+        Assert.Equal(vm.Results[0].Result.DisplayTitle, vm.Results[0].Title);
+        Assert.NotEqual("Artist - Song (Official Video)", vm.Results[0].Title);
+    }
+
+    [Fact]
+    public async Task A_running_download_can_be_cancelled()
+    {
+        Returns(Result("v1"));
+        var vm = Create();
+        vm.Query = "x";
+        await vm.SearchAsync();
+        var item = vm.Results[0];
+
+        var download = vm.DownloadAsync(item);
+        Assert.True(item.CanCancel);
+        vm.Cancel(item);
+        await download;
+
+        Assert.Equal(["v1"], _downloads.Cancelled);
+        Assert.Equal(ResultState.NotDownloaded, item.State);
+        Assert.False(item.CanCancel);
+    }
+
+    [Fact]
     public async Task A_blank_query_does_not_search()
     {
         var vm = Create();

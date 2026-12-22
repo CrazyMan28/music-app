@@ -155,6 +155,23 @@ public class PlayerViewModelTests
     }
 
     [Fact]
+    public void A_playback_error_shows_until_the_next_song()
+    {
+        Playing();
+        var vm = Create();
+        _player.Raise();
+
+        _player.RaiseError("This file can't be played");
+        Assert.Equal("This file can't be played", vm.ErrorMessage);
+        Assert.True(vm.HasError);
+
+        _player.Current = new NowPlaying(_library.Add("Next", "B"), true, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+        _player.Raise();
+        Assert.Null(vm.ErrorMessage);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
     public void Like_without_a_song_does_nothing()
     {
         var vm = Create();

@@ -55,7 +55,7 @@ public sealed partial class App : Application
             _mediaControls = new WindowsMediaControls(_audio.MediaPlayer);
             var audio = _audio;
             var mediaControls = _mediaControls;
-            _services = await Task.Run(() => CoreServices.CreateAsync(paths, audio, mediaControls));
+            _services = await Task.Run(() => CoreServices.CreateAsync(paths, audio, mediaControls, ct: CancellationToken.None));
             var services = _services;
             CrashLog.Info($"Library opened: {services.StartupReport.SongCount} songs, {services.StartupReport.RecoveredSongs} recovered, backup {services.StartupReport.BackupFile ?? "none"}");
 
@@ -97,11 +97,16 @@ public sealed partial class App : Application
             _theme?.Dispose();
             if (_services is { } services)
             {
-                // Saves settings, closes the database, clears Discord. Don't hang the exit on it.
+                // Clears Discord, closes the player (and our audio output and media controls), downloads and
+                // the database. Don't hang the exit on it.
                 await Task.WhenAny(services.DisposeAsync().AsTask(), Task.Delay(TimeSpan.FromSeconds(3)));
             }
-            _mediaControls?.Dispose();
-            _audio?.Dispose();
+            else
+            {
+                // The engine never started, so it doesn't own these yet.
+                _mediaControls?.Dispose();
+                _audio?.Dispose();
+            }
         }
         catch (Exception ex)
         {

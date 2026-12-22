@@ -153,6 +153,12 @@ public sealed partial class SearchViewModel : ObservableObject
         }
     }
 
+    /// <summary>Stops a queued or running download; the row can be downloaded again.</summary>
+    public void Cancel(SearchResultItem item)
+    {
+        if (item.CanCancel) _downloads.Cancel(item.VideoId);
+    }
+
     /// <summary>Plays a result that is already in the library.</summary>
     public void Play(SearchResultItem item)
     {
@@ -206,7 +212,8 @@ public sealed partial class SearchResultItem : ObservableObject
 
     public SearchResult Result { get; }
     public string VideoId => Result.VideoId;
-    public string Title => Result.Title;
+    /// <summary>The cleaned title ("Song", not "Artist - Song (Official Video)").</summary>
+    public string Title => Result.DisplayTitle;
     public string Artist => Result.Artist;
     public string? ThumbnailUrl => Result.ThumbnailUrl;
     public string DurationText => Result.Duration is { } d ? Format.Duration(d) : "";
@@ -215,7 +222,7 @@ public sealed partial class SearchResultItem : ObservableObject
     public Song? LocalSong { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanDownload), nameof(IsDownloaded), nameof(IsBusy), nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(CanDownload), nameof(IsDownloaded), nameof(IsBusy), nameof(CanCancel), nameof(StatusText))]
     public partial ResultState State { get; private set; }
 
     [ObservableProperty]
@@ -232,6 +239,7 @@ public sealed partial class SearchResultItem : ObservableObject
     public bool CanDownload => State is ResultState.NotDownloaded or ResultState.Failed;
     public bool IsDownloaded => State == ResultState.Downloaded;
     public bool IsBusy => State is ResultState.Queued or ResultState.Downloading;
+    public bool CanCancel => IsBusy;
 
     public string StatusText => State switch
     {
