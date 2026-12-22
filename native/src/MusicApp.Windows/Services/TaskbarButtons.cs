@@ -9,7 +9,8 @@ namespace MusicApp.WinUI.Services;
 /// <summary>
 /// Previous, Play/Pause and Next under the taskbar thumbnail of the main window (ITaskbarList3
 /// ThumbBarAddButtons), like Media Player and Spotify. The buttons' clicks arrive as WM_COMMAND
-/// (THBN_CLICKED), so the window procedure is subclassed; Explorer restarts and the window being hidden to
+/// (THBN_CLICKED), so the window is subclassed (comctl32 SetWindowSubclass, which chains with any other subclass
+and is removed without disturbing them); Explorer restarts and the window being hidden to
 /// the tray recreate the taskbar button, which "TaskbarButtonCreated" announces, and the buttons are added
 /// again then. The icons are drawn in code (<see cref="TaskbarGlyphs"/>) in the colour of the taskbar's own
 /// theme (<see cref="TaskbarTheme"/>), and drawn again when Windows switches light/dark. The COM calls go through the
@@ -24,7 +25,9 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
     private const int THBN_CLICKED = 0x1800;
     private const uint THB_ICON = 0x2, THB_TOOLTIP = 0x4, THB_FLAGS = 0x8;
     private const uint THBF_ENABLED = 0x0, THBF_DISABLED = 0x1;
-    private const int GWLP_WNDPROC = -4;
+    private const uint WM_NCDESTROY = 0x0082;
+    /// <summary>This class's id among the window's subclasses.</summary>
+    private const nuint SubclassId = 0x4D415442; // "MATB"
     private const int SM_CXSMICON = 49;
 
     // ITaskbarList3 vtable slots (IUnknown 0-2, ITaskbarList 3-7, ITaskbarList2 8, ITaskbarList3 9-20).
@@ -41,7 +44,7 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
     private readonly uint _taskbarButtonCreated;
     private Dictionary<TaskbarGlyph, nint> _icons = [];
     private nint _taskbar;
-    private nint _previousWndProc;
+    private bool _subclassed;
     private bool _added;
     private bool _disposed;
 
@@ -94,8 +97,8 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
         _icons = MakeIcons();
 
         s_current = this;
-        _previousWndProc = SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nint>)&WndProc);
-        if (_previousWndProc == 0)
+        _subclassed = SetWindowSubclass(_hwnd, SubclassProcPointer, SubclassId, 0);
+        if (!_subclassed)
         {
             s_current = null;
             CrashLog.Info("Could not watch the window for taskbar button clicks");
@@ -192,13 +195,22 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
         }
     }
 
+    private static nint SubclassProcPointer => (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nuint, nuint, nint>)&SubclassProc;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint WndProc(nint hwnd, uint message, nint wParam, nint lParam)
+    private static nint SubclassProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint refData)
     {
         var self = s_current;
-        if (self is null || self._previousWndProc == 0) return DefWindowProcW(hwnd, message, wParam, lParam);
+        if (self is null || !self._subclassed) return DefSubclassProc(hwnd, message, wParam, lParam);
         try
         {
+            if (message == WM_NCDESTROY)
+            {
+                // The window is going: a subclass must remove itself now.
+                RemoveWindowSubclass(hwnd, SubclassProcPointer, SubclassId);
+                self._subclassed = false;
+                return DefSubclassProc(hwnd, message, wParam, lParam);
+            }
             if (message == WM_COMMAND && ((wParam.ToInt64() >> 16) & 0xFFFF) == THBN_CLICKED)
             {
                 self.OnClicked((uint)(wParam.ToInt64() & 0xFFFF));
@@ -219,7 +231,7 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
         {
             CrashLog.Error("Taskbar button message failed", ex);
         }
-        return CallWindowProcW(self._previousWndProc, hwnd, message, wParam, lParam);
+        return DefSubclassProc(hwnd, message, wParam, lParam);
     }
 
     private int Call(int slot)
@@ -254,10 +266,8 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
         _player.PropertyChanged -= OnPlayerChanged;
         try
         {
-            if (_previousWndProc != 0 && s_current == this)
-            {
-                SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, _previousWndProc);
-            }
+            // Takes out only this subclass, whatever was added after it (unlike restoring GWLP_WNDPROC).
+            if (_subclassed && RemoveWindowSubclass(_hwnd, SubclassProcPointer, SubclassId)) _subclassed = false;
             if (s_current == this) s_current = null;
             if (_taskbar != 0)
             {
@@ -291,14 +301,16 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial uint RegisterWindowMessageW(string name);
 
-    [LibraryImport("user32.dll")]
-    private static partial nint SetWindowLongPtrW(nint hwnd, int index, nint value);
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowSubclass(nint hwnd, nint subclassProc, nuint id, nuint refData);
 
-    [LibraryImport("user32.dll")]
-    private static partial nint CallWindowProcW(nint previous, nint hwnd, uint message, nint wParam, nint lParam);
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RemoveWindowSubclass(nint hwnd, nint subclassProc, nuint id);
 
-    [LibraryImport("user32.dll")]
-    private static partial nint DefWindowProcW(nint hwnd, uint message, nint wParam, nint lParam);
+    [LibraryImport("comctl32.dll")]
+    private static partial nint DefSubclassProc(nint hwnd, uint message, nint wParam, nint lParam);
 
     [LibraryImport("user32.dll")]
     private static partial nint CreateIcon(nint instance, int width, int height, byte planes, byte bitsPerPixel, byte* andBits, byte* xorBits);
