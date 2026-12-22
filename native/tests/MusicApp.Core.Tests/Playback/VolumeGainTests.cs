@@ -102,6 +102,42 @@ public sealed class VolumeGainTests
     }
 
     [Fact]
+    public void ASongWhoseTagsThrowAnythingIsStillPlayedAtItsOwnVolume()
+    {
+        _loudness.Throws.Add("/music/vid1.m4a");
+        _loudness.ThrowWith = () => new IndexOutOfRangeException("damaged tag frame");
+        using var p = Player();
+        var errors = new List<string>();
+        p.Error += (_, e) => errors.Add(e);
+        p.PlayQueue([S(1), S(2)], 0);
+        Assert.Equal(S(1), p.Current!.Song);
+        Assert.True(p.Current.IsPlaying);
+        Assert.Empty(errors);
+        Assert.Equal(0.8, _audio.Volume, 6);
+    }
+
+    [Fact]
+    public void RestoringASongWhoseTagsThrowStillLoadsIt()
+    {
+        _loudness.Throws.Add("/music/vid1.m4a");
+        _loudness.ThrowWith = () => new IndexOutOfRangeException("damaged tag frame");
+        using var p = Player();
+        Assert.True(p.Restore(new PlaybackSnapshot([1], [0], false, 0, 10_000), new Dictionary<long, Song> { [1] = S(1) }));
+        Assert.Equal(S(1), p.Current!.Song);
+    }
+
+    [Fact]
+    public void TurningNormalizationOnForASongWhoseTagsThrowDoesNotThrow()
+    {
+        _loudness.Throws.Add("/music/vid1.m4a");
+        _loudness.ThrowWith = () => new NullReferenceException("TagLib bug");
+        using var p = Player(new AppSettings { Volume = 0.8, NormalizeVolume = false });
+        p.PlayQueue([S(1)], 0);
+        _settings.Update(s => s with { NormalizeVolume = true });
+        Assert.Equal(0.8, _audio.Volume, 6);
+    }
+
+    [Fact]
     public void ReplayGainTagsAreReadFromTheFile()
     {
         using var dir = new TempDirectory();

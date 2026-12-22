@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -131,8 +130,10 @@ public abstract class OpenAiCompatibleProvider : IAiProvider
         if (request.RequestUri is not { Scheme: "http" or "https" }) throw new NotSupportedException("Only http and https addresses are supported.");
         foreach (var (name, value) in endpoint.Headers())
         {
-            if (name == "Authorization") request.Headers.Authorization = AuthenticationHeaderValue.Parse(value);
-            else request.Headers.TryAddWithoutValidation(name, value);
+            // Not AuthenticationHeaderValue.Parse: its FormatException quotes the whole header, key and all.
+            if (name == "Authorization" && endpoint.ApiKey is { } key && !ApiKeyCharacters.AreValid(key))
+                throw new FormatException(ApiKeyCharacters.Message);
+            request.Headers.TryAddWithoutValidation(name, value);
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(_timeout);
@@ -271,4 +272,17 @@ public sealed class LocalServerProvider(HttpClient http) : OpenAiCompatibleProvi
         }
         return null;
     }
+}
+
+/// <summary>
+/// Which characters an API key can have: visible ASCII, without the quote, comma and backslash that would break
+/// (or be read as structure in) an Authorization header. A key outside that is a paste mistake, and is reported
+/// with <see cref="Message"/> - never with the header parser's own words, which quote the key.
+/// </summary>
+public static class ApiKeyCharacters
+{
+    public const string Message = "That key has characters an API key can't have.";
+
+    public static bool AreValid(string key) =>
+        key.Length > 0 && key.All(c => c is > ' ' and <= '~' and not '"' and not ',' and not '\\');
 }

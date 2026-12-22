@@ -75,14 +75,34 @@ public class KeyRoutingTests
     }
 
     [Theory]
-    [InlineData(FocusedControl.TextInput)]
+    [InlineData(FocusedControl.None)]
     [InlineData(FocusedControl.Button)]
     [InlineData(FocusedControl.Slider)]
-    public void Ctrl_shortcuts_work_wherever_the_focus_is(FocusedControl focus)
+    public void Ctrl_shortcuts_work_wherever_the_focus_is_but_a_text_box(FocusedControl focus)
     {
         var (player, shortcuts) = Create();
         Assert.True(KeyRouting.Handle(shortcuts, new KeyChord(ShortcutKey.Right, KeyModifiers.Ctrl), focus));
         Assert.Equal(["Next"], player.Calls);
+    }
+
+    // Ctrl+Left/Right jump words, Ctrl+Shift+Down selects, Ctrl+A/C/V/X/Z/Y edit: a text box keeps them.
+    [Fact]
+    public void Text_editing_chords_go_to_a_focused_text_box()
+    {
+        var (player, shortcuts) = Create();
+        player.Volume = 0.5;
+        foreach (var chord in new[]
+        {
+            new KeyChord(ShortcutKey.Right, KeyModifiers.Ctrl), new KeyChord(ShortcutKey.Left, KeyModifiers.Ctrl),
+            new KeyChord(ShortcutKey.Up, KeyModifiers.Ctrl), new KeyChord(ShortcutKey.Down, KeyModifiers.Ctrl),
+            new KeyChord(ShortcutKey.Down, KeyModifiers.Ctrl | KeyModifiers.Shift),
+        })
+        {
+            Assert.False(KeyRouting.Handle(shortcuts, chord, FocusedControl.TextInput), chord.ToString());
+            Assert.False(KeyRouting.Handle(shortcuts, chord, FocusedControl.TextInput, isRepeat: true), chord.ToString());
+        }
+        Assert.Empty(player.Calls);
+        Assert.Equal(0.5, player.Volume, 3);
     }
 
     [Fact]

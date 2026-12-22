@@ -149,37 +149,114 @@ public sealed class ResumeTests : IDisposable
     }
 
     [Fact]
-    public void ChangesOfQueueAndPauseAreSavedAtOnceThePositionEveryFiveSeconds()
+    public async Task ChangesOfQueueAndPauseAreSavedAtOnceThePositionEveryFiveSeconds()
     {
         var store = new PlaybackSessionStore(File);
         using var keeper = new PlaybackResume(_player, store, _settings, _time);
         keeper.Start();
         _player.PlayQueue(Songs, 1);
+        await keeper.WhenSavedAsync();
         Assert.Equal(1, store.Load()!.Index);
         Assert.Equal(0, store.Load()!.PositionMs);
 
         _audio.Position = TimeSpan.FromSeconds(3);
         _time.Advance(TimeSpan.FromSeconds(4));
+        await keeper.WhenSavedAsync();
         Assert.Equal(0, store.Load()!.PositionMs); // not yet
         _time.Advance(TimeSpan.FromSeconds(1));
+        await keeper.WhenSavedAsync();
         Assert.Equal(3_000, store.Load()!.PositionMs);
 
         _audio.Position = TimeSpan.FromSeconds(4);
         _player.Pause();
+        await keeper.WhenSavedAsync();
         Assert.Equal(4_000, store.Load()!.PositionMs);
 
         _player.Next();
+        await keeper.WhenSavedAsync();
         Assert.Equal(2, store.Load()!.Index);
     }
 
     [Fact]
-    public void WhilePausedNothingIsRewrittenAndExitSavesTheLastPosition()
+    public async Task WhilePlayingTheTickWritesOnlyThePositionNotTheWholeQueue()
+    {
+        var store = new PlaybackSessionStore(File);
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        keeper.Start();
+        _player.PlayQueue(Songs, 1);
+        await keeper.WhenSavedAsync();
+        var queueFile = System.IO.File.ReadAllText(File);
+
+        _audio.Position = TimeSpan.FromSeconds(3);
+        _time.Advance(PlaybackResume.SaveInterval);
+        await keeper.WhenSavedAsync();
+
+        Assert.Equal(queueFile, System.IO.File.ReadAllText(File));
+        var loaded = store.Load()!;
+        Assert.Equal(3_000, loaded.PositionMs);
+        Assert.Equal(1, loaded.Index);
+        Assert.Equal(Songs.Select(s => s.Id), loaded.QueueSongIds);
+    }
+
+    [Fact]
+    public async Task ATickWithNothingNewWritesNothing()
+    {
+        var store = new PlaybackSessionStore(File);
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        keeper.Start();
+        _player.PlayQueue(Songs, 0);
+        _audio.Position = TimeSpan.FromSeconds(3);
+        _time.Advance(PlaybackResume.SaveInterval);
+        await keeper.WhenSavedAsync();
+        foreach (var f in Directory.GetFiles(_dir.Path)) System.IO.File.Delete(f);
+
+        _time.Advance(PlaybackResume.SaveInterval); // still at 0:03 (buffering)
+        await keeper.WhenSavedAsync();
+
+        Assert.Empty(Directory.GetFiles(_dir.Path));
+    }
+
+    [Fact]
+    public void APositionSavedForAnotherQueueIsIgnored()
+    {
+        var store = new PlaybackSessionStore(File);
+        store.Save(new PlaybackSnapshot([1, 2], [0, 1], false, 0, 1_000));
+        store.SavePosition(new PlaybackSnapshot([1, 2], [0, 1], false, 0, 7_000));
+        Assert.Equal(7_000, store.Load()!.PositionMs);
+
+        store.SavePosition(new PlaybackSnapshot([3, 4], [0, 1], false, 1, 50_000)); // a later queue's, the file write lost
+        Assert.Equal(1_000, store.Load()!.PositionMs);
+        Assert.Equal([1L, 2], store.Load()!.QueueSongIds);
+
+        store.Save(new PlaybackSnapshot([5], [0], false, 0, 2_000)); // a full save wins over any position
+        Assert.Equal(2_000, store.Load()!.PositionMs);
+        store.Clear();
+        Assert.Null(store.Load());
+        Assert.Empty(Directory.GetFiles(_dir.Path));
+    }
+
+    [Fact]
+    public async Task QuickChangesAreWrittenInOrder()
+    {
+        var store = new PlaybackSessionStore(File);
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        keeper.Start();
+        _player.PlayQueue(Songs, 0);
+        for (var i = 0; i < 20; i++) _player.Next();
+        _player.Pause();
+        await keeper.WhenSavedAsync();
+        Assert.Equal(_player.QueueIndex, store.Load()!.Index);
+    }
+
+    [Fact]
+    public async Task WhilePausedNothingIsRewrittenAndExitSavesTheLastPosition()
     {
         var store = new PlaybackSessionStore(File);
         var keeper = new PlaybackResume(_player, store, _settings, _time);
         keeper.Start();
         _player.PlayQueue(Songs, 0);
         _player.Pause();
+        await keeper.WhenSavedAsync();
         var written = System.IO.File.GetLastWriteTimeUtc(File);
         System.IO.File.Delete(File);
         _time.Advance(TimeSpan.FromSeconds(30));
@@ -192,14 +269,65 @@ public sealed class ResumeTests : IDisposable
     }
 
     [Fact]
-    public void StoppingForgetsTheSession()
+    public async Task StoppingForgetsTheSession()
     {
         var store = new PlaybackSessionStore(File);
         using var keeper = new PlaybackResume(_player, store, _settings, _time);
         keeper.Start();
         _player.PlayQueue(Songs, 0);
+        await keeper.WhenSavedAsync();
         Assert.True(System.IO.File.Exists(File));
         _player.Stop();
+        await keeper.WhenSavedAsync();
         Assert.False(System.IO.File.Exists(File));
+    }
+
+    [Fact]
+    public async Task ARestoreOnAnOutputThatCannotSeekYetKeepsTheSavedPosition()
+    {
+        // Windows' MediaPlayer ignores a seek until the file is open: the restored place must not become 0:00.
+        _audio.SeekNeedsOpened = true;
+        var library = new FakeLibraryStore();
+        var a = library.Seed("a");
+        var store = new PlaybackSessionStore(File);
+        store.Save(new PlaybackSnapshot([a.Id], [0], false, 0, 90_000));
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        Assert.True(await keeper.RestoreAsync(library));
+        keeper.Start();
+        await keeper.WhenSavedAsync();
+
+        Assert.Equal(90_000, store.Load()!.PositionMs);
+        Assert.Equal(TimeSpan.FromSeconds(90), _player.Current!.Position);
+        Assert.Equal(90_000, _player.Snapshot()!.PositionMs);
+
+        _audio.FinishOpening();
+        _player.Play();
+        Assert.Equal(TimeSpan.FromSeconds(90), _audio.Position);
+        Assert.Equal(TimeSpan.FromSeconds(90), _player.Current!.Position);
+    }
+
+    [Fact]
+    public async Task StartDoesNotRewriteTheSessionItJustRestored()
+    {
+        var library = new FakeLibraryStore();
+        var a = library.Seed("a");
+        var store = new PlaybackSessionStore(File);
+        store.Save(new PlaybackSnapshot([a.Id], [0], false, 0, 90_000));
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        Assert.True(await keeper.RestoreAsync(library));
+        System.IO.File.Delete(File);
+        keeper.Start();
+        await keeper.WhenSavedAsync();
+        Assert.False(System.IO.File.Exists(File));
+    }
+
+    [Fact]
+    public void AHeldRestorePositionIsDroppedWhenTheUserSeeksOrChangesSong()
+    {
+        _audio.SeekNeedsOpened = true;
+        Assert.True(_player.Restore(new PlaybackSnapshot([1, 2], [0, 1], false, 0, 90_000), Lib(Songs)));
+        Assert.Equal(90_000, _player.Snapshot()!.PositionMs);
+        _player.Next();
+        Assert.Equal(0, _player.Snapshot()!.PositionMs);
     }
 }

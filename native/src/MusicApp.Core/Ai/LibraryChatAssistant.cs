@@ -107,6 +107,8 @@ public sealed class LibraryChatAssistant(ICloudAi ai, IChatStore chats, LibraryC
             // and a kept user row would be sent twice on retry: take the whole turn back out.
             foreach (var id in turnIds) await chats.DeleteMessageAsync(id, CancellationToken.None).ConfigureAwait(false);
             if (e is OperationCanceledException && ct.IsCancellationRequested) throw;
+            // A request that couldn't even be built (a key or URL a header can't carry) quotes the key in its message.
+            if (e is FormatException or UriFormatException) return AiResult<ChatTurnResult>.Failure(ApiKeyCharacters.Message);
             return AiResult<ChatTurnResult>.Failure($"Something went wrong: {(string.IsNullOrEmpty(e.Message) ? e.GetType().Name : e.Message)}");
         }
     }

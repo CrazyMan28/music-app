@@ -79,6 +79,22 @@ public class AskAiViewModelTests
     }
 
     [Fact]
+    public async Task A_request_that_could_not_be_built_never_shows_the_key()
+    {
+        _ai.NameThatSong = _ => throw new FormatException("The format of value 'Bearer sk-a,b' is invalid.");
+        _ai.Recommend = _ => throw new FormatException("The format of value 'Bearer sk-a,b' is invalid.");
+        var vm = Create();
+        vm.SongDescription = "la la";
+        await vm.IdentifyAsync().DrainingUi(_ui);
+        Assert.DoesNotContain("sk-a,b", vm.IdentifyError);
+        Assert.Contains("characters an API key can't have", vm.IdentifyError);
+
+        vm.RecommendPrompt = "sunny";
+        await vm.RecommendAsync().DrainingUi(_ui);
+        Assert.DoesNotContain("sk-a,b", vm.RecommendError);
+    }
+
+    [Fact]
     public async Task Recommendations_show_reasons_and_their_youtube_matches()
     {
         var a = new SongRecommendation("Song A", "Artist A", "Upbeat");

@@ -50,13 +50,15 @@ public interface IAudioEndpointSource : IDisposable
 }
 
 /// <summary>
-/// <see cref="IAudioDeviceMonitor"/> over an <see cref="IAudioEndpointSource"/>: follows the output in use,
-/// drops repeated reports, and reports it going away once. Thread-safe.
+/// <see cref="IAudioDeviceMonitor"/> over an <see cref="IAudioEndpointSource"/>: follows the output in use
+/// (read again on each report, which may be late), drops repeated reports, and reports it going away once. Thread-safe.
 /// </summary>
 public sealed class EndpointAudioDeviceMonitor : IAudioDeviceMonitor
 {
     private readonly IAudioEndpointSource _source;
     private readonly Lock _gate = new();
+    /// <summary>Handles one default-output report at a time, so two can't leave an older device as the current one.</summary>
+    private readonly Lock _order = new();
     private string? _currentId;
     private AudioOutputKind _currentKind;
     private bool _goneReported;
@@ -76,22 +78,28 @@ public sealed class EndpointAudioDeviceMonitor : IAudioDeviceMonitor
     public event EventHandler<AudioOutputKind>? DefaultOutputChanged;
     public event EventHandler<AudioOutputKind>? OutputRemoved;
 
-    private void OnDefaultChanged(object? sender, string? id)
+    private void OnDefaultChanged(object? sender, string? reported)
     {
-        AudioOutputKind kind;
-        lock (_gate)
+        // Reports can come late or out of order: what counts is the default output now, not the one reported.
+        lock (_order)
         {
-            if (_disposed || string.Equals(id, _currentId, StringComparison.OrdinalIgnoreCase)) return;
+            string? id;
+            try { id = _source.DefaultOutputId(); }
+            catch (Exception) { id = reported; }
+            lock (_gate)
+            {
+                if (_disposed || string.Equals(id, _currentId, StringComparison.OrdinalIgnoreCase)) return;
+            }
+            var kind = KindOf(id);
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _currentId = id;
+                _currentKind = kind;
+                _goneReported = false;
+            }
+            DefaultOutputChanged?.Invoke(this, kind);
         }
-        kind = KindOf(id);
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _currentId = id;
-            _currentKind = kind;
-            _goneReported = false;
-        }
-        DefaultOutputChanged?.Invoke(this, kind);
     }
 
     private void OnGone(object? sender, string id)

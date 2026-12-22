@@ -141,4 +141,79 @@ public sealed class SleepTimerTests : IDisposable
         Assert.True(_player.Current!.IsPlaying);
         Assert.Equal(S(2), _player.Current.Song);
     }
+
+    /// <summary>A clock that runs <see cref="During"/> once, the next time it is read: a user's click landing mid-tick.</summary>
+    private sealed class InterruptingTime : FakeTimeProvider
+    {
+        public InterruptingTime() : base(DateTimeOffset.UnixEpoch) { }
+        public Action? During { get; set; }
+        public override DateTimeOffset GetUtcNow()
+        {
+            var during = During;
+            During = null;
+            during?.Invoke();
+            return base.GetUtcNow();
+        }
+    }
+
+    [Fact]
+    public void ACancelDuringATickIsNotUndoneByThatTicksFade()
+    {
+        var time = new InterruptingTime();
+        using var sleep = new SleepTimer(_player, time);
+        sleep.Start(TimeSpan.FromSeconds(30));
+        time.Advance(TimeSpan.FromSeconds(25));
+        Assert.True(_player.FadeGain < 1);
+
+        time.During = sleep.Cancel; // the tick has read "on", the user cancels, then the tick writes its fade
+        time.Advance(SleepTimer.TickInterval);
+
+        Assert.Equal(SleepTimerMode.Off, sleep.Mode);
+        Assert.Equal(1.0, _player.FadeGain);
+    }
+
+    [Fact]
+    public void ARestartDuringTheFinalTickIsNotStoppedByIt()
+    {
+        var time = new InterruptingTime();
+        using var sleep = new SleepTimer(_player, time);
+        sleep.Start(TimeSpan.FromSeconds(10));
+        time.Advance(TimeSpan.FromSeconds(9.9));
+
+        time.During = () => sleep.Start(TimeSpan.FromMinutes(30)); // the old timer's last tick is under way
+        time.Advance(SleepTimer.TickInterval);
+
+        Assert.True(_player.Current!.IsPlaying);
+        Assert.Equal(SleepTimerMode.After, sleep.Mode);
+        Assert.Equal(1.0, _player.FadeGain);
+    }
+
+    [Fact]
+    public void EndOfSongKeepsTheFadeWhilePausedSoPlayDoesNotBlipAtFullVolume()
+    {
+        _sleep.StartEndOfSong();
+        _audio.Position = TimeSpan.FromSeconds(175); // 5 s left
+        _time.Advance(SleepTimer.TickInterval);
+        Assert.Equal(0.5, _player.FadeGain, 1);
+
+        _player.Pause();
+        _time.Advance(SleepTimer.TickInterval);
+        Assert.Equal(0.5, _player.FadeGain, 1);
+        _player.Play();
+        Assert.Equal(0.4, _audio.Volume, 1);
+    }
+
+    [Fact]
+    public void StoppingThePlayerEndsAnEndOfSongTimer()
+    {
+        _sleep.StartEndOfSong();
+        _player.Stop();
+        Assert.False(_player.StopAfterCurrent);
+        _time.Advance(SleepTimer.TickInterval);
+        Assert.Equal(SleepTimerMode.Off, _sleep.Mode);
+
+        _player.PlayQueue([S(1), S(2)], 0);
+        _audio.RaiseEnded();
+        Assert.True(_player.Current!.IsPlaying); // no leftover "stop after this song"
+    }
 }

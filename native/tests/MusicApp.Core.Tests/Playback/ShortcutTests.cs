@@ -68,8 +68,45 @@ public sealed class ShortcutTests : IDisposable
     {
         Assert.False(K(ShortcutKey.Space).WorksWhileTyping);
         Assert.False(K(ShortcutKey.M, Shift).WorksWhileTyping);
-        Assert.True(K(ShortcutKey.Right, Ctrl).WorksWhileTyping);
+        Assert.True(K(ShortcutKey.F, Ctrl).WorksWhileTyping);
         Assert.True(K(ShortcutKey.B, Alt | Shift).WorksWhileTyping);
+    }
+
+    [Theory]
+    [InlineData(ShortcutKey.Left, KeyModifiers.Ctrl)]   // word left
+    [InlineData(ShortcutKey.Right, KeyModifiers.Ctrl)]  // word right
+    [InlineData(ShortcutKey.Up, KeyModifiers.Ctrl)]     // paragraph up
+    [InlineData(ShortcutKey.Down, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.Down, KeyModifiers.Ctrl | KeyModifiers.Shift)] // select to paragraph end
+    [InlineData(ShortcutKey.Left, KeyModifiers.Ctrl | KeyModifiers.Shift)]
+    [InlineData(ShortcutKey.Left, KeyModifiers.Alt)]
+    [InlineData(ShortcutKey.A, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.C, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.V, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.X, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.Z, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.Z, KeyModifiers.Ctrl | KeyModifiers.Shift)] // redo
+    [InlineData(ShortcutKey.Y, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.Q, KeyModifiers.Ctrl | KeyModifiers.Alt)]   // AltGr+Q types @ on a German keyboard
+    public void TextEditingChordsStayWithATextBox(ShortcutKey key, KeyModifiers modifiers) =>
+        Assert.False(K(key, modifiers).WorksWhileTyping, $"{K(key, modifiers)} edits text");
+
+    [Theory]
+    [InlineData(ShortcutKey.F, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.K, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.M, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.Comma, KeyModifiers.Ctrl)]
+    [InlineData(ShortcutKey.B, KeyModifiers.Alt | KeyModifiers.Shift)]
+    [InlineData(ShortcutKey.D0, KeyModifiers.Alt | KeyModifiers.Shift)]
+    public void AppChordsWorkWhileTyping(ShortcutKey key, KeyModifiers modifiers) =>
+        Assert.True(K(key, modifiers).WorksWhileTyping);
+
+    [Fact]
+    public void WhileTypingCtrlArrowsAreLeftToTheTextBox()
+    {
+        Assert.False(_shortcuts.Handle(K(ShortcutKey.Right, Ctrl), typing: true));
+        Assert.False(_shortcuts.Handle(K(ShortcutKey.Down, Ctrl | KeyModifiers.Shift), typing: true));
+        Assert.Equal(S(2), _player.Current!.Song);
     }
 
     [Fact]
@@ -156,6 +193,22 @@ public sealed class ShortcutTests : IDisposable
         _player.Volume = 0;
         _shortcuts.Execute(ShortcutAction.Mute); // at zero with nothing remembered: a sensible volume
         Assert.Equal(PlayerShortcuts.UnmuteVolume, _player.Volume, 6);
+    }
+
+    [Fact]
+    public void ThePlayerKeepsTheMuteMemoryForEveryCaller()
+    {
+        _player.Volume = 0.7;
+        _player.ToggleMute();
+        Assert.Equal(0.0, _player.Volume);
+        _shortcuts.Execute(ShortcutAction.Mute); // another caller unmutes: back to 0.7, not a default
+        Assert.Equal(0.7, _player.Volume, 6);
+
+        _shortcuts.Execute(ShortcutAction.Mute);
+        _player.Volume = 0.3; // moved by hand meanwhile: that is the volume now
+        _player.ToggleMute();
+        _player.ToggleMute();
+        Assert.Equal(0.3, _player.Volume, 6);
     }
 
     [Fact]

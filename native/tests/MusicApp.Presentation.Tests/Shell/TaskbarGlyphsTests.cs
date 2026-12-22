@@ -67,3 +67,34 @@ public class TaskbarGlyphsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => TaskbarGlyphs.Render(TaskbarGlyph.Next, 0, White));
     }
 }
+
+/// <summary>The thumbnail buttons sit on the taskbar's flyout, which follows the system theme, not the app's.</summary>
+public class TaskbarThemeTests
+{
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(null, false)] // no value: Windows' default dark taskbar
+    [InlineData("1", false)]  // not a DWORD: ignored
+    public void The_light_taskbar_setting_is_SystemUsesLightTheme(object? value, bool light) =>
+        Assert.Equal(light, TaskbarTheme.SystemUsesLightTheme(value));
+
+    [Fact]
+    public void Symbols_are_dark_on_a_light_taskbar_and_white_on_a_dark_one()
+    {
+        Assert.Equal(0x1A1A1Au, TaskbarTheme.SymbolColor(lightTaskbar: true));
+        Assert.Equal(0xFFFFFFu, TaskbarTheme.SymbolColor(lightTaskbar: false));
+    }
+
+    [Fact]
+    public void Only_ImmersiveColorSet_is_a_theme_change()
+    {
+        Assert.True(TaskbarTheme.IsThemeChange("ImmersiveColorSet"));
+        Assert.False(TaskbarTheme.IsThemeChange("Policy"));
+        Assert.False(TaskbarTheme.IsThemeChange(null));
+    }
+
+    [Fact]
+    public void The_setting_lives_under_Personalize() =>
+        Assert.Equal(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", TaskbarTheme.PersonalizeKey);
+}

@@ -41,6 +41,9 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
     private double _volume = 1;
     private TimeSpan _lastPosition;
     private bool _disposed;
+    /// <summary>playbin has prerolled the current file (ASYNC_DONE); a seek before that is dropped, so it is held.</summary>
+    private bool _prerolled;
+    private readonly PendingSeek _pendingSeek = new();
 
     // Crossfade (under _gate).
     private TimeSpan _crossfade;
@@ -277,6 +280,8 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
             _hasFile = true;
             _playing = false;
             _lastPosition = TimeSpan.Zero;
+            _prerolled = false;
+            _pendingSeek.Reset();
             _main.Playbin.SetState(Gst.State.Paused); // preroll, so Duration is known before Play
             return ++_source;
         }
@@ -319,6 +324,9 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
                 _takeOver = null;
                 if (rewindAfterChange) return; // Repeat One after a gapless restart: already at the top
             }
+            // Before preroll playbin drops the seek ("Resume where you left off" seeks right after Open):
+            // hold it until ASYNC_DONE.
+            if (!_pendingSeek.Request(position, _prerolled)) return;
             StopFade();
             _main.Playbin.SeekSimple(Gst.Format.Time, Gst.SeekFlags.Flush | Gst.SeekFlags.Accurate, position.Ticks * 100);
             _lastPosition = position;
@@ -333,7 +341,7 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
             {
                 if (!_hasFile) return TimeSpan.Zero;
                 if (_main.QueryPosition() is { } p) _lastPosition = p;
-                return _lastPosition;
+                return _pendingSeek.Position(_lastPosition); // a held seek is where it will play from
             }
         }
     }
@@ -477,7 +485,20 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
             if (pipeline != _main) return;
             source = _source;
         }
-        if (message.Type.HasFlag(Gst.MessageType.StreamStart))
+        if (message.Type.HasFlag(Gst.MessageType.AsyncDone))
+        {
+            lock (_gate)
+            {
+                if (!_hasFile || _source != source) return;
+                _prerolled = true;
+                if (_pendingSeek.TakeWhenSeekable(canSeek: true) is { } held)
+                {
+                    _main.Playbin.SeekSimple(Gst.Format.Time, Gst.SeekFlags.Flush | Gst.SeekFlags.Accurate, held.Ticks * 100);
+                    _lastPosition = held;
+                }
+            }
+        }
+        else if (message.Type.HasFlag(Gst.MessageType.StreamStart))
         {
             OnStreamStart(pipeline);
         }

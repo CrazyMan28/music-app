@@ -21,6 +21,8 @@ internal sealed class WindowsAudioOutput : IPreloadingAudioOutput
     private bool _disposed;
     private long _source;
     private (string Path, MediaSource Source)? _preloaded;
+    /// <summary>A seek before MediaOpened is ignored by MediaPlayer ("Resume where you left off" seeks right after Open): held until it can seek.</summary>
+    private readonly PendingSeek _pendingSeek = new();
 
     public WindowsAudioOutput()
     {
@@ -32,6 +34,8 @@ internal sealed class WindowsAudioOutput : IPreloadingAudioOutput
         };
         // The playback controller owns next/previous/play/pause; SMTC buttons come through WindowsMediaControls.
         _player.CommandManager.IsEnabled = false;
+        _player.MediaOpened += (_, _) => ApplyPendingSeek();
+        _player.PlaybackSession.NaturalDurationChanged += (_, _) => ApplyPendingSeek();
         _player.MediaEnded += (_, _) => Ended?.Invoke(this, new AudioSourceEventArgs(Interlocked.Read(ref _source)));
         _player.MediaFailed += (_, e) =>
         {
@@ -62,6 +66,7 @@ internal sealed class WindowsAudioOutput : IPreloadingAudioOutput
         }
         media ??= MediaSource.CreateFromUri(new Uri(path));
         var source = Interlocked.Increment(ref _source); // events from here on are about the new file
+        _pendingSeek.Reset();
         var previous = _player.Source as IDisposable;
         _player.Source = media;
         previous?.Dispose();
@@ -116,14 +121,30 @@ internal sealed class WindowsAudioOutput : IPreloadingAudioOutput
 
     public void Seek(TimeSpan position)
     {
+        position = position < TimeSpan.Zero ? TimeSpan.Zero : position;
         var session = _player.PlaybackSession;
-        if (session.CanSeek || session.NaturalDuration > TimeSpan.Zero)
+        if (_pendingSeek.Request(position, CanSeek(session))) session.Position = position;
+    }
+
+    private static bool CanSeek(MediaPlaybackSession session) => session.CanSeek || session.NaturalDuration > TimeSpan.Zero;
+
+    /// <summary>Does the seek that came before the file was open, once it is. Runs on MediaPlayer's own thread.</summary>
+    private void ApplyPendingSeek()
+    {
+        if (_disposed) return;
+        try
         {
-            session.Position = position < TimeSpan.Zero ? TimeSpan.Zero : position;
+            var session = _player.PlaybackSession;
+            if (_pendingSeek.TakeWhenSeekable(CanSeek(session)) is { } position) session.Position = position;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Info($"Could not go back to the saved place in the song: {ex.Message}");
         }
     }
 
-    public TimeSpan Position => _player.PlaybackSession.Position;
+    /// <summary>A seek still held (before MediaOpened) is where the song will play from.</summary>
+    public TimeSpan Position => _pendingSeek.Position(_player.PlaybackSession.Position);
 
     public TimeSpan Duration => _player.PlaybackSession.NaturalDuration;
 

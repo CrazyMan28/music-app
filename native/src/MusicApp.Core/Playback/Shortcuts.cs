@@ -24,11 +24,20 @@ public enum ShortcutKey
 /// <summary>A key with modifiers, written like menus show it: "Ctrl+Right", "Alt+Shift+B", "Space".</summary>
 public readonly record struct KeyChord(ShortcutKey Key, KeyModifiers Modifiers)
 {
+    /// <summary>Has Ctrl or Alt: not a key that types or that a focused button, switch or slider uses alone.</summary>
+    public bool HasCommandModifier => (Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != 0;
+
     /// <summary>
-    /// False for a key without Ctrl or Alt (Space, M, Shift+M): those type text, so the app must not take
-    /// them while a text box has focus.
+    /// Whether the app may take this chord while a text box has focus. Not a key without Ctrl or Alt (Space, M,
+    /// Shift+M type text), not an arrow with any modifier (Ctrl+Left/Right jump words, Ctrl+Shift+Down selects),
+    /// not Ctrl+A/C/V/X/Y/Z (select all, copy, paste, cut, redo, undo), and not Ctrl+Alt (AltGr, which types
+    /// characters on many keyboards). App chords such as Ctrl+F, Ctrl+K, Ctrl+M, Ctrl+, and Alt+Shift+… still work.
     /// </summary>
-    public bool WorksWhileTyping => (Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != 0;
+    public bool WorksWhileTyping =>
+        HasCommandModifier
+        && Key is not (ShortcutKey.Left or ShortcutKey.Right or ShortcutKey.Up or ShortcutKey.Down)
+        && (Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != (KeyModifiers.Ctrl | KeyModifiers.Alt)
+        && !(Modifiers.HasFlag(KeyModifiers.Ctrl) && Key is ShortcutKey.A or ShortcutKey.C or ShortcutKey.V or ShortcutKey.X or ShortcutKey.Y or ShortcutKey.Z);
 
     public override string ToString()
     {
@@ -152,10 +161,7 @@ public sealed class PlayerShortcuts(IPlaybackController player, ShortcutMap? map
     public static readonly TimeSpan SeekStep = TimeSpan.FromSeconds(10);
     public const double VolumeStep = 0.1;
     /// <summary>Unmuting when the volume was already zero.</summary>
-    public const double UnmuteVolume = 0.5;
-
-    private readonly Lock _gate = new();
-    private double? _beforeMute;
+    public const double UnmuteVolume = PlaybackController.UnmuteVolume;
 
     /// <summary>An action the app carries out (it has the window, the library, the liked playlist).</summary>
     public event EventHandler<ShortcutAction>? AppActionRequested;
@@ -181,7 +187,7 @@ public sealed class PlayerShortcuts(IPlaybackController player, ShortcutMap? map
             case ShortcutAction.SeekBack10: SeekBy(-SeekStep); return true;
             case ShortcutAction.VolumeUp: StepVolume(+VolumeStep); return true;
             case ShortcutAction.VolumeDown: StepVolume(-VolumeStep); return true;
-            case ShortcutAction.Mute: ToggleMute(); return true;
+            case ShortcutAction.Mute: player.ToggleMute(); return true; // the player keeps the one mute memory
             case ShortcutAction.ToggleShuffle: player.Shuffle = !player.Shuffle; return true;
             case ShortcutAction.CycleRepeat:
                 player.Repeat = player.Repeat switch { RepeatMode.Off => RepeatMode.All, RepeatMode.All => RepeatMode.One, _ => RepeatMode.Off };
@@ -203,29 +209,5 @@ public sealed class PlayerShortcuts(IPlaybackController player, ShortcutMap? map
         player.Seek(target);
     }
 
-    private void StepVolume(double step)
-    {
-        lock (_gate) _beforeMute = null;
-        player.Volume = Math.Clamp(Math.Round(player.Volume + step, 2), 0, 1);
-    }
-
-    private void ToggleMute()
-    {
-        double next;
-        lock (_gate)
-        {
-            var volume = player.Volume;
-            if (volume > 0)
-            {
-                _beforeMute = volume;
-                next = 0;
-            }
-            else
-            {
-                next = _beforeMute is > 0 ? _beforeMute.Value : UnmuteVolume;
-                _beforeMute = null;
-            }
-        }
-        player.Volume = next;
-    }
+    private void StepVolume(double step) => player.Volume = Math.Clamp(Math.Round(player.Volume + step, 2), 0, 1);
 }

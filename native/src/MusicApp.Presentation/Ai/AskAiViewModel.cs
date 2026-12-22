@@ -138,7 +138,7 @@ public sealed partial class AskAiViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await _ui.InvokeAsync(() => IdentifyError = $"Something went wrong: {ex.Message}").ConfigureAwait(false);
+            await _ui.InvokeAsync(() => IdentifyError = $"Something went wrong: {AiErrorText.For(ex)}").ConfigureAwait(false);
         }
         finally
         {
@@ -211,7 +211,7 @@ public sealed partial class AskAiViewModel : ObservableObject
         {
             await _ui.InvokeAsync(() =>
             {
-                RecommendError = $"Something went wrong: {ex.Message}";
+                RecommendError = $"Something went wrong: {AiErrorText.For(ex)}";
                 foreach (var row in Recommendations) if (row.IsFinding) row.SetMatch(null);
             }).ConfigureAwait(false);
         }

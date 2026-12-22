@@ -61,6 +61,13 @@ public sealed class PlaybackController : IPlaybackController
     private double _fadeGain = 1;
     private bool _stopAfterCurrent;
     private int _crossfade;
+    /// <summary>The volume before <see cref="ToggleMute"/> muted; null when not muted that way.</summary>
+    private double? _beforeMute;
+    /// <summary>
+    /// The restored place, while the output still reports 0:00 for it: an output may not seek before the file
+    /// is open (Windows' MediaPlayer before MediaOpened), and the saved session must not become 0:00 meanwhile.
+    /// </summary>
+    private TimeSpan? _heldPosition;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
     /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
@@ -104,7 +111,7 @@ public sealed class PlaybackController : IPlaybackController
                 var duration = _audio.Duration;
                 // Before the engine has read the file it doesn't know the length: the library does.
                 if (duration <= TimeSpan.Zero && song.DurationMs > 0) duration = TimeSpan.FromMilliseconds(song.DurationMs);
-                return new NowPlaying(song, _playing, _audio.Position, duration);
+                return new NowPlaying(song, _playing, PositionLocked(), duration);
             }
         }
     }
@@ -214,10 +221,12 @@ public sealed class PlaybackController : IPlaybackController
             {
                 db = _loudness.TrackGainDb(path);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+#pragma warning disable CA1031 // any failure to read the tags (TagLib throws all sorts for damaged files) means no correction
+            catch (Exception)
             {
                 db = null;
             }
+#pragma warning restore CA1031
             // ReplayGain beyond ±24 dB is a broken tag, not a quiet song.
             gain = db is { } d && Math.Abs(d) <= 24 ? Math.Pow(10, d / 20) : 1;
             _gainCache[path] = gain;
@@ -242,22 +251,50 @@ public sealed class PlaybackController : IPlaybackController
         }
     }
 
+    /// <summary>A volume set this way is the volume now: the mute memory (<see cref="ToggleMute"/>) goes.</summary>
     public double Volume
     {
         get { lock (_gate) return _volume; }
         set
         {
-            var volume = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
             lock (_gate)
             {
-                _volume = volume;
-                ApplyVolume();
-                // Saving is a file write: once the slider has stopped moving, not on every tick.
-                _volumeUnsaved = true;
-                if (!_disposed) _volumeSave.Change(VolumeSaveDelay, Timeout.InfiniteTimeSpan);
+                _beforeMute = null;
+                SetVolumeLocked(double.IsNaN(value) ? 0 : value);
             }
             Notify();
         }
+    }
+
+    /// <summary>Unmuting when there is no volume to go back to (it was dragged to zero).</summary>
+    public const double UnmuteVolume = 0.5;
+
+    public void ToggleMute()
+    {
+        lock (_gate)
+        {
+            if (_volume > 0)
+            {
+                _beforeMute = _volume;
+                SetVolumeLocked(0);
+            }
+            else
+            {
+                SetVolumeLocked(_beforeMute is > 0 ? _beforeMute.Value : UnmuteVolume);
+                _beforeMute = null;
+            }
+        }
+        Notify();
+    }
+
+    /// <summary>Sets and applies the volume, and saves it once it stops changing. Call under the lock.</summary>
+    private void SetVolumeLocked(double volume)
+    {
+        _volume = Math.Clamp(volume, 0, 1);
+        ApplyVolume();
+        // Saving is a file write: once the slider has stopped moving, not on every tick.
+        _volumeUnsaved = true;
+        if (!_disposed) _volumeSave.Change(VolumeSaveDelay, Timeout.InfiniteTimeSpan);
     }
 
     public void PlayQueue(IReadOnlyList<Song> songs, int startIndex)
@@ -299,7 +336,7 @@ public sealed class PlaybackController : IPlaybackController
                 _original.Select(e => positions[e]).ToList(),
                 _shuffle,
                 _index,
-                (long)Math.Max(0, _audio.Position.TotalMilliseconds));
+                (long)Math.Max(0, PositionLocked().TotalMilliseconds));
         }
     }
 
@@ -386,6 +423,8 @@ public sealed class PlaybackController : IPlaybackController
             }
             else
             {
+                // A restore whose seek the output couldn't do yet: ask again, now that it may have opened the file.
+                if (_heldPosition is { } held && _audio.Position <= TimeSpan.Zero) _audio.Seek(held);
                 _audio.Play();
                 _playing = true;
             }
@@ -410,8 +449,9 @@ public sealed class PlaybackController : IPlaybackController
         lock (_gate)
         {
             if (_index < 0) return;
-            if (_audio.Position > RestartThreshold)
+            if (PositionLocked() > RestartThreshold)
             {
+                _heldPosition = null;
                 _audio.Seek(TimeSpan.Zero);
                 errors = [];
             }
@@ -439,6 +479,7 @@ public sealed class PlaybackController : IPlaybackController
         lock (_gate)
         {
             if (_index < 0) return;
+            _heldPosition = null;
             _audio.Seek(position < TimeSpan.Zero ? TimeSpan.Zero : position);
         }
         Notify();
@@ -453,6 +494,8 @@ public sealed class PlaybackController : IPlaybackController
             _queue = [];
             _index = -1;
             _playing = false;
+            _heldPosition = null;
+            _stopAfterCurrent = false; // nothing is current: "stop after this song" has nothing left to do
         }
         Notify();
     }
@@ -529,11 +572,25 @@ public sealed class PlaybackController : IPlaybackController
         }
     }
 
+    /// <summary>The current song's position: the output's, or the restored place while the output still says 0:00. Call under the lock.</summary>
+    private TimeSpan PositionLocked()
+    {
+        var position = _audio.Position;
+        if (_heldPosition is not { } held) return position;
+        if (position > TimeSpan.Zero)
+        {
+            _heldPosition = null; // the output got there (or plays on from where it is)
+            return position;
+        }
+        return held;
+    }
+
     /// <summary>Loads the entry at <paramref name="index"/> without playing it, at <paramref name="position"/>. Call under the lock.</summary>
     private void OpenPaused(int index, TimeSpan position)
     {
         _index = index;
         _playing = false;
+        _heldPosition = null;
         var song = _queue[index].Song;
         try
         {
@@ -542,7 +599,11 @@ public sealed class PlaybackController : IPlaybackController
             _notOpen = false;
             _songGain = GainFor(song.LocalPath);
             ApplyVolume();
-            if (position > TimeSpan.Zero) _audio.Seek(position);
+            if (position > TimeSpan.Zero)
+            {
+                _audio.Seek(position);
+                if (_audio.Position <= TimeSpan.Zero) _heldPosition = position;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
@@ -560,6 +621,7 @@ public sealed class PlaybackController : IPlaybackController
             _lastError = null;
         }
         _index = index;
+        _heldPosition = null;
         while (true)
         {
             var song = _queue[_index].Song;

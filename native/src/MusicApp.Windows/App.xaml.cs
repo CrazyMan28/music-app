@@ -175,8 +175,8 @@ public sealed partial class App : Application
         {
             CrashLog.Error("Could not create the tray icon", ex);
         }
-        var darkIcons = RequestedTheme == ApplicationTheme.Light;
-        _taskbarButtons = TaskbarButtons.Create(WinRT.Interop.WindowNative.GetWindowHandle(window), viewModels.Player, darkIcons);
+        // The symbols follow the taskbar's (Windows') theme, not the app's: TaskbarButtons reads it itself.
+        _taskbarButtons = TaskbarButtons.Create(WinRT.Interop.WindowNative.GetWindowHandle(window), viewModels.Player);
     }
 
     private void OnAppAction(ShortcutAction action)
