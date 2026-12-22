@@ -298,6 +298,50 @@ public sealed class LibraryBootstrapTests : IDisposable
     }
 
     [Fact]
+    public async Task With_songs_in_the_library_a_file_no_backup_knows_is_left_alone()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => InsertSong(c, 1, "keptkeptkep", "Kept", localUri: "file:/elsewhere/keptkeptkep.m4a"));
+        MusicFile("abcdefghijk.m4a");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(0, report.RecoveredSongs);
+            Assert.Null(await store.FindByVideoIdAsync("abcdefghijk"));
+        }
+    }
+
+    [Fact]
+    public async Task With_songs_in_the_library_recovered_songs_only_go_back_into_playlists_that_still_exist()
+    {
+        Directory.CreateDirectory(_paths.BackupsDirectory);
+        CreateFixture(Path.Combine(_paths.BackupsDirectory, "music-app-20261201-000000000.db"), 3, c =>
+        {
+            InsertSong(c, 1, "abcdefghijk", "Lost");
+            Exec(c, "INSERT INTO playlists (id,name,createdAt) VALUES (10,'Mix',1), (11,'Deleted since',2), (12,'Liked Songs',3)");
+            Exec(c, "INSERT INTO playlist_song_cross_ref VALUES (10,1,0,1),(11,1,0,1),(12,1,0,1)");
+        });
+        CreateFixture(_paths.DatabaseFile, 3, c =>
+        {
+            InsertSong(c, 5, "keptkeptkep", "Kept", localUri: "file:/elsewhere/keptkeptkep.m4a");
+            Exec(c, "INSERT INTO playlists (id,name,createdAt) VALUES (1,'Mix',2)");
+        });
+        MusicFile("abcdefghijk.m4a");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(1, report.RecoveredSongs);
+            var song = (await store.FindByVideoIdAsync("abcdefghijk"))!;
+            var playlists = await store.GetPlaylistsAsync();
+            Assert.Equal(["Liked Songs", "Mix"], playlists.Select(p => p.Name).Order());
+            Assert.Equal([song.Id], (await store.GetPlaylistSongsAsync(playlists.Single(p => p.Name == "Mix").Id)).Select(s => s.Id));
+            Assert.True(await store.IsLikedAsync(song.Id));
+        }
+    }
+
+    [Fact]
     public async Task A_second_start_recovers_nothing()
     {
         MusicFile("abcdefghijk.m4a");

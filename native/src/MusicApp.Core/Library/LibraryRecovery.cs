@@ -9,6 +9,13 @@ namespace MusicApp.Core.Library;
 /// Files are named <c>&lt;videoId&gt;.&lt;ext&gt;</c> (DesktopDownloadRepository; LocalLibraryImporter uses
 /// <c>local-&lt;hash&gt;.&lt;ext&gt;</c>), the rule BlobNames enforces. Details come from the newest backup or
 /// <c>music-app.db.bak-v*</c> that knows the song, else the file's tags, else the id itself.
+/// <para>
+/// How much comes back depends on the library. When it is empty (first start after an upgrade that
+/// lost it, a new or replaced database file) every playable file is restored, with whole playlists
+/// from the backups: that is what recovery is for. When it has songs, it is in normal use, so a file
+/// only comes back if a backup knows its id, and only into playlists that still exist (and Liked
+/// Songs): a playlist missing now was deleted by the user after that backup.
+/// </para>
 /// </summary>
 internal static partial class LibraryRecovery
 {
@@ -48,6 +55,7 @@ internal static partial class LibraryRecovery
             orphans.TryAdd(id, Path.GetFullPath(file));
         }
         if (orphans.Count == 0) return 0;
+        var wholeLibrary = songs.Count == 0;
 
         var known = FromDonors(paths, orphans.Keys.ToList());
         var entries = new List<(Membership M, long SongId, string VideoId)>();
@@ -65,10 +73,14 @@ internal static partial class LibraryRecovery
                     DateTimeOffset.FromUnixTimeMilliseconds(k.AddedAt), ct).ConfigureAwait(false);
                 entries.AddRange(k.Playlists.Select(m => (m, song.Id, id)));
             }
-            else
+            else if (wholeLibrary)
             {
                 song = await store.AddSongAtAsync(new NewSong(t.Title ?? id, t.Artist ?? "", id, file, t.DurationMs, null),
                     new DateTimeOffset(File.GetLastWriteTimeUtc(file)), ct).ConfigureAwait(false);
+            }
+            else
+            {
+                continue; // a file the user's library never knew: not ours to add while it is in use
             }
             recovered++;
         }
@@ -76,9 +88,12 @@ internal static partial class LibraryRecovery
         foreach (var group in entries.GroupBy(e => e.M.Playlist, StringComparer.Ordinal))
         {
             var createdAt = DateTimeOffset.FromUnixTimeMilliseconds(group.Min(e => e.M.PlaylistCreatedAt));
-            var playlistId = await store.FindOrCreatePlaylistAsync(group.Key, createdAt, ct).ConfigureAwait(false);
+            var playlistId = wholeLibrary || group.Key == Playlist.LikedName
+                ? await store.FindOrCreatePlaylistAsync(group.Key, createdAt, ct).ConfigureAwait(false)
+                : await store.FindPlaylistAsync(group.Key, ct).ConfigureAwait(false);
+            if (playlistId is not { } id) continue;
             foreach (var e in group.OrderBy(e => e.M.Position).ThenBy(e => e.M.AddedAt).ThenBy(e => e.VideoId, StringComparer.Ordinal))
-                await store.AddToPlaylistAsync(playlistId, e.SongId, ct).ConfigureAwait(false);
+                await store.AddToPlaylistAsync(id, e.SongId, ct).ConfigureAwait(false);
         }
         return recovered;
     }

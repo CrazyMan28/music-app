@@ -240,6 +240,10 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     internal Task<long> FindOrCreatePlaylistAsync(string name, DateTimeOffset createdAt, CancellationToken ct = default) =>
         Write(ct, () => name == Playlist.LikedName ? EnsureLikedPlaylist(createdAt) : FindPlaylistByName(name) ?? InsertPlaylist(name, createdAt).Id);
 
+    /// <summary>The oldest playlist called <paramref name="name"/>, or null.</summary>
+    internal Task<long?> FindPlaylistAsync(string name, CancellationToken ct = default) =>
+        Read(ct, () => name == Playlist.LikedName ? LikedIdOrNull() : FindPlaylistByName(name));
+
     public Task RenamePlaylistAsync(long playlistId, string name, CancellationToken ct = default) =>
         Write(ct, () => Execute(_db, "UPDATE playlists SET name = $n WHERE id = $id", ("$n", name), ("$id", playlistId)));
 
