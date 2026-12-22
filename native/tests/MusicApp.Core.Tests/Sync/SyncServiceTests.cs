@@ -34,11 +34,20 @@ public sealed class SyncServiceTests : IAsyncDisposable
         SyncTime = time,
         SyncHost = new SyncHostOptions
         {
-            DefaultPort = 0,
+            DefaultPort = FreePort(), // a real port, as 8443 would be: it is stored and reused
             HubFactory = config => new HubHost(config with { BindHost = "127.0.0.1", DetectAddresses = _ => [] }),
             DetectAddresses = p => [new HubAddress("127.0.0.1", p)],
         },
     };
+
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
 
     private async Task<CoreServices> CoreAsync(string folder, CoreServicesOptions options)
     {

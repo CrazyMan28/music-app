@@ -217,7 +217,7 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IDisposabl
         await _mutex.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (Connection is not { } connection) return new SyncOutcome.NotConnected();
+            if (Volatile.Read(ref _disposed) == 1 || Connection is not { } connection) return new SyncOutcome.NotConnected();
             SetState(s => s with { Running = true, Phase = "Connecting" });
             SyncOutcome outcome;
             try
@@ -591,9 +591,13 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IDisposabl
         StateChanged?.Invoke(this, now);
     }
 
-    public void Dispose()
+    /// <summary>Completes once no pass, pairing or disconnect is running (shutdown waits for this before closing the library).</summary>
+    public async Task WhenIdleAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-        _mutex.Dispose();
+        await _mutex.WaitAsync().ConfigureAwait(false);
+        _mutex.Release();
     }
+
+    /// <summary>Later calls report <see cref="SyncOutcome.NotConnected"/>; nothing is left open (the semaphore owns no handle).</summary>
+    public void Dispose() => Interlocked.Exchange(ref _disposed, 1);
 }

@@ -56,6 +56,14 @@ public sealed record AppSettings
 
     /// <summary>Set once the old PC app's AI settings and keys were brought over (or found absent).</summary>
     public bool LegacyAiImported { get; init; }
+
+    // ---- Sync with the user's other devices (the pairing itself is in ISecretStore) ----
+
+    /// <summary>Sync on its own (after changes, on a timer); null until chosen here, then the old app's <c>sync_auto</c> (default on) applies.</summary>
+    public bool? AutoSync { get; init; }
+
+    /// <summary>"Host sync on this computer"; null until chosen here, then the old app's <c>sync_host_enabled</c> (default off) applies.</summary>
+    public bool? SyncHostEnabled { get; init; }
 }
 
 public enum ThemeChoice { System, Light, Dark }

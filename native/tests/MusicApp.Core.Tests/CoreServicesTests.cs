@@ -12,6 +12,7 @@ public sealed class CoreServicesTests
         YouTube = new FakeYouTubeClient(),
         LegacyLikedPlaylistId = () => null,
         LegacyAi = () => null,
+        LegacySyncPreferences = _ => null,
         Secrets = new FakeSecretStore(),
     };
 
