@@ -497,9 +497,20 @@ public class SyncViewModelTests
         Assert.False(vm.HasActionError);
     }
 
-    private sealed class ThrowingHostSync : ISyncService
+    [Fact]
+    public async Task Hosting_that_fails_to_start_puts_the_switch_back()
     {
-        public SyncStatus Status { get; } = new() { Host = new HostState { Enabled = true, Running = true } };
+        var vm = new SyncViewModel(new ThrowingHostSync(enabled: false), _ui, _time);
+        Assert.False(vm.IsHosting);
+        vm.IsHosting = true;
+        await vm.PendingHostAction.DrainingUi(_ui);
+        Assert.Equal("Couldn't start hosting: no hub", vm.ActionError);
+        Assert.False(vm.IsHosting);
+    }
+
+    private sealed class ThrowingHostSync(bool enabled = true) : ISyncService
+    {
+        public SyncStatus Status { get; } = new() { Host = new HostState { Enabled = enabled, Running = enabled } };
         public event EventHandler<SyncStatus>? Changed { add { } remove { } }
         public Task<PairResult> PairAsync(string linkText, CancellationToken ct = default) => throw new NotSupportedException();
         public Task UnpairAsync(CancellationToken ct = default) => throw new NotSupportedException();

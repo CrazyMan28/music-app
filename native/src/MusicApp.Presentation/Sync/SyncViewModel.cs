@@ -28,19 +28,22 @@ public sealed record SyncDeviceItem(string Id, string Name, string Detail, bool 
 /// </summary>
 public sealed partial class SyncViewModel : ObservableObject
 {
-    private readonly ISyncService _sync;
-    private readonly IUiDispatcher _ui;
-    private readonly TimeProvider _time;
-    private SyncStatus _status;
     /// <summary>How often <see cref="TickAsync"/> re-reads the hub's devices and pairing code.</summary>
     public static readonly TimeSpan HostRefreshInterval = TimeSpan.FromSeconds(2);
 
+    /// <summary>A clock further than this from the hub's gets a warning (as in the old app).</summary>
+    public const long ClockWarningMs = 2 * 60 * 1000;
+
+    private readonly ISyncService _sync;
+    private readonly IUiDispatcher _ui;
+    private readonly TimeProvider _time;
+    private readonly Lock _chainLock = new();
+    private SyncStatus _status;
+    private Task _chain = Task.CompletedTask;
     private int _applyPending;
     private bool _applying;
     private int _refreshing;
     private DateTimeOffset? _lastRefresh;
-    private readonly Lock _chainLock = new();
-    private Task _chain = Task.CompletedTask;
 
     public SyncViewModel(ISyncService sync, IUiDispatcher ui, TimeProvider? time = null)
     {
@@ -131,8 +134,6 @@ public sealed partial class SyncViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string ClockText { get; private set; } = "";
-
-    public const long ClockWarningMs = 2 * 60 * 1000;
 
     [ObservableProperty]
     public partial bool AutoSync { get; set; }
@@ -344,7 +345,12 @@ public sealed partial class SyncViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await _ui.InvokeAsync(() => ActionError = $"{failure}: {ex.Message}").ConfigureAwait(false);
+            await _ui.InvokeAsync(() =>
+            {
+                ActionError = $"{failure}: {ex.Message}";
+                // Put the switches back where the service really is.
+                Apply(_sync.Status);
+            }).ConfigureAwait(false);
         }
     }
 
@@ -426,7 +432,6 @@ public sealed partial class SyncViewModel : ObservableObject
         };
         CanUnpair = hub is { IsThisComputer: false };
         IsRunning = s.Running;
-        OnPropertyChanged(nameof(CanSyncNow));
         StatusLine = DescribeStatusLine(s);
         Badge = hub is null || s.Running ? "" : Problem(s.LastOutcome) ? "Needs attention" : s.LastSuccessAt is not null ? "Up to date" : "";
 
