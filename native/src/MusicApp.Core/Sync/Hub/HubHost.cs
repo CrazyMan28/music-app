@@ -146,6 +146,8 @@ public sealed class HubHost : IDisposable
             _running = false;
         }
         _server.Dispose();
+        // A request that would not end still uses the store and the certificate: leave them to the finalizer.
+        if (!_server.Drained) return;
         Store.Dispose();
         Identity.Dispose();
     }

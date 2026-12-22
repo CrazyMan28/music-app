@@ -33,6 +33,9 @@ internal sealed record HubServerLimits
 
     /// <summary>Longest silence within an audio upload (large: no overall deadline, but it must keep moving).</summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long stopping waits for requests in flight (an upload being moved into place).</summary>
+    public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(30);
 }
 
 /// <summary>
@@ -135,13 +138,22 @@ public sealed class HubServer : IDisposable
             loop = _acceptLoop;
             live = [.. _live];
         }
-        try { Task.WaitAll([.. live, loop!], TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
-        _stopping.Dispose();
+        // Requests in flight see the cancellation and end; one still writing (an upload waiting for the
+        // library) finishes first, so nothing it uses is closed under it.
+        bool finished;
+        try { finished = Task.WaitAll([.. live, loop!], _limits.ShutdownTimeout); }
+        catch (AggregateException) { finished = true; } // every task ended; their failures are observed here
+        Drained = finished;
+        if (finished) _stopping.Dispose();
     }
+
+    /// <summary>False when <see cref="Stop"/> gave up waiting for a request: what it uses is then left open rather than closed under it.</summary>
+    internal bool Drained { get; private set; } = true;
 
     public void Dispose()
     {
         Stop();
+        if (!Drained) return;
         _connections.Dispose();
         _handshakes.Dispose();
     }
