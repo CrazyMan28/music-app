@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MusicApp.WinUI.Pages.SyncPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:helpers="using:MusicApp.WinUI.Helpers"
+    xmlns:sync="using:MusicApp.Presentation.Sync"
+    NavigationCacheMode="Required">
+
+    <!--
+        Phone sync, in the Windows 11 Settings style. Set up: the hub, how sync is doing, Sync now, Unpair.
+        Not set up: host sync on this PC (and show a pairing code), or pair with a hub by pasting its link.
+        All logic is in SyncViewModel; this page only binds, draws the QR code and asks before unpairing.
+    -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1000" Padding="32,20,32,32" HorizontalAlignment="Stretch" Spacing="{StaticResource SettingsCardSpacing}">
+            <TextBlock
+                Text="Phone sync"
+                Style="{StaticResource PageHeaderStyle}"
+                AutomationProperties.AutomationId="SyncPage"
+                AutomationProperties.HeadingLevel="Level1" />
+            <TextBlock
+                Margin="0,0,0,8"
+                TextWrapping="Wrap"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Songs, playlists, likes, labels, AI chats and appearance sync between your devices, through your own PC or server. API keys never leave the device they were typed on." />
+
+            <InfoBar
+                IsOpen="{x:Bind ViewModel.IsUnavailable, Mode=OneWay}"
+                IsClosable="False"
+                Severity="Error"
+                Title="Sync isn't available"
+                Message="{x:Bind ViewModel.UnavailableReason, Mode=OneWay}"
+                AutomationProperties.AutomationId="SyncUnavailable" />
+
+            <InfoBar
+                IsOpen="{x:Bind ViewModel.HasActionError, Mode=OneWay}"
+                Severity="Error"
+                Title="Sync"
+                Message="{x:Bind helpers:Bind.Text(ViewModel.ActionError), Mode=OneWay}"
+                CloseButtonClick="OnActionErrorClosed"
+                AutomationProperties.AutomationId="SyncActionError" />
+
+            <!-- Set up: the hub and how sync is doing -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsSetUp), Mode=OneWay}">
+                <toolkit:SettingsCard
+                    Header="{x:Bind ViewModel.HubName, Mode=OneWay}"
+                    Description="{x:Bind ViewModel.HubDescription, Mode=OneWay}"
+                    AutomationProperties.AutomationId="SyncHubCard">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE895;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <ProgressRing
+                            Width="20"
+                            Height="20"
+                            IsActive="{x:Bind ViewModel.IsRunning, Mode=OneWay}"
+                            Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsRunning), Mode=OneWay}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Text="{x:Bind ViewModel.Badge, Mode=OneWay}"
+                            AutomationProperties.AutomationId="SyncBadge" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+
+                <toolkit:SettingsCard Header="Status" Description="{x:Bind ViewModel.StatusLine, Mode=OneWay}" AutomationProperties.AutomationId="SyncStatusCard">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE823;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            Style="{StaticResource AccentButtonStyle}"
+                            Content="{x:Bind ViewModel.SyncNowLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SyncNowCommand}"
+                            AutomationProperties.Name="Sync now"
+                            AutomationProperties.AutomationId="SyncNowButton" />
+                        <Button
+                            Content="Unpair…"
+                            Click="OnUnpair"
+                            Visibility="{x:Bind helpers:Bind.Visible(ViewModel.CanUnpair), Mode=OneWay}"
+                            AutomationProperties.Name="Unpair"
+                            AutomationProperties.AutomationId="SyncUnpairButton" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+
+                <InfoBar
+                    IsOpen="{x:Bind ViewModel.HasProblem, Mode=OneWay}"
+                    IsClosable="False"
+                    Severity="{x:Bind helpers:Bind.ErrorOrWarning(ViewModel.ProblemIsError), Mode=OneWay}"
+                    Title="{x:Bind ViewModel.ProblemTitle, Mode=OneWay}"
+                    Message="{x:Bind ViewModel.ProblemMessage, Mode=OneWay}"
+                    AutomationProperties.AutomationId="SyncProblem" />
+                <InfoBar
+                    IsOpen="{x:Bind ViewModel.ClockLooksWrong, Mode=OneWay}"
+                    IsClosable="False"
+                    Severity="Warning"
+                    Title="This PC's clock is off"
+                    Message="{x:Bind ViewModel.ClockText, Mode=OneWay}"
+                    AutomationProperties.AutomationId="SyncClockWarning" />
+                <InfoBar
+                    IsOpen="{x:Bind ViewModel.HasWaitingForAudio, Mode=OneWay}"
+                    IsClosable="False"
+                    Severity="Informational"
+                    Title="Waiting for audio"
+                    Message="{x:Bind ViewModel.WaitingForAudioText, Mode=OneWay}"
+                    AutomationProperties.AutomationId="SyncWaitingForAudio" />
+            </StackPanel>
+
+            <!-- Host sync on this PC -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.ShowHostSection), Mode=OneWay}">
+                <TextBlock Text="Host sync on this PC" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <toolkit:SettingsCard
+                    Header="Host sync on this PC"
+                    Description="Your phone and other computers sync with this one, while MusicApp is open.">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE968;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <ProgressRing
+                            Width="20"
+                            Height="20"
+                            IsActive="{x:Bind ViewModel.IsHostBusy, Mode=OneWay}"
+                            Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsHostBusy), Mode=OneWay}" />
+                        <ToggleSwitch
+                            IsOn="{x:Bind ViewModel.IsHosting, Mode=TwoWay}"
+                            IsEnabled="{x:Bind ViewModel.CanToggleHosting, Mode=OneWay}"
+                            AutomationProperties.Name="Host sync on this PC"
+                            AutomationProperties.AutomationId="SyncHostToggle" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+                <InfoBar
+                    IsOpen="{x:Bind ViewModel.HasHostError, Mode=OneWay}"
+                    IsClosable="False"
+                    Severity="Error"
+                    Title="Hosting"
+                    Message="{x:Bind helpers:Bind.Text(ViewModel.HostError), Mode=OneWay}"
+                    AutomationProperties.AutomationId="SyncHostError" />
+
+                <StackPanel Spacing="{StaticResource SettingsCardSpacing}" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsHostRunning), Mode=OneWay}">
+                    <toolkit:SettingsCard Header="Reachable at" Description="{x:Bind ViewModel.HostAddressesText, Mode=OneWay}" AutomationProperties.AutomationId="SyncHostAddresses">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE839;" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <TextBlock Text="{x:Bind ViewModel.HostPortText, Mode=OneWay}" AutomationProperties.AutomationId="SyncHostPort" />
+                    </toolkit:SettingsCard>
+
+                    <InfoBar
+                        IsOpen="{x:Bind ViewModel.HasJustPaired, Mode=OneWay}"
+                        IsClosable="False"
+                        Severity="Success"
+                        Title="Paired"
+                        Message="{x:Bind ViewModel.JustPairedText, Mode=OneWay}"
+                        AutomationProperties.AutomationId="SyncJustPaired" />
+
+                    <!-- No code on screen -->
+                    <toolkit:SettingsCard
+                        Header="Add a phone or another computer"
+                        Description="Show a pairing code. A code works once and expires after ten minutes."
+                        Visibility="{x:Bind helpers:Bind.Collapsed(ViewModel.HasOffer), Mode=OneWay}">
+                        <toolkit:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8EA;" />
+                        </toolkit:SettingsCard.HeaderIcon>
+                        <Button Content="Show pairing code" Click="OnShowPairingCode" AutomationProperties.AutomationId="SyncShowCodeButton" />
+                    </toolkit:SettingsCard>
+
+                    <!-- The code: QR (always black on white, crisp at any scale) and the link -->
+                    <Border
+                        Padding="16"
+                        CornerRadius="8"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        Visibility="{x:Bind helpers:Bind.Visible(ViewModel.HasOffer), Mode=OneWay}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Scan this with MusicApp on your phone" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <Image
+                                x:Name="QrImage"
+                                HorizontalAlignment="Left"
+                                Stretch="Fill"
+                                AutomationProperties.Name="Pairing QR code"
+                                AutomationProperties.AutomationId="SyncPairingQr" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.OfferExpiresText, Mode=OneWay}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                AutomationProperties.AutomationId="SyncOfferExpires" />
+                            <TextBlock
+                                TextWrapping="Wrap"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="On a computer, paste this link instead (it is a secret until it is used):" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.PairingLinkText, Mode=OneWay}"
+                                FontFamily="Consolas"
+                                TextWrapping="Wrap"
+                                IsTextSelectionEnabled="True"
+                                AutomationProperties.Name="Pairing link"
+                                AutomationProperties.AutomationId="SyncPairingLink" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Copy link" Click="OnCopyLink" AutomationProperties.AutomationId="SyncCopyLinkButton" />
+                                <Button Content="Hide code" Click="OnHidePairingCode" AutomationProperties.AutomationId="SyncHideCodeButton" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock
+                        Margin="0,8,0,0"
+                        Text="Paired devices"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Visibility="{x:Bind helpers:Bind.Visible(ViewModel.HasDevices), Mode=OneWay}" />
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.Devices}" AutomationProperties.Name="Paired devices" AutomationProperties.AutomationId="SyncDeviceList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="sync:SyncDeviceItem">
+                                <toolkit:SettingsCard Margin="0,0,0,4" Header="{x:Bind Name}" Description="{x:Bind Detail}" AutomationProperties.Name="{x:Bind Name}">
+                                    <toolkit:SettingsCard.HeaderIcon>
+                                        <FontIcon Glyph="{x:Bind helpers:Bind.DeviceGlyph(IsPhone)}" />
+                                    </toolkit:SettingsCard.HeaderIcon>
+                                    <Button
+                                        Content="Revoke"
+                                        Click="OnRevokeDevice"
+                                        Visibility="{x:Bind helpers:Bind.Visible(CanRevoke)}"
+                                        AutomationProperties.Name="{x:Bind RevokeName}" />
+                                </toolkit:SettingsCard>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <InfoBar
+                        IsOpen="True"
+                        IsClosable="False"
+                        Severity="Informational"
+                        Title="Only while MusicApp is open"
+                        Message="Other devices can sync while this app is running. For sync that is always available, run the relay on a server. If a device can't connect, allow MusicApp through Windows Firewall on private networks." />
+                </StackPanel>
+            </StackPanel>
+
+            <!-- Pair with a hub -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsNotSetUp), Mode=OneWay}">
+                <TextBlock Text="Pair with a hub" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <toolkit:SettingsCard
+                    Header="Pairing link"
+                    Description="On the computer that hosts sync (or the relay on your server), show its pairing code and paste the link here. Each code works once and expires after ten minutes."
+                    ContentAlignment="Vertical"
+                    HorizontalContentAlignment="Stretch">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE71B;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Spacing="8">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                Text="{x:Bind ViewModel.PairLink, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                PlaceholderText="musicapp://pair?…"
+                                KeyDown="OnPairLinkKeyDown"
+                                AutomationProperties.Name="Pairing link"
+                                AutomationProperties.AutomationId="SyncPairLinkBox" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <ProgressRing
+                                    Width="20"
+                                    Height="20"
+                                    IsActive="{x:Bind ViewModel.IsPairing, Mode=OneWay}"
+                                    Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsPairing), Mode=OneWay}" />
+                                <Button
+                                    Content="Pair"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Click="OnPair"
+                                    IsEnabled="{x:Bind ViewModel.CanPair, Mode=OneWay}"
+                                    AutomationProperties.AutomationId="SyncPairButton" />
+                            </StackPanel>
+                        </Grid>
+                        <InfoBar
+                            IsOpen="{x:Bind ViewModel.HasPairError, Mode=OneWay}"
+                            IsClosable="False"
+                            Severity="Error"
+                            Title="Couldn't pair"
+                            Message="{x:Bind helpers:Bind.Text(ViewModel.PairError), Mode=OneWay}"
+                            AutomationProperties.AutomationId="SyncPairError" />
+                    </StackPanel>
+                </toolkit:SettingsCard>
+            </StackPanel>
+
+            <!-- Options -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.ShowOptions), Mode=OneWay}">
+                <TextBlock Text="Options" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <toolkit:SettingsCard Header="Sync automatically" Description="Shortly after something changes, and every few minutes.">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE895;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ToggleSwitch
+                        IsOn="{x:Bind ViewModel.AutoSync, Mode=TwoWay}"
+                        AutomationProperties.Name="Sync automatically"
+                        AutomationProperties.AutomationId="SyncAutoToggle" />
+                </toolkit:SettingsCard>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

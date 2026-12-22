@@ -81,6 +81,11 @@ public static class Bind
 
     public static string ProblemTitle(bool hasProblem) => hasProblem ? "AI isn't set up yet" : "AI is ready";
 
+    public static InfoBarSeverity ErrorOrWarning(bool isError) => isError ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
+
+    /// <summary>A paired device's icon: a phone, or a computer.</summary>
+    public static string DeviceGlyph(bool isPhone) => isPhone ? Glyphs.Phone : Glyphs.Computer;
+
     /// <summary>The mini player's first line.</summary>
     public static string MiniTitle(bool hasSong, string title) => hasSong ? title : "Nothing playing";
 
@@ -141,4 +146,7 @@ public static class Glyphs
     public const string MiniPlayer = "\uE73F";
     public const string OpenFull = "\uE8A7";
     public const string Close = "\uE711";
+    public const string Phone = "\uE8EA";
+    /// <summary>"PC1".</summary>
+    public const string Computer = "\uE977";
 }

@@ -6,6 +6,7 @@ using MusicApp.Core.Playback;
 using MusicApp.Presentation;
 using MusicApp.Presentation.Ai;
 using MusicApp.Presentation.Shell;
+using MusicApp.Presentation.Sync;
 using MusicApp.WinUI.Services;
 
 namespace MusicApp.WinUI;
@@ -114,7 +115,8 @@ public sealed partial class App : Application
                 new AskAiViewModel(services.Ai, services.Library, services.Downloads, services.Player, ui),
                 new LibraryChatViewModel(services.Ai, services.Chats, services.ChatAssistant, ui),
                 new AiSettingsViewModel(services.Ai, services.CloudAi, services.Settings, services.Secrets, shell, ui),
-                new OnDeviceModelsViewModel(services.Models, services.Ai, ui));
+                new OnDeviceModelsViewModel(services.Models, services.Ai, ui),
+                new SyncViewModel(services.Sync, ui));
             _viewModels = viewModels;
 
             CrashLog.Info("View models created");
@@ -284,4 +286,5 @@ public sealed record ViewModels(
     AskAiViewModel AskAi,
     LibraryChatViewModel LibraryChat,
     AiSettingsViewModel AiSettings,
-    OnDeviceModelsViewModel OnDeviceModels);
+    OnDeviceModelsViewModel OnDeviceModels,
+    SyncViewModel Sync);
