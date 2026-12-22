@@ -30,6 +30,7 @@ public sealed class PresenceController : IAsyncDisposable
     private bool _share;
     private bool _updateQueued;
     private bool _wasConnected;
+    private bool _lostSinceUpdate;
     private DateTimeOffset _quietUntil = DateTimeOffset.MinValue;
     private ITimer? _timer;
 
@@ -70,7 +71,16 @@ public sealed class PresenceController : IAsyncDisposable
 
     private void OnPlayerChanged(object? sender, EventArgs e) => Signal();
 
-    private void OnStatusChanged(object? sender, DiscordStatus status) => Signal();
+    private void OnStatusChanged(object? sender, DiscordStatus status)
+    {
+        // A drop and a reconnect can both happen between two updates (or during a send): remember the drop,
+        // or the update would think Discord still shows what it showed before.
+        if (status.State != DiscordState.Connected)
+        {
+            lock (_gate) _lostSinceUpdate = true;
+        }
+        Signal();
+    }
 
     private void OnSettingsChanged(object? sender, AppSettings settings)
     {
@@ -131,13 +141,16 @@ public sealed class PresenceController : IAsyncDisposable
     private async Task UpdateAsync()
     {
         bool share;
+        bool lost;
         lock (_gate)
         {
             _updateQueued = false;
             share = _share;
+            lost = _lostSinceUpdate;
+            _lostSinceUpdate = false;
         }
         var connected = _discord.Status.State == DiscordState.Connected;
-        var fresh = connected && !_wasConnected;
+        var fresh = connected && (!_wasConnected || lost);
         _wasConnected = connected;
         if (!connected) return;
         if (fresh) _decider.Forget(); // a fresh connection shows nothing yet
