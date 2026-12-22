@@ -17,7 +17,7 @@ public sealed record SongLabel(long Id, string Name);
 /// </summary>
 public interface IChatStore
 {
-    /// <summary>Raised after a change, with the id of the session it touched.</summary>
+    /// <summary>Raised after a change, with the id of the session it touched (0: any, for chats that arrived by sync).</summary>
     event EventHandler<long>? Changed;
 
     /// <summary>Most recently updated first.</summary>

@@ -172,6 +172,13 @@ public sealed class SyncService : ISyncService, IAsyncDisposable
         _started = Task.Run(_host.StartIfEnabledAsync);
     }
 
+    /// <summary>Chats or messages from other devices were written (or removed); the chat store does not see those writes.</summary>
+    internal event EventHandler? ChatsArrived
+    {
+        add { if (_engine != null) _engine.ChatsArrived += value; }
+        remove { if (_engine != null) _engine.ChatsArrived -= value; }
+    }
+
     internal static SyncService Create(SqliteLibraryStore library, AppPaths paths, ISettingsStore settings, ISecretStore secrets, SyncServiceOptions? options = null) =>
         new(library, paths, settings, secrets, options ?? new SyncServiceOptions());
 

@@ -93,6 +93,9 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IHubFileGu
     /// <summary>Raised when pairing, disconnecting or adopting changes the hub (null: none).</summary>
     public event EventHandler<HubConnection?>? ConnectionChanged;
 
+    /// <summary>Raised after a pass that wrote or removed chats or their messages from other devices.</summary>
+    public event EventHandler? ChatsArrived;
+
     public SyncState State
     {
         get { lock (_stateLock) return _state; }
@@ -257,6 +260,11 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IHubFileGu
                 {
                     _applier.Wrote = false;
                     _library.SyncRaiseChanged();
+                }
+                if (_applier.WroteChats)
+                {
+                    _applier.WroteChats = false;
+                    ChatsArrived?.Invoke(this, EventArgs.Empty);
                 }
             }
             SetState(s => s with
