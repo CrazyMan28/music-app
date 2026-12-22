@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MusicApp.WinUI.Pages.SearchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:MusicApp.WinUI.Helpers"
+    xmlns:vm="using:MusicApp.Presentation"
+    NavigationCacheMode="Required">
+
+    <Grid Padding="32,20,32,0" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Text="Search"
+                VerticalAlignment="Center"
+                Style="{StaticResource PageHeaderStyle}"
+                AutomationProperties.AutomationId="SearchPage"
+                AutomationProperties.HeadingLevel="Level1" />
+
+            <!-- The download queue: a badge with the number still running, a flyout with all of them. -->
+            <Button
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                ToolTipService.ToolTip="Downloads"
+                AutomationProperties.Name="Downloads"
+                AutomationProperties.AutomationId="DownloadQueueButton">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE896;" FontSize="16" />
+                    <TextBlock Text="Downloads" />
+                    <InfoBadge Value="{x:Bind ViewModel.ActiveDownloadCount, Mode=OneWay}" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.HasActiveDownloads), Mode=OneWay}" />
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedRight">
+                        <Grid Width="360" RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid>
+                                <TextBlock Text="Downloads" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                                <HyperlinkButton Content="Clear finished" HorizontalAlignment="Right" Command="{x:Bind ViewModel.ClearFinishedDownloadsCommand}" />
+                            </Grid>
+                            <TextBlock
+                                Grid.Row="1"
+                                Text="Nothing downloading. Search for a song and select Download."
+                                TextWrapping="Wrap"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Visibility="{x:Bind helpers:Bind.Collapsed(ViewModel.HasDownloads), Mode=OneWay}" />
+                            <ListView
+                                Grid.Row="1"
+                                MaxHeight="420"
+                                SelectionMode="None"
+                                ItemsSource="{x:Bind ViewModel.Downloads}"
+                                AutomationProperties.AutomationId="DownloadQueueList">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DownloadItem">
+                                        <StackPanel Padding="0,6" Spacing="4">
+                                            <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                            <ProgressBar
+                                                Maximum="100"
+                                                Value="{x:Bind ProgressPercent, Mode=OneWay}"
+                                                IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
+                                                Visibility="{x:Bind helpers:Bind.Visible(IsActive), Mode=OneWay}" />
+                                            <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+
+        <AutoSuggestBox
+            x:Name="SearchBox"
+            Grid.Row="1"
+            MaxWidth="640"
+            HorizontalAlignment="Left"
+            Width="640"
+            PlaceholderText="Song, artist or video on YouTube"
+            QueryIcon="Find"
+            QuerySubmitted="OnQuerySubmitted"
+            AutomationProperties.Name="Search YouTube"
+            AutomationProperties.AutomationId="SearchBox" />
+
+        <StackPanel Grid.Row="2" Spacing="8">
+            <ProgressBar IsIndeterminate="True" Visibility="{x:Bind helpers:Bind.Visible(ViewModel.IsSearching), Mode=OneWay}" />
+            <InfoBar
+                IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                IsClosable="False"
+                Severity="Error"
+                Title="Search didn't work"
+                Message="{x:Bind helpers:Bind.Text(ViewModel.ErrorMessage), Mode=OneWay}" />
+            <TextBlock
+                Text="No songs found. Try other words."
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Visibility="{x:Bind helpers:Bind.Visible(ViewModel.ShowNoResults), Mode=OneWay}" />
+        </StackPanel>
+
+        <ListView
+            x:Name="ResultList"
+            Grid.Row="3"
+            Margin="-4,0,-4,0"
+            Padding="0,0,0,24"
+            SelectionMode="None"
+            ItemsSource="{x:Bind ViewModel.Results}"
+            ContainerContentChanging="OnContainerContentChanging"
+            AutomationProperties.Name="Search results"
+            AutomationProperties.AutomationId="SearchResultList">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="vm:SearchResultItem">
+                    <Grid Height="64" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="160" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="80" Height="48" CornerRadius="4" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                            <Image Source="{x:Bind helpers:Bind.Image(ThumbnailUrl)}" Stretch="UniformToFill" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            <TextBlock Text="{x:Bind Artist}" TextTrimming="CharacterEllipsis" MaxLines="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="{x:Bind DurationText}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Grid Grid.Column="3" VerticalAlignment="Center">
+                            <Button
+                                HorizontalAlignment="Right"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Click="OnDownloadClick"
+                                Visibility="{x:Bind helpers:Bind.Visible(CanDownload), Mode=OneWay}"
+                                AutomationProperties.Name="Download">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE896;" FontSize="14" />
+                                    <TextBlock Text="Download" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel Spacing="4" Visibility="{x:Bind helpers:Bind.Visible(IsBusy), Mode=OneWay}">
+                                <ProgressBar Maximum="100" Value="{x:Bind ProgressPercent, Mode=OneWay}" IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}" />
+                                <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" />
+                            </StackPanel>
+                            <Button
+                                HorizontalAlignment="Right"
+                                Click="OnPlayClick"
+                                Visibility="{x:Bind helpers:Bind.Visible(IsDownloaded), Mode=OneWay}"
+                                ToolTipService.ToolTip="In your library. Select to play."
+                                AutomationProperties.Name="Play">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE73E;" FontSize="14" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                                    <TextBlock Text="Play" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <TextBlock
+                            Grid.Column="1"
+                            Grid.ColumnSpan="3"
+                            VerticalAlignment="Bottom"
+                            HorizontalAlignment="Right"
+                            Text="{x:Bind StatusText, Mode=OneWay}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                            Visibility="{x:Bind helpers:Bind.Visible(CanDownload), Mode=OneWay}" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+    </Grid>
+</Page>

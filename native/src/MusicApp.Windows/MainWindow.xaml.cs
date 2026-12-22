@@ -1,0 +1,163 @@
+using System.Runtime.InteropServices;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using MusicApp.WinUI.Pages;
+using MusicApp.WinUI.Services;
+using Windows.Graphics;
+
+namespace MusicApp.WinUI;
+
+/// <summary>
+/// The one window: Windows 11 title bar, Mica, the navigation pane (Library, Search, Playlists, Settings)
+/// and the player bar. Screens are cached and switched without transitions, so switching is instant.
+/// </summary>
+public sealed partial class MainWindow : Window
+{
+    private static readonly Dictionary<string, Type> PageTypes = new()
+    {
+        ["library"] = typeof(LibraryPage),
+        ["search"] = typeof(SearchPage),
+        ["playlists"] = typeof(PlaylistsPage),
+        ["settings"] = typeof(SettingsPage),
+    };
+
+    private ViewModels? _viewModels;
+    private string _currentTag = "library";
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MusicApp.ico"));
+        UseBackdrop();
+        PlaceOnScreen();
+
+        AppWindow.Closing += (_, e) =>
+        {
+            e.Cancel = true;
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+        };
+
+        NavView.SelectedItem = LibraryItem;
+    }
+
+    /// <summary>The user closed the window (X, Alt+F4, taskbar). The app shuts down and exits.</summary>
+    public event EventHandler? CloseRequested;
+
+    /// <summary>Called once the engine is up: shows the screens and the player bar.</summary>
+    public void Attach(ViewModels viewModels)
+    {
+        _viewModels = viewModels;
+        Player.ViewModel = viewModels.Player;
+        Player.Visibility = Visibility.Visible;
+        LoadingPanel.Visibility = Visibility.Collapsed;
+        Navigate(_currentTag);
+
+        // Build the other screens now, while the user looks at the first one, so the first switch to
+        // each is as instant as the later ones (they stay cached: NavigationCacheMode.Required).
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, WarmUpPages);
+    }
+
+    public void ShowStartupError(Exception error, string? logFile)
+    {
+        LoadingPanel.Visibility = Visibility.Collapsed;
+        ErrorPanel.Visibility = Visibility.Visible;
+        ErrorText.Text = error.Message;
+        LogLink.Visibility = logFile is not null && File.Exists(logFile) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Another launch of MusicApp asked for this window.</summary>
+    public void BringToFront()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+        {
+            presenter.Restore();
+        }
+        AppWindow.Show();
+        Activate();
+        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+    }
+
+    private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItemContainer?.Tag is string tag) Navigate(tag);
+    }
+
+    private void Navigate(string tag)
+    {
+        _currentTag = tag;
+        if (_viewModels is null || !PageTypes.TryGetValue(tag, out var pageType)) return;
+        if (ContentFrame.CurrentSourcePageType == pageType) return;
+        ContentFrame.Navigate(pageType, _viewModels, new SuppressNavigationTransitionInfo());
+    }
+
+    private void WarmUpPages()
+    {
+        if (_viewModels is null) return;
+        var current = ContentFrame.CurrentSourcePageType;
+        foreach (var pageType in PageTypes.Values)
+        {
+            if (pageType != current) ContentFrame.Navigate(pageType, _viewModels, new SuppressNavigationTransitionInfo());
+        }
+        if (current is not null) ContentFrame.Navigate(current, _viewModels, new SuppressNavigationTransitionInfo());
+    }
+
+    private void OnPaneToggleRequested(TitleBar sender, object args) => NavView.IsPaneOpen = !NavView.IsPaneOpen;
+
+    private void OnOpenLogClick(object sender, RoutedEventArgs e)
+    {
+        if (CrashLog.FilePath is { } file) new WindowsShell().ShowInFolder(file);
+    }
+
+    private void UseBackdrop()
+    {
+        if (MicaController.IsSupported())
+        {
+            SystemBackdrop = new MicaBackdrop { Kind = MicaKind.Base };
+        }
+        else if (DesktopAcrylicController.IsSupported())
+        {
+            SystemBackdrop = new DesktopAcrylicBackdrop();
+        }
+        else
+        {
+            RootGrid.Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"];
+        }
+    }
+
+    /// <summary>1200×780 (at 100% scaling), centered on the screen it opens on, never bigger than it.</summary>
+    private void PlaceOnScreen()
+    {
+        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        if (scale <= 0) scale = 1;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = (int)(560 * scale);
+            presenter.PreferredMinimumHeight = (int)(480 * scale);
+        }
+
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var width = Math.Min((int)(1200 * scale), work.Width);
+        var height = Math.Min((int)(780 * scale), work.Height);
+        AppWindow.MoveAndResize(new RectInt32(
+            work.X + (work.Width - width) / 2,
+            work.Y + (work.Height - height) / 2,
+            width,
+            height));
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint hWnd);
+}

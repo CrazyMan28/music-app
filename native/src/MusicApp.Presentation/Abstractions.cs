@@ -24,3 +24,25 @@ public enum NoticeSeverity { Informational, Success, Warning, Error }
 
 /// <summary>A one-time message shown above a list (an InfoBar on Windows).</summary>
 public sealed record Notice(string Title, string Message, NoticeSeverity Severity);
+
+public static class UiDispatcherExtensions
+{
+    /// <summary>Runs <paramref name="action"/> on the UI thread; the task completes once it has run.</summary>
+    public static Task InvokeAsync(this IUiDispatcher ui, Action action)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ui.Post(() =>
+        {
+            try
+            {
+                action();
+                done.SetResult();
+            }
+            catch (Exception ex)
+            {
+                done.SetException(ex);
+            }
+        });
+        return done.Task;
+    }
+}

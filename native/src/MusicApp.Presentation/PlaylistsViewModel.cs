@@ -69,12 +69,13 @@ public sealed partial class PlaylistsViewModel : ObservableObject
 
     public async Task SelectAsync(PlaylistItem? item)
     {
-        Selected = item;
-        if (item is null)
+        // May be called after a background reload (CreateAsync): property changes belong on the UI thread.
+        await OnUiAsync(() =>
         {
-            SetSongs([]);
-            return;
-        }
+            Selected = item;
+            if (item is null) SetSongs([]);
+        }).ConfigureAwait(false);
+        if (item is null) return;
         var songs = await LoadSongsAsync(item.Id).ConfigureAwait(false);
         await OnUiAsync(() => { if (Selected?.Id == item.Id) SetSongs(songs); }).ConfigureAwait(false);
     }
@@ -189,16 +190,7 @@ public sealed partial class PlaylistsViewModel : ObservableObject
         return -1;
     }
 
-    private Task OnUiAsync(Action action)
-    {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ui.Post(() =>
-        {
-            try { action(); done.SetResult(); }
-            catch (Exception ex) { done.SetException(ex); }
-        });
-        return done.Task;
-    }
+    private Task OnUiAsync(Action action) => _ui.InvokeAsync(action);
 }
 
 /// <summary>One playlist in the list.</summary>

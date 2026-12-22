@@ -86,7 +86,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public async Task RefreshMusicSizeAsync()
     {
         var bytes = await Task.Run(() => FolderSize(_paths.MusicDirectory)).ConfigureAwait(false);
-        _ui.Post(() => MusicSizeText = Format.Size(bytes));
+        await _ui.InvokeAsync(() => MusicSizeText = Format.Size(bytes)).ConfigureAwait(false);
     }
 
     [RelayCommand(CanExecute = nameof(CanConnectDiscord))]

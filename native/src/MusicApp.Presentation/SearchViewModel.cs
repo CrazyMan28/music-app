@@ -27,6 +27,7 @@ public sealed partial class SearchViewModel : ObservableObject
         _library = library;
         _player = player;
         _ui = ui;
+        Downloads.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasDownloads));
         foreach (var progress in _downloads.Active) OnProgress(progress);
         _downloads.ProgressChanged += (_, progress) => _ui.Post(() => OnProgress(progress));
     }
@@ -66,6 +67,8 @@ public sealed partial class SearchViewModel : ObservableObject
 
     public bool HasActiveDownloads => ActiveDownloadCount > 0;
 
+    public bool HasDownloads => Downloads.Count > 0;
+
     [RelayCommand]
     public async Task SearchAsync()
     {
@@ -90,7 +93,7 @@ public sealed partial class SearchViewModel : ObservableObject
                 return rows;
             }, ct).ConfigureAwait(false);
 
-            Post(() =>
+            await _ui.InvokeAsync(() =>
             {
                 if (ct.IsCancellationRequested) return;
                 Results.Clear();
@@ -110,7 +113,7 @@ public sealed partial class SearchViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Post(() =>
+            await _ui.InvokeAsync(() =>
             {
                 Results.Clear();
                 HasResults = false;
@@ -119,7 +122,7 @@ public sealed partial class SearchViewModel : ObservableObject
         }
         finally
         {
-            Post(() =>
+            await _ui.InvokeAsync(() =>
             {
                 if (ReferenceEquals(_searchCts, cts))
                 {
@@ -138,15 +141,15 @@ public sealed partial class SearchViewModel : ObservableObject
         try
         {
             var song = await _downloads.DownloadAsync(item.Result).ConfigureAwait(false);
-            Post(() => item.MarkDownloaded(song));
+            await _ui.InvokeAsync(() => item.MarkDownloaded(song)).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            Post(item.MarkNotDownloaded);
+            await _ui.InvokeAsync(item.MarkNotDownloaded).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            Post(() => item.MarkFailed(ex.Message));
+            await _ui.InvokeAsync(() => item.MarkFailed(ex.Message)).ConfigureAwait(false);
         }
     }
 
@@ -187,8 +190,6 @@ public sealed partial class SearchViewModel : ObservableObject
     }
 
     internal static bool IsActiveState(DownloadState state) => state is DownloadState.Queued or DownloadState.Downloading;
-
-    private void Post(Action action) => _ui.Post(action);
 }
 
 public enum ResultState { NotDownloaded, Queued, Downloading, Downloaded, Failed }

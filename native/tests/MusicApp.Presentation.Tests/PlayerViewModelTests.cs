@@ -72,6 +72,24 @@ public class PlayerViewModelTests
     }
 
     [Fact]
+    public void A_new_song_moves_the_position_before_the_length()
+    {
+        Playing(positionSeconds: 250, durationSeconds: 300);
+        var vm = Create();
+        _player.Raise();
+        var order = new List<string?>();
+        vm.PropertyChanged += (_, e) => order.Add(e.PropertyName);
+
+        var next = _library.Add("Short", "B");
+        _player.Current = new NowPlaying(next, true, TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(120));
+        _player.Raise();
+
+        Assert.Equal(100, vm.PositionSeconds);
+        Assert.Equal(120, vm.DurationSeconds);
+        Assert.True(order.IndexOf(nameof(PlayerViewModel.PositionSeconds)) < order.IndexOf(nameof(PlayerViewModel.DurationSeconds)));
+    }
+
+    [Fact]
     public void Buttons_drive_the_player()
     {
         Playing();

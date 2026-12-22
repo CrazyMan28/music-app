@@ -1,0 +1,123 @@
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppLifecycle;
+using MusicApp.Core;
+using MusicApp.Presentation;
+using MusicApp.WinUI.Services;
+
+namespace MusicApp.WinUI;
+
+/// <summary>
+/// Composition root: shows the window at once, opens the library and the engine off the UI thread,
+/// then hands the view models to the window. Closing the window exits the app.
+/// </summary>
+public sealed partial class App : Application
+{
+    private MainWindow? _window;
+    private CoreServices? _services;
+    private WindowsAudioOutput? _audio;
+    private WindowsMediaControls? _mediaControls;
+    private OtherAppAudioWatcher? _otherAppWatcher;
+    private ThemeManager? _theme;
+    private int _shuttingDown;
+
+    public App()
+    {
+        InitializeComponent();
+        UnhandledException += (_, e) =>
+        {
+            CrashLog.Error("Unhandled UI exception", e.Exception);
+            // Keep running: a failed click must not lose the user's music session.
+            e.Handled = true;
+        };
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        _window = new MainWindow();
+        _window.CloseRequested += OnCloseRequested;
+        _window.Activate();
+
+        // A second launch of MusicApp (Start menu, desktop shortcut) lands here: show this window.
+        AppInstance.GetCurrent().Activated += (_, _) => dispatcher.TryEnqueue(() => _window?.BringToFront());
+
+        _ = StartAsync(dispatcher);
+    }
+
+    private async Task StartAsync(DispatcherQueue dispatcher)
+    {
+        var window = _window!;
+        try
+        {
+            var paths = AppEnvironment.Paths;
+            _audio = new WindowsAudioOutput();
+            _mediaControls = new WindowsMediaControls(_audio.MediaPlayer);
+            var audio = _audio;
+            var mediaControls = _mediaControls;
+            _services = await Task.Run(() => CoreServices.CreateAsync(paths, audio, mediaControls));
+            var services = _services;
+            CrashLog.Info($"Library opened: {services.StartupReport.SongCount} songs, {services.StartupReport.RecoveredSongs} recovered, backup {services.StartupReport.BackupFile ?? "none"}");
+
+            var ui = new DispatcherQueueUiDispatcher(dispatcher);
+            var shell = new WindowsShell();
+            var viewModels = new ViewModels(
+                new LibraryViewModel(services.Library, services.Player, ui, shell, services.StartupReport),
+                new SearchViewModel(services.Search, services.Downloads, services.Library, services.Player, ui),
+                new PlaylistsViewModel(services.Library, services.Player, ui),
+                new SettingsViewModel(services.Settings, services.Discord, services.Paths, shell, ui, AppEnvironment.Version),
+                new PlayerViewModel(services.Player, services.Library, ui));
+
+            _theme = new ThemeManager(window, services.Settings, ui);
+            window.Attach(viewModels);
+
+            // Loads run off the UI thread; the screens fill in as each finishes.
+            _ = viewModels.Library.LoadAsync();
+            _ = viewModels.Playlists.LoadAsync();
+            _ = viewModels.Settings.InitializeAsync();
+
+            _otherAppWatcher = new OtherAppAudioWatcher(services.Player, services.Settings);
+            _otherAppWatcher.Start();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Error("MusicApp could not start", ex);
+            window.ShowStartupError(ex, CrashLog.FilePath);
+        }
+    }
+
+    /// <summary>The window's X (or Alt+F4): hide at once, shut the engine down cleanly, then exit.</summary>
+    private async void OnCloseRequested(object? sender, EventArgs args)
+    {
+        if (Interlocked.Exchange(ref _shuttingDown, 1) == 1) return;
+        try
+        {
+            _window?.AppWindow.Hide();
+            _otherAppWatcher?.Dispose();
+            _theme?.Dispose();
+            if (_services is { } services)
+            {
+                // Saves settings, closes the database, clears Discord. Don't hang the exit on it.
+                await Task.WhenAny(services.DisposeAsync().AsTask(), Task.Delay(TimeSpan.FromSeconds(3)));
+            }
+            _mediaControls?.Dispose();
+            _audio?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Error("Error while closing", ex);
+        }
+        finally
+        {
+            Exit();
+        }
+    }
+}
+
+/// <summary>Everything the window binds to.</summary>
+public sealed record ViewModels(
+    LibraryViewModel Library,
+    SearchViewModel Search,
+    PlaylistsViewModel Playlists,
+    SettingsViewModel Settings,
+    PlayerViewModel Player);

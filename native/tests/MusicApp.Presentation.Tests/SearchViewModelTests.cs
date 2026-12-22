@@ -133,11 +133,30 @@ public class SearchViewModelTests
     }
 
     [Fact]
+    public void Clear_finished_keeps_running_downloads()
+    {
+        _downloads.Active =
+        [
+            new DownloadProgress("a", "Done one", DownloadState.Done, 1, null),
+            new DownloadProgress("b", "Running", DownloadState.Downloading, 0.5, null),
+        ];
+        var vm = Create();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        vm.ClearFinishedDownloadsCommand.Execute(null);
+
+        Assert.Equal(["Running"], vm.Downloads.Select(d => d.Title));
+        Assert.Contains(nameof(SearchViewModel.HasDownloads), changes);
+    }
+
+    [Fact]
     public void Downloads_already_running_appear_in_the_queue()
     {
         _downloads.Active = [new DownloadProgress("v9", "Nine", DownloadState.Downloading, null, null)];
         var vm = Create();
         Assert.Equal(["Nine"], vm.Downloads.Select(d => d.Title));
+        Assert.True(vm.HasDownloads);
         Assert.True(vm.Downloads[0].IsProgressIndeterminate);
     }
 }

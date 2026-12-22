@@ -75,13 +75,7 @@ public sealed partial class LibraryViewModel : ObservableObject
                 return (songs, playlists, liked);
             }).ConfigureAwait(false);
 
-            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _ui.Post(() =>
-            {
-                try { Apply(songs, playlists, liked); }
-                finally { done.SetResult(); }
-            });
-            await done.Task.ConfigureAwait(false);
+            await _ui.InvokeAsync(() => Apply(songs, playlists, liked)).ConfigureAwait(false);
         }
         finally
         {
@@ -144,7 +138,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     public async Task ToggleLikeAsync(SongItem item)
     {
         var liked = await Task.Run(() => _library.ToggleLikeAsync(item.Id)).ConfigureAwait(false);
-        _ui.Post(() => item.IsLiked = liked);
+        await _ui.InvokeAsync(() => item.IsLiked = liked).ConfigureAwait(false);
     }
 
     public Task AddToPlaylistAsync(SongItem item, long playlistId) =>
