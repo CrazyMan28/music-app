@@ -141,6 +141,15 @@ public sealed class AppSession : IDisposable
             var tree = new StringBuilder();
             var count = 0;
             DumpTree(Window, 0, tree, ref count);
+            // The app's other windows (the mini player) too.
+            if (_app is not null && _automation is not null)
+            {
+                foreach (var other in _app.GetAllTopLevelWindows(_automation))
+                {
+                    if (other.Properties.NativeWindowHandle.ValueOrDefault == Window.Properties.NativeWindowHandle.ValueOrDefault) continue;
+                    DumpTree(other, 0, tree, ref count);
+                }
+            }
             File.WriteAllText(prefix + "-uia-tree.txt", tree.ToString());
             report.AppendLine($"UI Automation tree ({count} elements): {prefix}-uia-tree.txt");
             // Also in the test output, so the CI log alone shows it.
@@ -232,13 +241,52 @@ public sealed class AppSession : IDisposable
     public void Expand(string expanderAutomationId, TimeSpan timeout)
     {
         var expander = WaitForInTree(expanderAutomationId, timeout);
-        var target = expander.Patterns.ExpandCollapse.IsSupported
-            ? expander
-            : expander.FindFirstDescendant(cf => cf.ByClassName("Microsoft.UI.Xaml.Controls.Expander")) ?? expander;
-        if (target.Patterns.ExpandCollapse.IsSupported &&
-            target.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded)
+        // Below the fold the expander is clipped (empty bounds) and ignores Expand: bring it on screen first.
+        if (expander.Patterns.ScrollItem.IsSupported) expander.Patterns.ScrollItem.Pattern.ScrollIntoView();
+        var inner = expander.FindFirstDescendant(cf => cf.ByClassName("Microsoft.UI.Xaml.Controls.Expander"));
+        var clock = Stopwatch.StartNew();
+        foreach (var target in new[] { inner, expander })
         {
-            target.Patterns.ExpandCollapse.Pattern.Expand();
+            if (target is null) continue;
+            if (target.Patterns.ScrollItem.IsSupported) target.Patterns.ScrollItem.Pattern.ScrollIntoView();
+            if (!target.Patterns.ExpandCollapse.IsSupported) continue;
+            var pattern = target.Patterns.ExpandCollapse.Pattern;
+            if (pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded) pattern.Expand();
+            while (clock.Elapsed < timeout && pattern.ExpandCollapseState.Value != ExpandCollapseState.Expanded) Thread.Sleep(PollInterval);
+            if (pattern.ExpandCollapseState.Value == ExpandCollapseState.Expanded) return;
+        }
+        throw new InvalidOperationException($"'{expanderAutomationId}' did not open.{Environment.NewLine}{SaveDiagnostics($"expand-{expanderAutomationId}")}");
+    }
+
+    /// <summary>
+    /// Polls every top-level window of the app for an element: a WinUI window's content sits in a child
+    /// window that UI Automation does not always list under the top-level window found by title.
+    /// </summary>
+    public AutomationElement? WaitForInAnyWindow(string automationId, TimeSpan timeout)
+    {
+        if (_app is null || _automation is null) return null;
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                foreach (var window in _app.GetAllTopLevelWindows(_automation))
+                {
+                    if (window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is { } found) return found;
+                }
+                var desktop = _automation.GetDesktop();
+                if (desktop.FindFirstChild(cf => cf.ByProcessId(_app.ProcessId).And(cf.ByName("MusicApp mini player"))) is { } mini &&
+                    mini.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is { } inMini)
+                {
+                    return inMini;
+                }
+            }
+            catch (Exception)
+            {
+                // The window list changed while it was read: look again.
+            }
+            if (clock.Elapsed > timeout) return null;
+            Thread.Sleep(100);
         }
     }
 

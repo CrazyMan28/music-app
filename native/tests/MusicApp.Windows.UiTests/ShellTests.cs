@@ -124,12 +124,12 @@ public sealed class ShellTests(AppSession app)
                      })
             {
                 // The window shows before its content is in the UI Automation tree: wait for each control.
-                Assert.True(AppSession.WaitForDescendant(mini!, id, Short) is not null, $"The mini player has no {id}");
+                Assert.True(app.WaitForInAnyWindow(id, Short) is not null, $"The mini player has no {id}{Environment.NewLine}{app.SaveDiagnostics($"mini-{id}")}");
             }
-            Assert.Equal("Play", mini!.FindFirstDescendant(cf => cf.ByAutomationId("MiniPlayerPlayPause"))!.Name);
-            Assert.Equal("Nothing playing", mini.FindFirstDescendant(cf => cf.ByAutomationId("MiniPlayerTitle"))!.Name);
+            Assert.Equal("Play", app.WaitForInAnyWindow("MiniPlayerPlayPause", Short)!.Name);
+            Assert.Equal("Nothing playing", app.WaitForInAnyWindow("MiniPlayerTitle", Short)!.Name);
 
-            mini.FindFirstDescendant(cf => cf.ByAutomationId("MiniPlayerClose"))!.Patterns.Invoke.Pattern.Invoke();
+            app.WaitForInAnyWindow("MiniPlayerClose", Short)!.Patterns.Invoke.Pattern.Invoke();
             Assert.True(app.WaitForTopLevelWindowGone(MiniPlayerTitle, Short), "Close did not close the mini player");
         }
         finally
