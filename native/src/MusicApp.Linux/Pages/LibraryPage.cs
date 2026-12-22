@@ -28,6 +28,12 @@ public sealed class LibraryPage
         _filter.SetHexpand(true);
         Accessibility.SetLabel(_filter, "Filter songs");
         _filter.OnSearchChanged += (_, _) => ApplyFilter();
+        // Enter in the filter plays what it found, starting with the first match.
+        _filter.OnActivate += (_, _) =>
+        {
+            ApplyFilter();
+            if (_songs.Count > 0) _ui.Core.Player.PlayQueue(_songs.Songs, 0);
+        };
         var clamp = Adw.Clamp.New();
         clamp.SetMaximumSize(560);
         clamp.SetChild(_filter);

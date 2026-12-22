@@ -1,0 +1,96 @@
+  # The native Linux app (GTK 4 + libadwaita, native/src/MusicApp.Linux): tests, the three packages, and
+  # a smoke test of the installed .deb against a schema-v3 library like the one the old app left behind.
+  # Replaces the old build-linux job (desktopApp). ubuntu-latest (24.04) has libadwaita 1.5, which the
+  # app needs. Packaging runs on PRs too; only attaching to the release needs a push.
+  build-linux:
+    name: Linux packages
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
+    needs: [test, prepare-release]
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # GTK/libadwaita/GStreamer: what the app runs on. dbus, at-spi2-core, python3-pyatspi, xvfb,
+      # xdotool, imagemagick: the smoke test drives the app through the accessibility tree and takes
+      # screenshots. rpm: rpmbuild for the Fedora package (works on Ubuntu). sqlite3: seeds the library.
+      - name: Install GTK, GStreamer and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-1 libadwaita-1-0 adwaita-icon-theme \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav \
+            dbus dbus-daemon at-spi2-core python3-pyatspi libglib2.0-bin \
+            xvfb xdotool imagemagick sqlite3 rpm desktop-file-utils appstream
+
+      - name: Test the packaging and smoke-test helpers
+        run: |
+          shellcheck -x native/packaging/linux/*.sh native/packaging/linux/postinst
+          bash native/packaging/linux/test-package-lib.sh
+
+      - name: Engine tests
+        run: dotnet test native/tests/MusicApp.Core.Tests -c Release
+
+      # MPRIS over a private dbus-daemon, GStreamer playback of real WAV files into a fakesink.
+      - name: Linux app tests
+        run: dotnet test native/tests/MusicApp.Linux.Tests -c Release
+
+      - name: Validate the menu entry and AppStream data
+        run: |
+          desktop-file-validate native/src/MusicApp.Linux/data/io.github.crazyman28.MusicApp.desktop
+          appstreamcli validate --no-net native/src/MusicApp.Linux/data/io.github.crazyman28.MusicApp.metainfo.xml
+
+      - name: Build .deb, .rpm and .tar.gz
+        run: bash native/packaging/linux/build-packages.sh native/artifacts/linux
+
+      - name: Install the .deb like a user would
+        run: sudo apt-get install -y ./native/artifacts/linux/musicapp_*_amd64.deb
+
+      - name: Smoke test the installed app
+        env:
+          SMOKE_OUT: ${{ github.workspace }}/native/artifacts/smoke
+        run: bash native/packaging/linux/smoke-test.sh /usr/bin/musicapp
+
+      - name: Upload smoke test screenshots and log
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-linux-smoke
+          retention-days: 7
+          path: native/artifacts/smoke
+
+      - name: Upload Linux packages
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-linux
+          retention-days: 3
+          path: |
+            native/artifacts/linux/*.deb
+            native/artifacts/linux/*.rpm
+            native/artifacts/linux/*.tar.gz
+
+      - name: Add Linux packages to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }} (${{ github.ref_name }})
+          prerelease: true
+          files: |
+            native/artifacts/linux/*.deb
+            native/artifacts/linux/*.rpm
+            native/artifacts/linux/*.tar.gz
+          fail_on_unmatched_files: true

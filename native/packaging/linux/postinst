@@ -1,0 +1,10 @@
+#!/bin/sh
+# The old desktop app (jpackage) put its menu entry in /usr/share/applications with xdg-desktop-menu,
+# outside dpkg's file list. If it is still there after the upgrade, it points at a launcher that no
+# longer exists: remove it. Icons and menus are refreshed by the dpkg triggers of hicolor/desktop-file-utils.
+set -e
+if [ "$1" = "configure" ]; then
+  old=/usr/share/applications/musicapp-MusicApp.desktop
+  if [ -f "$old" ] && grep -q '/opt/musicapp/bin/MusicApp' "$old"; then rm -f "$old"; fi
+fi
+exit 0

@@ -32,6 +32,9 @@ public static class Program
         };
 
         Adw.Module.Initialize();
+        // The X11 window class and the Wayland app id both match io.github.crazyman28.MusicApp.desktop.
+        GLib.Functions.SetPrgname(AppId);
+        GLib.Functions.SetApplicationName("MusicApp");
         GLib.UnhandledException.SetHandler(e => AppLog.Error("Unhandled exception in a GTK callback", e));
         GstAudioOutput.InitializeGStreamer();
 

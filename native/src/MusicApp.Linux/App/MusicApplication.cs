@@ -34,6 +34,9 @@ public sealed class MusicApplication
 
     private void OnStartup()
     {
+        // The portable .tar.gz is not installed into /usr/share/icons: use the icons that ship next to the app.
+        var bundledIcons = Path.Combine(AppContext.BaseDirectory, "share", "icons");
+        if (Directory.Exists(bundledIcons)) Gtk.IconTheme.GetForDisplay(Gdk.Display.GetDefault()!).AddSearchPath(bundledIcons);
         Gtk.Window.SetDefaultIconName(Program.AppId);
         Styles.Load();
         AddAction("quit", () => _app.Quit(), "<Control>q");

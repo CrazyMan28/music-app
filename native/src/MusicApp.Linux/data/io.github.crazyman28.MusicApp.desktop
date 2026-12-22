@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=MusicApp
+GenericName=Music Player
+Comment=Describe a song and MusicApp finds, downloads and plays it
+Exec=musicapp
+Icon=io.github.crazyman28.MusicApp
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=music;player;songs;youtube;download;playlist;
+StartupNotify=true
+SingleMainWindow=true

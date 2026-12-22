@@ -117,13 +117,20 @@ public sealed class MainWindow
         playerBar.AddNarrowSetters(narrow);
         _window.AddBreakpoint(narrow);
 
-        var find = Gio.SimpleAction.New("find", null);
-        find.OnActivate += (_, _) => { Navigate("library"); _library.FocusFilter(); };
-        _window.AddAction(find);
-        _window.GetApplication()?.SetAccelsForAction("win.find", ["<Control>f"]);
+        AddWindowAction("find", () => { Navigate("library"); _library.FocusFilter(); }, "<Control>f");
+        AddWindowAction("show-settings", () => Navigate("settings"), "<Control>comma");
+        AddWindowAction("show-search", () => Navigate("search"), "<Control>l");
 
         _sidebar.SelectRow(_sidebar.GetRowAtIndex(0));
         foreach (var message in Notices.Startup(core.StartupReport)) Toast(message);
+    }
+
+    private void AddWindowAction(string name, Action run, string accel)
+    {
+        var action = Gio.SimpleAction.New(name, null);
+        action.OnActivate += (_, _) => run();
+        _window.AddAction(action);
+        _window.GetApplication()?.SetAccelsForAction($"win.{name}", [accel]);
     }
 
     private void ShowSection(int index)

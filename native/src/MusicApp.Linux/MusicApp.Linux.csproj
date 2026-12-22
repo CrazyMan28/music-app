@@ -28,6 +28,14 @@
     <ProjectReference Include="..\MusicApp.Core\MusicApp.Core.csproj" />
   </ItemGroup>
 
+  <!-- Icons, menu entry and AppStream data travel with the app (share/ next to the executable), so the
+       packages copy them into /usr/share and the portable .tar.gz finds its icon. -->
+  <ItemGroup>
+    <None Include="data/icons/**/*.png" Link="share/icons/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="data/*.desktop" Link="share/applications/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="data/*.metainfo.xml" Link="share/metainfo/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="MusicApp.Linux.Tests" />
   </ItemGroup>

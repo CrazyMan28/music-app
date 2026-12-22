@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.crazyman28.MusicApp</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>MusicApp</name>
+  <summary>Find, download and play songs</summary>
+  <developer id="io.github.crazyman28">
+    <name>CrazyMan28</name>
+  </developer>
+  <description>
+    <p>
+      MusicApp turns a plain-text request into a song in your library. Search for what you want,
+      download the right match, and play it with playlists, liked songs, shuffle and repeat.
+    </p>
+    <ul>
+      <li>Your library, playlists and Liked Songs, with a fast filter</li>
+      <li>Search and download with progress</li>
+      <li>Media keys and the desktop's media controls (MPRIS)</li>
+      <li>Optional “Listening to” on your Discord profile</li>
+      <li>Follows the system light or dark style</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.crazyman28.MusicApp.desktop</launchable>
+  <url type="homepage">https://github.com/CrazyMan28/music-app</url>
+  <url type="bugtracker">https://github.com/CrazyMan28/music-app/issues</url>
+  <provides>
+    <binary>musicapp</binary>
+  </provides>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.0" date="2026-12-22">
+      <description>
+        <p>A new native Linux app built with GTK 4 and libadwaita, replacing the previous desktop app. Your library is kept.</p>
+      </description>
+    </release>
+  </releases>
+</component>
