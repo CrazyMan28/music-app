@@ -18,6 +18,9 @@ public sealed record LibraryBootstrapOptions
     /// <summary>How many backups to keep (the newest one that still has songs is kept as well).</summary>
     public int BackupsToKeep { get; init; } = 5;
 
+    /// <summary>Deletes a song's file; defaults to <see cref="File.Delete"/> (see <see cref="LibraryStoreOptions.DeleteFile"/>).</summary>
+    public Action<string>? DeleteFile { get; init; }
+
     /// <summary>Test hook: runs on the finished backup file before it is accepted.</summary>
     internal Action<string>? AfterBackupWritten { get; init; }
 }
@@ -49,7 +52,7 @@ public static class LibraryBootstrap
             if (backup != null) Prune(paths.BackupsDirectory, Math.Max(1, options.BackupsToKeep));
         }
 
-        var storeOptions = new LibraryStoreOptions { LikedPlaylist = options.LikedPlaylist, Clock = options.Clock };
+        var storeOptions = new LibraryStoreOptions { LikedPlaylist = options.LikedPlaylist, Clock = options.Clock, DeleteFile = options.DeleteFile };
         string? problem = null;
         SqliteLibraryStore store;
         try
@@ -67,6 +70,7 @@ public static class LibraryBootstrap
         try
         {
             problem ??= store.Problem;
+            if (!store.IsReadOnly) store.RetryPendingFileDeletes();
             if (backupProblem != null) problem = problem == null ? backupProblem : $"{problem} {backupProblem}";
             var recovered = store.IsReadOnly
                 ? 0

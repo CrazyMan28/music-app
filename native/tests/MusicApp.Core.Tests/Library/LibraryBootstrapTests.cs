@@ -27,7 +27,16 @@ public sealed class LibraryBootstrapTests : IDisposable
     }
 
     private LibraryBootstrapOptions Options(ILikedPlaylistPreference? liked = null) =>
-        new() { Clock = () => _now, Tags = _tags, LikedPlaylist = liked ?? new InMemoryLikedPlaylist() };
+        new() { Clock = () => _now, Tags = _tags, LikedPlaylist = liked ?? new InMemoryLikedPlaylist(), DeleteFile = DeleteFile };
+
+    /// <summary>Deletes files like the app, unless the file is "in use" (as on Windows while it plays).</summary>
+    private bool _filesInUse;
+
+    private void DeleteFile(string file)
+    {
+        if (_filesInUse) throw new IOException("The process cannot access the file because it is being used by another process.");
+        File.Delete(file);
+    }
 
     private async Task<(SqliteLibraryStore Store, LibraryStartupReport Report)> Boot(ILikedPlaylistPreference? liked = null)
     {
@@ -339,6 +348,71 @@ public sealed class LibraryBootstrapTests : IDisposable
             Assert.Equal([song.Id], (await store.GetPlaylistSongsAsync(playlists.Single(p => p.Name == "Mix").Id)).Select(s => s.Id));
             Assert.True(await store.IsLikedAsync(song.Id));
         }
+    }
+
+    [Fact]
+    public async Task A_song_whose_file_could_not_be_deleted_stays_deleted_and_the_file_goes_later()
+    {
+        var file = MusicFile("abcdefghijk.m4a");
+        MusicFile("keptkeptkep.m4a");
+        var (first, _) = await Boot();
+        var song = (await first.FindByVideoIdAsync("abcdefghijk"))!;
+        var mix = await first.CreatePlaylistAsync("Mix");
+        await first.AddToPlaylistAsync(mix.Id, song.Id);
+        await first.AddToPlaylistAsync(mix.Id, (await first.FindByVideoIdAsync("keptkeptkep"))!.Id);
+        await first.ToggleLikeAsync(song.Id);
+        first.Dispose();
+        var (second, _) = await Boot(); // its backup has the song, in Mix and Liked Songs
+        _filesInUse = true;
+        await second.DeleteSongAsync(song.Id, deleteFile: true);
+        second.Dispose();
+
+        var (third, report) = await Boot();
+        using (third)
+        {
+            Assert.Equal(0, report.RecoveredSongs);
+            Assert.Null(await third.FindByVideoIdAsync("abcdefghijk"));
+            foreach (var p in await third.GetPlaylistsAsync())
+                Assert.DoesNotContain("abcdefghijk", (await third.GetPlaylistSongsAsync(p.Id)).Select(s => s.SourceVideoId));
+            Assert.True(File.Exists(file));
+        }
+
+        _filesInUse = false;
+        var (fourth, _) = await Boot();
+        using (fourth) Assert.Null(await fourth.FindByVideoIdAsync("abcdefghijk"));
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task A_song_removed_from_the_library_while_keeping_its_file_is_not_recovered()
+    {
+        MusicFile("abcdefghijk.m4a");
+        var (first, _) = await Boot();
+        await first.DeleteSongAsync((await first.FindByVideoIdAsync("abcdefghijk"))!.Id, deleteFile: false);
+        first.Dispose();
+
+        var (second, report) = await Boot(); // the library is empty again, the file and a backup still there
+        using (second)
+        {
+            Assert.Equal(0, report.RecoveredSongs);
+            Assert.Equal(0, report.SongCount);
+        }
+    }
+
+    [Fact]
+    public async Task Downloading_a_song_again_cancels_its_pending_file_delete()
+    {
+        var file = MusicFile("abcdefghijk.m4a");
+        var (first, _) = await Boot();
+        _filesInUse = true;
+        await first.DeleteSongAsync((await first.FindByVideoIdAsync("abcdefghijk"))!.Id, deleteFile: true);
+        await first.AddSongAsync(new NewSong("Again", "A", "abcdefghijk", file, 1000, null));
+        first.Dispose();
+
+        _filesInUse = false;
+        var (second, _) = await Boot();
+        using (second) Assert.NotNull(await second.FindByVideoIdAsync("abcdefghijk"));
+        Assert.True(File.Exists(file));
     }
 
     [Fact]

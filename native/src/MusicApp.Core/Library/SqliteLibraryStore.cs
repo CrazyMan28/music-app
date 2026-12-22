@@ -10,6 +10,13 @@ public sealed record LibraryStoreOptions
 
     /// <summary>Clock for <c>addedAt</c>/<c>createdAt</c>. Defaults to <see cref="DateTimeOffset.UtcNow"/>.</summary>
     public Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>
+    /// Deletes a song's file for <see cref="SqliteLibraryStore.DeleteSongAsync"/>; defaults to
+    /// <see cref="File.Delete"/>. An <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>
+    /// (e.g. the file is still open) leaves the delete pending, retried at the next start.
+    /// </summary>
+    public Action<string>? DeleteFile { get; init; }
 }
 
 /// <summary>
@@ -27,10 +34,13 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ILikedPlaylistPreference _liked;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Action<string> _deleteFile;
     private bool _disposed;
 
-    private SqliteLibraryStore(SqliteConnection db, bool readOnly, string? problem, int onDiskVersion, LibraryStoreOptions options)
+    private SqliteLibraryStore(SqliteConnection db, string databaseFile, bool readOnly, string? problem, int onDiskVersion, LibraryStoreOptions options)
     {
+        Deleted = new DeletedSongs(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databaseFile)) ?? "", DeletedSongsFileName));
+        _deleteFile = options.DeleteFile ?? File.Delete;
         _db = db;
         IsReadOnly = readOnly;
         Problem = problem;
@@ -47,6 +57,14 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
 
     /// <summary>The schema version the file had before it was opened (0 for a new file).</summary>
     public int OnDiskVersion { get; }
+
+    /// <summary>Next to the database: the songs the user deleted (see <see cref="DeletedSongs"/>).</summary>
+    public const string DeletedSongsFileName = "deleted-songs.json";
+
+    internal DeletedSongs Deleted { get; }
+
+    /// <summary>Deletes song files that were still in use when their song was deleted.</summary>
+    internal void RetryPendingFileDeletes() => Deleted.RetryPendingFiles(_deleteFile);
 
     public event EventHandler? Changed;
 
@@ -73,7 +91,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         {
             var ro = Connect(databaseFile, SqliteOpenMode.ReadOnly);
             Execute(ro, "PRAGMA query_only = ON");
-            return new SqliteLibraryStore(ro, readOnly: true,
+            return new SqliteLibraryStore(ro, databaseFile, readOnly: true,
                 $"Your library was saved by a newer version of MusicApp (database version {version}). " +
                 "It is shown read-only so nothing is lost: install the newest MusicApp to change it again.",
                 version, options);
@@ -86,7 +104,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             Execute(db, "PRAGMA foreign_keys = ON");
             Execute(db, "PRAGMA busy_timeout = 5000");
             if (version < RoomSchemaV3.Version || !HasRoomTables(db)) Upgrade(db);
-            var store = new SqliteLibraryStore(db, readOnly: false, problem: null, version, options);
+            var store = new SqliteLibraryStore(db, databaseFile, readOnly: false, problem: null, version, options);
             // A new file (first start, or a damaged one moved aside) restarts playlist ids: an id
             // remembered for the old file would now name some other playlist.
             if (!exists) store.ForgetLikedId();
@@ -184,25 +202,33 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             cmd.ExecuteNonQuery();
             return (FindByVideoId(song.SourceVideoId)!, true);
         }, raiseChanged: false);
-        if (inserted) RaiseChanged();
+        if (inserted)
+        {
+            Deleted.Forget(result.SourceVideoId);
+            RaiseChanged();
+        }
         return result;
     }
 
     public async Task DeleteSongAsync(long songId, bool deleteFile, CancellationToken ct = default)
     {
-        var path = await Write(ct, () =>
+        var song = await Write(ct, () =>
         {
             var song = QuerySongs($"SELECT {SongColumns} FROM songs WHERE id = $id", ("$id", songId)).FirstOrDefault();
             if (song == null) return null;
             // Foreign keys cascade this out of playlist_song_cross_ref and song_labels.
             Execute(_db, "DELETE FROM songs WHERE id = $id", ("$id", songId));
-            return song.LocalPath;
+            return song;
         });
-        if (deleteFile && path != null)
+        if (song == null) return;
+        string? pending = null;
+        if (deleteFile)
         {
-            // Like PlaylistRepository.deleteSongAndFile: a file that cannot be deleted never fails the delete.
-            try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            // Like PlaylistRepository.deleteSongAndFile, a file that cannot be deleted (in use) never
+            // fails the delete; unlike it, the file is deleted at the next start instead of staying.
+            try { _deleteFile(song.LocalPath); } catch (IOException) { pending = song.LocalPath; } catch (UnauthorizedAccessException) { pending = song.LocalPath; }
         }
+        Deleted.Add(song.SourceVideoId, pending);
     }
 
     // ---- playlists ------------------------------------------------------------------------------

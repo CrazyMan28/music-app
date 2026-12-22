@@ -42,6 +42,7 @@ internal static partial class LibraryRecovery
         var knownPaths = songs.Select(s => SafeFullPath(s.LocalPath)).ToHashSet(pathComparer);
 
         var orphans = new SortedDictionary<string, string>(StringComparer.Ordinal); // videoId -> file
+        var stems = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in Directory.EnumerateFiles(paths.MusicDirectory))
         {
             var name = Path.GetFileName(file);
@@ -50,10 +51,14 @@ internal static partial class LibraryRecovery
             if (dot <= 0) continue;
             var id = name[..dot];
             var ext = name[(dot + 1)..];
+            stems.Add(id);
+            // The user deleted it (its file was kept, or still in use): never bring it back.
+            if (store.Deleted.Contains(id)) continue;
             if (!VideoId().IsMatch(id) || !Extension().IsMatch(ext) || !AudioExtensions.Contains(ext)) continue;
             if (knownIds.Contains(id) || knownPaths.Contains(Path.GetFullPath(file))) continue;
             orphans.TryAdd(id, Path.GetFullPath(file));
         }
+        store.Deleted.ForgetWithoutFiles(stems.Contains);
         if (orphans.Count == 0) return 0;
         var wholeLibrary = songs.Count == 0;
 
