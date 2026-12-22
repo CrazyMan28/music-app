@@ -284,6 +284,36 @@ public sealed class PlaybackControllerTests : IDisposable
     }
 
     [Fact]
+    public void PlayAfterTheLastSongFailedOpensItAgain()
+    {
+        _player.PlayQueue(Songs, 4);
+        _audio.RaiseFailed("Internal data stream error."); // the output has dropped the file
+        Assert.False(_player.Current!.IsPlaying);
+        _audio.ClearCalls();
+
+        _player.Play();
+
+        Assert.Equal(["open:/music/vid5.m4a", "play"], _audio.Calls);
+        Assert.True(_audio.Playing);
+        Assert.True(_player.Current!.IsPlaying);
+    }
+
+    [Fact]
+    public void PlayAfterEverySongFailedToOpenTriesAgain()
+    {
+        _audio.Broken.Add(Songs[0].LocalPath);
+        _player.PlayQueue([Songs[0]], 0);
+        Assert.False(_player.Current!.IsPlaying);
+        _audio.Broken.Clear(); // e.g. the file is back
+        _audio.ClearCalls();
+
+        _player.TogglePlayPause();
+
+        Assert.Equal(["open:/music/vid1.m4a", "play"], _audio.Calls);
+        Assert.True(_player.Current!.IsPlaying);
+    }
+
+    [Fact]
     public void PlayPauseToggleAndSeek()
     {
         _player.PlayQueue(Songs, 0);
