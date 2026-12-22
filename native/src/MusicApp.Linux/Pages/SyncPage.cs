@@ -40,7 +40,9 @@ public sealed class SyncPage
     private readonly Adw.ActionRow _codeRow = Adw.ActionRow.New();
     private readonly Gtk.Button _showCode = Gtk.Button.NewWithLabel("Show pairing code");
     private readonly Gtk.Box _codeBox = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
-    private readonly Gtk.Picture _qr = Gtk.Picture.New();
+    private readonly Gtk.DrawingArea _qr = Gtk.DrawingArea.New();
+    private readonly SingleFlight _refreshing = new();
+    private (int Side, IReadOnlyList<(int X, int Y, int W, int H)> Runs) _qrRuns;
     private readonly Gtk.Label _link = Gtk.Label.New(null);
     private readonly Gtk.Label _expires = Gtk.Label.New(null);
     private readonly Adw.PreferencesGroup _devicesGroup = Adw.PreferencesGroup.New();
@@ -172,10 +174,21 @@ public sealed class SyncPage
         _codeRow.AddSuffix(_showCode);
         _hostGroup.Add(_codeRow);
 
-        // The code: a crisp QR (whole pixels per module, never scaled) and the link for paste-only devices.
-        _qr.SetCanShrink(false);
+        // The code: a crisp QR (whole pixels per module, drawn as rectangles without antialiasing, so it stays
+        // sharp on a HiDPI screen too) and the link for paste-only devices.
         _qr.SetHalign(Gtk.Align.Center);
-        _qr.SetContentFit(Gtk.ContentFit.ScaleDown);
+        _qr.SetDrawFunc((_, cr, _, _) =>
+        {
+            var (side, runs) = _qrRuns;
+            if (side == 0) return;
+            cr.Antialias = Cairo.Antialias.None;
+            cr.SetSourceRgb(1, 1, 1);
+            cr.Rectangle(0, 0, side, side);
+            cr.Fill();
+            cr.SetSourceRgb(0, 0, 0);
+            foreach (var (x, y, w, h) in runs) cr.Rectangle(x, y, w, h);
+            cr.Fill();
+        });
         Accessibility.SetLabel(_qr, "Pairing QR code");
         _link.SetSelectable(true);
         _link.SetWrap(true);
@@ -323,7 +336,9 @@ public sealed class SyncPage
 
     private void Refresh()
     {
-        if (_status.Host.Running) _ui.Run(() => Task.Run(_sync.RefreshHostAsync), "Could not read the paired devices");
+        // Every 3 s; a slow answer is not asked again before it comes.
+        if (_status.Host.Running)
+            _ui.Run(() => _refreshing.TryStart(() => Task.Run(_sync.RefreshHostAsync)) ?? Task.CompletedTask, "Could not read the paired devices");
         Show(_sync.Status);
     }
 
@@ -418,11 +433,10 @@ public sealed class SyncPage
         if (offer.Token == _shownToken) return;
         _shownToken = offer.Token;
         var scale = SyncUiModel.QrScale(offer.Qr, QrSize);
-        var (side, rgb) = SyncUiModel.QrPixels(offer.Qr, scale, quietZone: 4);
-        using var bytes = GLib.Bytes.New(rgb);
-        var texture = Gdk.MemoryTexture.New(side, side, Gdk.MemoryFormat.R8g8b8, bytes, (UIntPtr)(side * 3));
-        _qr.SetPaintable(texture);
-        _qr.SetSizeRequest(side, side);
+        _qrRuns = SyncUiModel.QrRuns(offer.Qr, scale, quietZone: 4);
+        _qr.SetContentWidth(_qrRuns.Side);
+        _qr.SetContentHeight(_qrRuns.Side);
+        _qr.QueueDraw();
         _link.SetText(offer.Link);
     }
 

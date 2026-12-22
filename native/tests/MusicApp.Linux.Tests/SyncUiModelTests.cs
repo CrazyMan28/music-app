@@ -98,21 +98,26 @@ public sealed class SyncUiModelTests
         Assert.Equal(icon, SyncUiModel.DeviceIcon(new PairedDevice("d", "x", platform, Now, thisComputer)));
 
     [Fact]
-    public void Qr_pixels_are_black_on_white_with_a_quiet_zone()
+    public void The_code_is_drawn_as_whole_rectangles_on_a_white_square()
     {
         var qr = QrCode.Encode("musicapp://pair?x=1");
         const int scale = 4, quiet = 4;
-        var (side, rgb) = SyncUiModel.QrPixels(qr, scale, quiet);
+        var (side, runs) = SyncUiModel.QrRuns(qr, scale, quiet);
         Assert.Equal((qr.Size + 2 * quiet) * scale, side);
-        Assert.Equal(side * side * 3, rgb.Length);
-        byte At(int x, int y) => rgb[(y * side + x) * 3];
-        Assert.Equal(255, At(0, 0));                                   // quiet zone
-        Assert.Equal(255, At(quiet * scale - 1, quiet * scale - 1));   // still quiet zone
-        Assert.Equal(0, At(quiet * scale, quiet * scale));             // the finder pattern's corner is dark
-        Assert.Equal(0, At(quiet * scale + scale - 1, quiet * scale + scale - 1));
-        Assert.Equal(255, At(side - 1, side - 1));
-        // Every module is a solid square: no blur between modules.
-        Assert.All(rgb, b => Assert.True(b is 0 or 255));
+        // Painting the runs gives exactly the modules, each a solid scale×scale square, nothing in the quiet zone.
+        var dark = new bool[side, side];
+        foreach (var (x, y, w, h) in runs)
+        {
+            Assert.Equal(scale, h);
+            Assert.Equal(0, w % scale);
+            for (var i = x; i < x + w; i++)
+            for (var j = y; j < y + h; j++)
+                dark[i, j] = true;
+        }
+        for (var y = 0; y < side; y++)
+        for (var x = 0; x < side; x++)
+            Assert.Equal(qr.IsDark(x / scale - quiet, y / scale - quiet), dark[x, y]);
+        Assert.True(runs.Count < qr.Size * qr.Size / 2); // neighbours in a row are one rectangle
     }
 
     [Fact]

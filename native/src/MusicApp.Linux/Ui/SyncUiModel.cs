@@ -73,25 +73,32 @@ public static class SyncUiModel
             : "computer-symbolic";
 
     /// <summary>
-    /// The code as RGB pixels, black on white, each module a solid <paramref name="scale"/>-pixel square and a
-    /// <paramref name="quietZone"/>-module white border (scanners need it). Shown without filtering, so it stays crisp.
+    /// The code as black rectangles (one per run of dark modules in a row) on a white square of
+    /// <c>Side</c> pixels, every module <paramref name="scale"/> whole pixels, inside a quiet zone of
+    /// <paramref name="quietZone"/> modules. Drawn without antialiasing it is sharp at any screen scale.
     /// </summary>
-    public static (int Side, byte[] Rgb) QrPixels(QrMatrix qr, int scale, int quietZone)
+    public static (int Side, IReadOnlyList<(int X, int Y, int W, int H)> Runs) QrRuns(QrMatrix qr, int scale, int quietZone)
     {
-        var modules = qr.Size + 2 * quietZone;
-        var side = modules * scale;
-        var rgb = new byte[side * side * 3];
-        for (var y = 0; y < side; y++)
-        for (var x = 0; x < side; x++)
+        var side = (qr.Size + 2 * quietZone) * scale;
+        var runs = new List<(int, int, int, int)>();
+        for (var y = 0; y < qr.Size; y++)
         {
-            var value = qr.IsDark(x / scale - quietZone, y / scale - quietZone) ? (byte)0 : (byte)255;
-            var i = (y * side + x) * 3;
-            rgb[i] = rgb[i + 1] = rgb[i + 2] = value;
+            var x = 0;
+            while (x < qr.Size)
+            {
+                if (!qr.IsDark(x, y))
+                {
+                    x++;
+                    continue;
+                }
+                var start = x;
+                while (x < qr.Size && qr.IsDark(x, y)) x++;
+                runs.Add(((start + quietZone) * scale, (y + quietZone) * scale, (x - start) * scale, scale));
+            }
         }
-        return (side, rgb);
+        return (side, runs);
     }
 
-    /// <summary>Whole pixels per module so the code (with a 4-module quiet zone) fits in <paramref name="size"/>.</summary>
     public static int QrScale(QrMatrix qr, int size) => Math.Max(1, size / (qr.Size + 8));
 
     public static string Expires(long expiresAt, long now)
