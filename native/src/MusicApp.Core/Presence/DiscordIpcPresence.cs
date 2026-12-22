@@ -197,9 +197,10 @@ public sealed class DiscordIpcPresence : IDiscordPresence
                 SetStatus(new DiscordStatus(DiscordState.Problem, Message: "Discord answered in a way this app doesn't understand."));
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or TimeoutException)
+        catch (Exception e)
         {
             await ch.DisposeAsync();
+            if (e is OperationCanceledException) throw;
             SetStatus(new DiscordStatus(DiscordState.Problem, Message: "Couldn't talk to Discord. Retrying…"));
         }
     }

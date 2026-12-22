@@ -79,13 +79,28 @@ public sealed class SystemDiscordIpcConnector(OsKind os, Func<string, string?> e
 
     public async Task<Stream?> OpenAsync(CancellationToken ct = default)
     {
+        var pipes = os == OsKind.Windows ? ExistingPipes() : null;
         foreach (var candidate in Candidates())
         {
             ct.ThrowIfCancellationRequested();
+            if (pipes is not null && !pipes.Contains(candidate[(candidate.LastIndexOf('\\') + 1)..])) continue; // don't wait out the timeout on a pipe that isn't there
             var stream = os == OsKind.Windows ? await TryPipeAsync(candidate, ct) : await TrySocketAsync(candidate, ct);
             if (stream is not null) return stream;
         }
         return null;
+    }
+
+    /// <summary>The names of the Discord pipes that exist right now, or null when the pipe folder can't be listed (then every name is tried).</summary>
+    private static HashSet<string>? ExistingPipes()
+    {
+        try
+        {
+            return Directory.GetFiles(@"\\.\pipe\", "discord-ipc-*").Select(p => p[(p.LastIndexOfAny(['\\', '/']) + 1)..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static async Task<Stream?> TryPipeAsync(string path, CancellationToken ct)

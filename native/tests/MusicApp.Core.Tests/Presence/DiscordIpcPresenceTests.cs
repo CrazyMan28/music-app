@@ -265,4 +265,26 @@ public sealed class DiscordIpcPresenceTests : IAsyncDisposable
         await server.ReceiveAsync(buffer);
         Assert.Equal(2, BinaryPrimitives.ReadInt32LittleEndian(buffer.AsSpan(4)));
     }
+
+    private sealed class SilentConnector : IDiscordIpcConnector
+    {
+        public Stream? ServerEnd;
+        public Task<Stream?> OpenAsync(CancellationToken ct = default)
+        {
+            var (client, server) = InMemoryDuplex.CreatePair();
+            ServerEnd = server;
+            return Task.FromResult<Stream?>(client);
+        }
+    }
+
+    [Fact]
+    public async Task CancellingConnectDuringTheHandshakeClosesTheConnection()
+    {
+        var connector = new SilentConnector();
+        await using var p = new DiscordIpcPresence(AppId, connector, 1, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => p.ConnectAsync(cts.Token));
+        await DiscordIpcFrames.ReadAsync(connector.ServerEnd!); // the handshake did arrive
+        Assert.Equal(0, await connector.ServerEnd!.ReadAsync(new byte[1]).AsTask().WaitAsync(Wait)); // then the client hung up
+    }
 }
