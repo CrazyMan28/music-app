@@ -39,7 +39,9 @@ public sealed class FakeAudioOutput : IAudioOutput
     public void Pause() { Record("pause"); Playing = false; }
     public void Seek(TimeSpan position) { Record("seek:" + position.TotalSeconds); Position = position; }
 
-    public void RaiseEnded() { Playing = false; Ended?.Invoke(this, EventArgs.Empty); }
+    /// <summary>The file played to its end. Like GStreamer's playbin after EOS, the output is still "playing":
+    /// a seek would start the sound again unless the controller pauses it.</summary>
+    public void RaiseEnded() => Ended?.Invoke(this, EventArgs.Empty);
     public void RaiseFailed(string message) { Playing = false; Failed?.Invoke(this, message); }
     public bool HasListeners => Ended is not null || Failed is not null;
 

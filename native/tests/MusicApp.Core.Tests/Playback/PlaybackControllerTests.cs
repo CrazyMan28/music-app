@@ -204,6 +204,17 @@ public sealed class PlaybackControllerTests : IDisposable
     }
 
     [Fact]
+    public void TheLastSongEndingWithRepeatOffPausesTheOutputBeforeRewinding()
+    {
+        _player.PlayQueue(Songs, 4);
+        _audio.ClearCalls();
+        _audio.RaiseEnded();
+        Assert.Equal(["pause", "seek:0"], _audio.Calls); // a flushing seek on a playing pipeline restarts the sound
+        Assert.False(_audio.Playing);
+        Assert.False(_player.Current!.IsPlaying);
+    }
+
+    [Fact]
     public void RepeatAllWrapsToTheFirstSong()
     {
         _player.Repeat = RepeatMode.All;

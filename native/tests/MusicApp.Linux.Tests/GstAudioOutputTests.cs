@@ -43,6 +43,22 @@ public sealed class GstAudioOutputTests : IDisposable
     }
 
     [Fact]
+    public async Task After_the_end_a_rewind_stays_silent_until_Play()
+    {
+        using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
+        var ended = new TaskCompletionSource();
+        output.Ended += (_, _) => ended.TrySetResult();
+        output.Open(TestAudio.WriteTone(Path.Combine(_dir, "end.wav"), 0.6));
+        output.Play();
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        output.Seek(TimeSpan.Zero); // what the player does when the last song ends with repeat off
+        await Task.Delay(400);
+
+        Assert.True(output.Position < TimeSpan.FromMilliseconds(100), $"played on to {output.Position}");
+    }
+
+    [Fact]
     public async Task Reports_position_while_playing_and_seeks()
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
