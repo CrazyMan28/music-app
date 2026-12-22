@@ -47,6 +47,8 @@ class AndroidPlaybackManager(
     private var positionTicker: Job? = null
 
     private var queueSongs: List<SongEntity> = emptyList()
+    private val queueLookup = QueueSongs { playlistRepository.allSongsOnce() }
+    private var queueSync: Job? = null
     private val durationsPersisted = mutableSetOf<Long>()
 
     private var pendingPlayRequest: (() -> Unit)? = null
@@ -109,6 +111,7 @@ class AndroidPlaybackManager(
                     )
                 }
                 syncFromController()
+                syncQueueFromController() // the service may already hold items (a headset/car resume)
                 if (pendingPlayRequest == null) restoreLastSession(connected)
                 pendingPlayRequest?.invoke()
                 pendingPlayRequest = null
@@ -221,12 +224,43 @@ class AndroidPlaybackManager(
         scope.launch { playlistRepository.updateSongDuration(songId, durationMs) }
     }
 
+    private fun mediaIds(c: MediaController): List<String> = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+
+    /**
+     * Mirrors the player's items into [queueSongs] and the state. Items this process didn't queue
+     * itself (the service filled the player on a headset or car "resume" of a killed app) are looked
+     * up in the library, so the queue screen, the resume point and Discord's button still work.
+     */
     private fun syncQueueFromController() {
         val c = controller ?: return
+        val ids = mediaIds(c)
         val byId = queueSongs.associateBy { it.id.toString() }
-        val ordered = (0 until c.mediaItemCount).mapNotNull { byId[c.getMediaItemAt(it).mediaId] }
-        queueSongs = ordered
-        _state.value = _state.value.copy(queue = ordered, currentIndex = c.currentMediaItemIndex)
+        if (ids.all { it in byId }) {
+            applyQueue(c, ids.mapNotNull { byId[it] })
+            return
+        }
+        queueSync?.cancel()
+        queueSync = scope.launch {
+            val songs = try {
+                queueLookup.resolve(ids, queueSongs)
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't look up the queued songs", e)
+                return@launch
+            }
+            // A newer change will sync again by itself.
+            if (controller !== c || mediaIds(c) != ids) return@launch
+            applyQueue(c, songs)
+        }
+    }
+
+    private fun applyQueue(c: MediaController, songs: List<SongEntity>) {
+        queueSongs = songs
+        val id = _state.value.songId
+        _state.value = _state.value.copy(
+            queue = songs,
+            currentIndex = c.currentMediaItemIndex,
+            artworkUrl = _state.value.artworkUrl ?: artworkFor(id),
+        )
     }
 
     override fun playSong(songs: List<SongEntity>, startIndex: Int) {

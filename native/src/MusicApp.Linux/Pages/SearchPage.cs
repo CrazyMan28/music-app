@@ -78,6 +78,8 @@ public sealed class SearchPage
 
     public Gtk.Widget Widget => _view;
 
+    public void FocusEntry() => _entry.GrabFocus();
+
     private void StartSearch()
     {
         var query = _entry.GetText().Trim();

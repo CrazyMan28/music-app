@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -25,6 +26,8 @@ private class FakeTransport(var failing: Boolean = false, val signInNeverEnds: B
     val shown = mutableListOf<ListeningActivity>()
     /** How many of the next updates Discord turns down (a rate limit, a dropped request). */
     var rejectSets = 0
+    /** Discord refuses the next update for good (an invalid field): sending it again can't help. */
+    var rejectPermanently = 0
 
     override suspend fun connect(interactive: Boolean) {
         log += "connect(interactive=$interactive)"
@@ -35,10 +38,15 @@ private class FakeTransport(var failing: Boolean = false, val signInNeverEnds: B
 
     override suspend fun setActivity(activity: ListeningActivity) {
         if (failing) error("Discord exploded")
+        if (rejectPermanently > 0) {
+            rejectPermanently--
+            log += "refused:${activity.title}"
+            throw PresenceUpdateRejected("invalid activity", retryable = false)
+        }
         if (rejectSets > 0) {
             rejectSets--
             log += "rejected:${activity.title}"
-            throw IllegalStateException("rate limited")
+            throw PresenceUpdateRejected("rate limited", retryable = true)
         }
         log += "set:${activity.title}:${if (activity.paused) "paused" else "playing"}"
         shown += activity
@@ -228,6 +236,50 @@ class DiscordPresenceControllerTest {
                 listOf("set:Song One:playing", "rejected:Song One", "set:Song One:paused"),
                 rig.transport.log.filter { it.contains("Song One") },
             )
+        }
+    }
+
+    @Test
+    fun whileDiscordRateLimitsThePositionTicksDoNotHammerIt() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            advanceUntilIdle()
+            rig.transport.rejectSets = 100
+            // 30 s of playing: the player ticks its position every 500 ms.
+            for (i in 0 until 60) {
+                rig.clock += 500
+                rig.playback.value = song.copy(positionMs = i * 500L)
+                advanceTimeBy(500)
+            }
+            val attempts = rig.transport.log.count { it == "rejected:Song One" }
+            assertTrue(attempts <= 4, "one try plus a few backed-off retries, not one per tick: $attempts")
+        }
+    }
+
+    @Test
+    fun anUpdateDiscordRefusesForGoodIsNotRetried() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            rig.playback.value = song
+            advanceUntilIdle()
+            rig.transport.rejectPermanently = 1
+            rig.playback.value = song.copy(isPlaying = false, positionMs = 10_000)
+            advanceUntilIdle()
+            rig.playback.value = song.copy(isPlaying = false, positionMs = 10_000, durationMs = 180_001L)
+            advanceUntilIdle()
+            assertEquals(1, rig.transport.log.count { it.startsWith("refused:") || it == "set:Song One:paused" }, rig.transport.log.toString())
+        }
+    }
+
+    @Test
+    fun playingBeforeDiscordConnectsStillCountsAsPlayed() = runTest {
+        Rig(this, enabled = true, linked = false).use { rig ->
+            advanceUntilIdle()
+            rig.playback.value = song // played while Discord isn't connected yet
+            advanceUntilIdle()
+            rig.playback.value = song.copy(isPlaying = false, positionMs = 20_000)
+            advanceUntilIdle()
+            rig.controller.connect()
+            advanceUntilIdle()
+            assertEquals("set:Song One:paused", rig.transport.log.lastOrNull { it.startsWith("set:") }, rig.transport.log.toString())
         }
     }
 
