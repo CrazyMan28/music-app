@@ -131,4 +131,13 @@ class PlaybackResumeTest {
         tracker.stopped()
         assertNull(PlaybackResumeStore(store).load())
     }
+    @Test
+    fun removingEverySongFromTheQueueForgetsIt() {
+        val store = MemoryStore()
+        val tracker = ResumeTracker(PlaybackResumeStore(store))
+        tracker.onState(playing(5_000L))
+        // The user removed the songs one by one until the queue was empty.
+        tracker.onState(PlaybackUiState(connected = true, songId = null, queue = emptyList()))
+        assertNull(PlaybackResumeStore(store).load())
+    }
 }

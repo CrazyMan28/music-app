@@ -87,12 +87,17 @@ class ResumeTracker(private val store: PlaybackResumeStore, private val saveEver
 
     /**
      * Saves when the queue or the current song changes, on pause, and every [saveEveryMs] of playback
-     * (so a killed app loses at most that much). An empty player saves nothing: at launch it is empty
-     * until the saved queue is put back, and only [stopped] means "forget it".
+     * (so a killed app loses at most that much). A player that is empty from the start saves nothing
+     * (at launch it is empty until the saved queue is put back); one emptied later forgets the point.
      */
     fun onState(state: PlaybackUiState) {
-        val songId = state.songId ?: return
-        if (state.queue.isEmpty()) return
+        if (state.songId == null || state.queue.isEmpty()) {
+            // Empty at launch (before the restore) keeps the saved point; emptied after holding a
+            // queue (every song removed) means there is nothing to come back to.
+            if (saved != null && state.queue.isEmpty()) stopped()
+            return
+        }
+        val songId = state.songId
         val ids = state.queue.map { it.id }
         val index = ids.indexOf(songId).takeIf { it >= 0 } ?: state.currentIndex.coerceIn(0, ids.lastIndex)
         val point = ResumePoint(ids, index, state.positionMs.coerceAtLeast(0L))
