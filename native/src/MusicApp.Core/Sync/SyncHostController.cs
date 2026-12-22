@@ -6,7 +6,11 @@ using MusicApp.Core.Sync.Hub;
 namespace MusicApp.Core.Sync;
 
 /// <summary>A one-time pairing code on screen: the link (what a paste-only device needs) and its QR code.</summary>
-public sealed record PairingOffer(string Link, QrMatrix Qr, long ExpiresAt, string Token);
+public sealed record PairingOffer(string Link, QrMatrix Qr, long ExpiresAt, string Token)
+{
+    /// <summary>Without the link and token: either lets a device read the whole library, so neither belongs in a log.</summary>
+    public override string ToString() => $"PairingOffer {{ ExpiresAt = {ExpiresAt}, Link = <redacted>, Token = <redacted> }}";
+}
 
 /// <param name="IsThisComputer">The computer's own client of its hub: it cannot be removed from here.</param>
 public sealed record PairedDevice(string Id, string Name, string Platform, long LastSeenAt, bool IsThisComputer);

@@ -44,6 +44,18 @@ public sealed record SyncStatus
 
     /// <summary>The pairing link on screen (draw it with <see cref="QrCode.Encode"/>, or use <see cref="PairingOffer.Qr"/>); null when none.</summary>
     public string? PairingQrPayload => Host.Offer?.Link;
+
+    /// <summary>Everything but the pairing link, which must not reach a log.</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"Available = {Available}, UnavailableReason = {UnavailableReason}, Hub = {Hub}, Running = {Running}, Phase = {Phase}, ")
+            .Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"LastSuccessAt = {LastSuccessAt}, LastOutcome = {LastOutcome}, WaitingForAudio = {WaitingForAudio}, ClockSkewMs = {ClockSkewMs}, ")
+            .Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"AutoSync = {AutoSync}, Host = {Host}, PairingQrPayload = {(PairingQrPayload == null ? "" : "<redacted>")}");
+        return true;
+    }
 }
 
 /// <summary>Sync with the user's phone and other computers (the old PC app's sync screen and hosting, same hubs and data).</summary>
