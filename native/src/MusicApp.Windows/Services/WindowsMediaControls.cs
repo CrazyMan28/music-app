@@ -16,6 +16,7 @@ internal sealed class WindowsMediaControls : ISystemMediaControls
     private readonly object _gate = new();
     private long? _shownSongId;
     private DateTime _lastTimelineUpdate = DateTime.MinValue;
+    private int _disposed;
 
     public WindowsMediaControls(MediaPlayer player)
     {
@@ -103,18 +104,21 @@ internal sealed class WindowsMediaControls : ISystemMediaControls
         if (button is { } pressed) ButtonPressed?.Invoke(this, pressed);
     }
 
+    /// <summary>Never throws: CoreServices disposes this before the downloads and the library.</summary>
     public void Dispose()
     {
-        _smtc.ButtonPressed -= OnButtonPressed;
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         try
         {
+            _smtc.ButtonPressed -= OnButtonPressed;
             _smtc.DisplayUpdater.ClearAll();
             _smtc.DisplayUpdater.Update();
             _smtc.IsEnabled = false;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // The player may already be gone at shutdown.
+            // The player (and with it the SMTC) may already be gone at shutdown.
+            CrashLog.Info($"Media controls already gone at shutdown: {ex.Message}");
         }
     }
 }

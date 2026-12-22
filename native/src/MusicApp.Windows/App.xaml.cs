@@ -19,6 +19,7 @@ public sealed partial class App : Application
     private WindowsMediaControls? _mediaControls;
     private OtherAppAudioWatcher? _otherAppWatcher;
     private ThemeManager? _theme;
+    private UiWatchdog? _watchdog;
     private int _shuttingDown;
 
     public App()
@@ -30,14 +31,27 @@ public sealed partial class App : Application
             // Keep running: a failed click must not lose the user's music session.
             e.Handled = true;
         };
+        // XAML problems that don't throw (a missing resource, a broken binding) would otherwise leave a blank
+        // screen and nothing in the log.
+        try
+        {
+            DebugSettings.XamlResourceReferenceFailed += (_, e) => CrashLog.Info($"XAML resource reference failed: {e.Message}");
+            DebugSettings.BindingFailed += (_, e) => CrashLog.Info($"XAML binding failed: {e.Message}");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Error("Could not watch for XAML failures", ex);
+        }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var dispatcher = DispatcherQueue.GetForCurrentThread();
+        _watchdog = new UiWatchdog(dispatcher);
         _window = new MainWindow();
         _window.CloseRequested += OnCloseRequested;
         _window.Activate();
+        CrashLog.Info("Window shown");
 
         // A second launch of MusicApp (Start menu, desktop shortcut) lands here: show this window.
         AppInstance.GetCurrent().Activated += (_, _) => dispatcher.TryEnqueue(() => _window?.BringToFront());
@@ -51,13 +65,21 @@ public sealed partial class App : Application
         try
         {
             var paths = AppEnvironment.Paths;
+            // Setup moves the data folder aside while it removes the old PC app; if it never moved it back,
+            // bring the library back before the engine opens (or creates) an empty one.
+            await Task.Run(() => KeptDataFolderRecovery.RestoreIfNeeded(paths.DataDirectory, CrashLog.Info));
+
+            CrashLog.Info("Starting audio output and media controls");
             _audio = new WindowsAudioOutput();
             _mediaControls = new WindowsMediaControls(_audio.MediaPlayer);
             var audio = _audio;
             var mediaControls = _mediaControls;
             _services = await Task.Run(() => CoreServices.CreateAsync(paths, audio, mediaControls, ct: CancellationToken.None));
             var services = _services;
-            CrashLog.Info($"Library opened: {services.StartupReport.SongCount} songs, {services.StartupReport.RecoveredSongs} recovered, backup {services.StartupReport.BackupFile ?? "none"}");
+            CrashLog.Info($"Library opened: {services.StartupReport.SongCount} songs, {services.StartupReport.RecoveredSongs} recovered, backup {services.StartupReport.BackupFile ?? "none"}" +
+                (services.StartupReport.Problem is { } problem ? $", problem: {problem}" : ""));
+
+            CrashLog.Info($"Back on the UI thread: {dispatcher.HasThreadAccess}");
 
             var ui = new DispatcherQueueUiDispatcher(dispatcher);
             var shell = new WindowsShell();
@@ -68,8 +90,11 @@ public sealed partial class App : Application
                 new SettingsViewModel(services.Settings, services.Discord, services.Paths, shell, ui, AppEnvironment.Version),
                 new PlayerViewModel(services.Player, services.Library, ui));
 
+            CrashLog.Info("View models created");
+
             _theme = new ThemeManager(window, services.Settings, ui);
             window.Attach(viewModels);
+            CrashLog.Info("Window attached to the view models");
 
             // Loads run off the UI thread; the screens fill in as each finishes.
             _ = viewModels.Library.LoadAsync();
@@ -78,11 +103,19 @@ public sealed partial class App : Application
 
             _otherAppWatcher = new OtherAppAudioWatcher(services.Player, services.Settings);
             _otherAppWatcher.Start();
+            CrashLog.Info("Startup finished");
         }
         catch (Exception ex)
         {
             CrashLog.Error("MusicApp could not start", ex);
-            window.ShowStartupError(ex, CrashLog.FilePath);
+            try
+            {
+                window.ShowStartupError(ex, CrashLog.FilePath);
+            }
+            catch (Exception shown)
+            {
+                CrashLog.Error("Could not show the startup error", shown);
+            }
         }
     }
 
@@ -92,7 +125,9 @@ public sealed partial class App : Application
         if (Interlocked.Exchange(ref _shuttingDown, 1) == 1) return;
         try
         {
+            CrashLog.Info("Closing");
             _window?.AppWindow.Hide();
+            _watchdog?.Dispose();
             _otherAppWatcher?.Dispose();
             _theme?.Dispose();
             if (_services is { } services)

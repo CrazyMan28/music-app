@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using FlaUI.Core.Definitions;
 
 namespace MusicApp.Windows.UiTests;
@@ -7,8 +9,17 @@ namespace MusicApp.Windows.UiTests;
 [Collection(AppCollection.Name)]
 public sealed class MainWindowTests(AppSession app)
 {
-    /// <summary>The owner's complaint: every menu switch took about a second. Each must feel instant.</summary>
+    /// <summary>
+    /// The owner's complaint: every menu switch took about a second. The app logs how long each switch took
+    /// until the new screen is laid out ("Switched to SettingsPage in 12 ms"); that must feel instant.
+    /// </summary>
     private static readonly TimeSpan MaxSwitchTime = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// The same switch seen from outside: click, then UI Automation finds the new screen's heading. That
+    /// includes cross-process tree searches and polling, so it only catches gross regressions.
+    /// </summary>
+    private static readonly TimeSpan MaxObservedSwitchTime = TimeSpan.FromMilliseconds(1000);
 
     private static void OnWindowsOnly() => Skip.IfNot(OperatingSystem.IsWindows(), "UI tests drive the Windows app");
 
@@ -63,19 +74,47 @@ public sealed class MainWindowTests(AppSession app)
     {
         OnWindowsOnly();
         app.Navigate("NavLibrary");
-        app.WaitFor("LibraryPage", AppSession.StartupTimeout);
+        app.WaitFor(app.ContentRoot, "LibraryPage", AppSession.StartupTimeout);
         // Let the app finish building the other screens in the background, as a user would before clicking.
         Thread.Sleep(2000);
 
-        var timings = new List<string>();
+        var observed = new List<string>();
+        var logged = new List<string>();
         foreach (var (item, page) in new[] { ("NavSettings", "SettingsPage"), ("NavSearch", "SearchPage"), ("NavLibrary", "LibraryPage") })
         {
+            var logLinesBefore = app.ReadAppLog().Count;
             var clock = Stopwatch.StartNew();
             app.Navigate(item);
-            app.WaitFor(page, TimeSpan.FromSeconds(5));
+            app.WaitFor(app.ContentRoot, page, TimeSpan.FromSeconds(5));
             clock.Stop();
-            timings.Add($"{page}: {clock.ElapsedMilliseconds} ms");
-            Assert.True(clock.Elapsed < MaxSwitchTime, $"Switching to {page} took {clock.ElapsedMilliseconds} ms (limit {MaxSwitchTime.TotalMilliseconds} ms). {string.Join(", ", timings)}");
+            observed.Add($"{page}: {clock.ElapsedMilliseconds} ms");
+
+            var appTime = WaitForLoggedSwitch(page, logLinesBefore);
+            logged.Add($"{page}: {appTime.TotalMilliseconds:0} ms");
+            Console.WriteLine($"Switch to {page}: app {appTime.TotalMilliseconds:0} ms, seen by UI Automation {clock.ElapsedMilliseconds} ms");
+
+            Assert.True(appTime < MaxSwitchTime,
+                $"The app took {appTime.TotalMilliseconds:0} ms to switch to {page} (limit {MaxSwitchTime.TotalMilliseconds} ms). App: {string.Join(", ", logged)}");
+            Assert.True(clock.Elapsed < MaxObservedSwitchTime,
+                $"Switching to {page} took {clock.ElapsedMilliseconds} ms as seen by UI Automation (limit {MaxObservedSwitchTime.TotalMilliseconds} ms). " +
+                $"Observed: {string.Join(", ", observed)}. App: {string.Join(", ", logged)}");
         }
+    }
+
+    /// <summary>The app's own "Switched to &lt;page&gt; in &lt;n&gt; ms" line written after <paramref name="skipLines"/>.</summary>
+    private TimeSpan WaitForLoggedSwitch(string page, int skipLines)
+    {
+        var pattern = new Regex($@"Switched to {Regex.Escape(page)} in (\d+) ms");
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            foreach (var line in app.ReadAppLog().Skip(skipLines))
+            {
+                var match = pattern.Match(line);
+                if (match.Success) return TimeSpan.FromMilliseconds(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
+            }
+            Thread.Sleep(50);
+        }
+        throw new TimeoutException($"The app did not log its switch to {page} within 5 s.{Environment.NewLine}{app.SaveDiagnostics($"no-switch-log-{page}")}");
     }
 }

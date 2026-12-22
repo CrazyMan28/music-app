@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
@@ -45,6 +47,15 @@ public sealed partial class MainWindow : Window
             e.Cancel = true;
             CloseRequested?.Invoke(this, EventArgs.Empty);
         };
+
+        ContentFrame.NavigationFailed += (_, e) =>
+        {
+            // A page that can't load (XAML or resource error) must not leave an empty window with no trace.
+            e.Handled = true;
+            CrashLog.Error($"Could not open {e.SourcePageType?.Name}", e.Exception);
+            ShowStartupError(e.Exception, CrashLog.FilePath);
+        };
+        ContentFrame.Navigated += (_, e) => CrashLog.Info($"Showing {e.SourcePageType?.Name} ({e.NavigationMode})");
 
         NavView.SelectedItem = LibraryItem;
     }
@@ -96,18 +107,45 @@ public sealed partial class MainWindow : Window
         _currentTag = tag;
         if (_viewModels is null || !PageTypes.TryGetValue(tag, out var pageType)) return;
         if (ContentFrame.CurrentSourcePageType == pageType) return;
-        ContentFrame.Navigate(pageType, _viewModels, new SuppressNavigationTransitionInfo());
+        var clock = Stopwatch.StartNew();
+        if (!NavigateFrame(pageType)) return;
+        // The switch is done once the new screen has been laid out and is about to be drawn. UI tests read
+        // this line from the log ("Switched to <page> in <n> ms") to check switching stays instant.
+        void OnRendering(object? sender, object e)
+        {
+            CompositionTarget.Rendering -= OnRendering;
+            CrashLog.Info(string.Create(CultureInfo.InvariantCulture, $"Switched to {pageType.Name} in {clock.Elapsed.TotalMilliseconds:0} ms"));
+        }
+        CompositionTarget.Rendering += OnRendering;
+    }
+
+    private bool NavigateFrame(Type pageType)
+    {
+        try
+        {
+            var shown = ContentFrame.Navigate(pageType, _viewModels, new SuppressNavigationTransitionInfo());
+            if (!shown) CrashLog.Info($"Navigation to {pageType.Name} did not happen (Frame.Navigate returned false)");
+            return shown;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Error($"Could not open {pageType.Name}", ex);
+            ShowStartupError(ex, CrashLog.FilePath);
+            return false;
+        }
     }
 
     private void WarmUpPages()
     {
         if (_viewModels is null) return;
+        var clock = Stopwatch.StartNew();
         var current = ContentFrame.CurrentSourcePageType;
         foreach (var pageType in PageTypes.Values)
         {
-            if (pageType != current) ContentFrame.Navigate(pageType, _viewModels, new SuppressNavigationTransitionInfo());
+            if (pageType != current) NavigateFrame(pageType);
         }
-        if (current is not null) ContentFrame.Navigate(current, _viewModels, new SuppressNavigationTransitionInfo());
+        if (current is not null) NavigateFrame(current);
+        CrashLog.Info(string.Create(CultureInfo.InvariantCulture, $"Screens built in {clock.Elapsed.TotalMilliseconds:0} ms"));
     }
 
     private void OnPaneToggleRequested(TitleBar sender, object args) => NavView.IsPaneOpen = !NavView.IsPaneOpen;

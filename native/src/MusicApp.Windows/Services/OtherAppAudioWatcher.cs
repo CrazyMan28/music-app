@@ -137,16 +137,23 @@ internal sealed class OtherAppAudioWatcher : IDisposable
         return name;
     }
 
+    /// <summary>Never throws.</summary>
     public void Dispose()
     {
-        _stop.Cancel();
         try
         {
+            _stop.Cancel();
             _loop?.Wait(TimeSpan.FromSeconds(2));
         }
-        catch (AggregateException)
+        catch (Exception ex) when (ex is AggregateException or ObjectDisposedException)
         {
         }
-        _stop.Dispose();
+        try
+        {
+            _stop.Dispose();
+        }
+        catch (Exception)
+        {
+        }
     }
 }

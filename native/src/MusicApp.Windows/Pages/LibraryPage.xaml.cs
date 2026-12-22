@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using MusicApp.Presentation;
 using MusicApp.WinUI.Helpers;
+using MusicApp.WinUI.Services;
 using Windows.System;
 
 namespace MusicApp.WinUI.Pages;
@@ -12,7 +13,11 @@ namespace MusicApp.WinUI.Pages;
 /// <summary>Every downloaded song. Double-click or Enter plays; right-click for the rest.</summary>
 public sealed partial class LibraryPage : Page
 {
-    public LibraryPage() => InitializeComponent();
+    public LibraryPage()
+    {
+        InitializeComponent();
+        CrashLog.Info("LibraryPage created");
+    }
 
     public LibraryViewModel ViewModel { get; private set; } = null!;
 

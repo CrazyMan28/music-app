@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using MusicApp.Presentation;
 using MusicApp.WinUI.Helpers;
+using MusicApp.WinUI.Services;
 using Windows.System;
 
 namespace MusicApp.WinUI.Pages;
@@ -15,7 +16,11 @@ public sealed partial class PlaylistsPage : Page
     private ViewModels? _all;
     private bool _syncingSelection;
 
-    public PlaylistsPage() => InitializeComponent();
+    public PlaylistsPage()
+    {
+        InitializeComponent();
+        CrashLog.Info("PlaylistsPage created");
+    }
 
     public PlaylistsViewModel ViewModel { get; private set; } = null!;
 
