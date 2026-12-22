@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Screen logic shared by the native PC apps: view models for Library, Search, Playlists, Settings and
+    the player bar. No UI toolkit here (no WinUI, no GTK), so it is unit-tested on Linux; the apps only
+    bind to it and supply IUiDispatcher and IPlatformShell.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MusicApp.Presentation</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MusicApp.Core\MusicApp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MusicApp.Presentation.Tests" />
+  </ItemGroup>
+
+</Project>

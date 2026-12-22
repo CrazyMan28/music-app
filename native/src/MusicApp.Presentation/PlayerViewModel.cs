@@ -1,0 +1,193 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MusicApp.Core.Library;
+using MusicApp.Core.Playback;
+
+namespace MusicApp.Presentation;
+
+/// <summary>
+/// The player bar at the bottom of every screen. Follows <see cref="IPlaybackController.Changed"/>;
+/// the view calls <see cref="Tick"/> a few times a second to move the position.
+/// </summary>
+public sealed partial class PlayerViewModel : ObservableObject
+{
+    private readonly IPlaybackController _player;
+    private readonly ILibraryStore _library;
+    private readonly IUiDispatcher _ui;
+    private long? _songId;
+    private bool _syncing;
+
+    public PlayerViewModel(IPlaybackController player, ILibraryStore library, IUiDispatcher ui)
+    {
+        _player = player;
+        _library = library;
+        _ui = ui;
+        _player.Changed += (_, _) => _ui.Post(Refresh);
+        // A heart toggled on the Library screen must show here too.
+        _library.Changed += (_, _) => _ui.Post(() => { if (_songId is { } id) PendingLikeLookup = LookUpLikeAsync(id); });
+        Refresh();
+    }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ToggleLikeCommand))]
+    public partial bool HasSong { get; private set; }
+
+    [ObservableProperty]
+    public partial string Title { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string Artist { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string? ArtworkUrl { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayPauseLabel))]
+    public partial bool IsPlaying { get; private set; }
+
+    public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PositionText))]
+    public partial double PositionSeconds { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DurationText))]
+    public partial double DurationSeconds { get; private set; }
+
+    public string PositionText => Format.Duration(TimeSpan.FromSeconds(PositionSeconds));
+    public string DurationText => Format.Duration(TimeSpan.FromSeconds(DurationSeconds));
+
+    /// <summary>True while the user drags the seek slider, so playback doesn't fight the thumb.</summary>
+    public bool IsSeeking { get; private set; }
+
+    [ObservableProperty]
+    public partial bool Shuffle { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RepeatLabel))]
+    public partial RepeatMode Repeat { get; private set; }
+
+    public string RepeatLabel => Repeat switch
+    {
+        RepeatMode.All => "Repeat: all",
+        RepeatMode.One => "Repeat: one song",
+        _ => "Repeat: off",
+    };
+
+    /// <summary>0..100.</summary>
+    [ObservableProperty]
+    public partial double Volume { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLiked { get; private set; }
+
+    public Task PendingLikeLookup { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Re-reads everything from the player.</summary>
+    public void Refresh()
+    {
+        _syncing = true;
+        try
+        {
+            var now = _player.Current;
+            HasSong = now is not null;
+            Title = now?.Song.Title ?? "";
+            Artist = now?.Song.Artist ?? "";
+            ArtworkUrl = now?.Song.ThumbnailUrl;
+            IsPlaying = now?.IsPlaying ?? false;
+            DurationSeconds = Math.Max(0, (now?.Duration ?? TimeSpan.Zero).TotalSeconds);
+            if (!IsSeeking) PositionSeconds = Clamp((now?.Position ?? TimeSpan.Zero).TotalSeconds);
+            Shuffle = _player.Shuffle;
+            Repeat = _player.Repeat;
+            Volume = Math.Round(Math.Clamp(_player.Volume, 0, 1) * 100);
+
+            var songId = now?.Song.Id;
+            if (songId != _songId)
+            {
+                _songId = songId;
+                IsLiked = false;
+                if (songId is { } id) PendingLikeLookup = LookUpLikeAsync(id);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    /// <summary>Moves the position (called by a UI timer).</summary>
+    public void Tick()
+    {
+        var now = _player.Current;
+        if (now is null) return;
+        IsPlaying = now.IsPlaying;
+        if (now.Duration.TotalSeconds > 0) DurationSeconds = now.Duration.TotalSeconds;
+        if (!IsSeeking) PositionSeconds = Clamp(now.Position.TotalSeconds);
+    }
+
+    public void BeginSeek() => IsSeeking = true;
+
+    public void EndSeek(double seconds)
+    {
+        IsSeeking = false;
+        SeekTo(seconds);
+    }
+
+    /// <summary>A click on the slider track or an arrow key: seek at once.</summary>
+    public void SeekTo(double seconds)
+    {
+        if (!HasSong) return;
+        seconds = Clamp(seconds);
+        _player.Seek(TimeSpan.FromSeconds(seconds));
+        PositionSeconds = seconds;
+    }
+
+    [RelayCommand]
+    private void PlayPause() => _player.TogglePlayPause();
+
+    [RelayCommand]
+    private void Next() => _player.Next();
+
+    [RelayCommand]
+    private void Previous() => _player.Previous();
+
+    [RelayCommand]
+    private void CycleRepeat()
+    {
+        _player.Repeat = Repeat switch
+        {
+            RepeatMode.Off => RepeatMode.All,
+            RepeatMode.All => RepeatMode.One,
+            _ => RepeatMode.Off,
+        };
+        Repeat = _player.Repeat;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSong))]
+    public async Task ToggleLikeAsync()
+    {
+        if (_songId is not { } id) return;
+        var liked = await Task.Run(() => _library.ToggleLikeAsync(id)).ConfigureAwait(false);
+        _ui.Post(() => { if (_songId == id) IsLiked = liked; });
+    }
+
+    partial void OnShuffleChanged(bool value)
+    {
+        if (!_syncing) _player.Shuffle = value;
+    }
+
+    partial void OnVolumeChanged(double value)
+    {
+        if (!_syncing) _player.Volume = Math.Clamp(value, 0, 100) / 100;
+    }
+
+    private async Task LookUpLikeAsync(long id)
+    {
+        var liked = await Task.Run(() => _library.IsLikedAsync(id)).ConfigureAwait(false);
+        _ui.Post(() => { if (_songId == id) IsLiked = liked; });
+    }
+
+    private double Clamp(double seconds) =>
+        DurationSeconds > 0 ? Math.Clamp(seconds, 0, DurationSeconds) : Math.Max(0, seconds);
+}
