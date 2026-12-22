@@ -123,6 +123,8 @@ public sealed class CoreServices : IAsyncDisposable
         });
         // Chats and labels are written through their own connection: their changes are worth a sync too.
         ai.Chats.Changed += (_, _) => sync.NotifyLocalChange();
+        // ...and chats sync writes are news to the chat screen, which listens to the chat store.
+        sync.ChatsArrived += (_, _) => ai.Chats.NotifyChangedElsewhere();
 
         return new CoreServices
         {

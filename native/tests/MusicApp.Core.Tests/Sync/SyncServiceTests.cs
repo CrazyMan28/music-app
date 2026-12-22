@@ -104,8 +104,10 @@ public sealed class SyncServiceTests : IAsyncDisposable
         var paired = await client.Sync.PairAsync("  " + link + "\n");
         Assert.IsType<PairResult.Success>(paired);
         Assert.Equal(new SyncHubInfo("PC A", HubKind.Pc, IsThisComputer: false), client.Sync.Status.Hub);
+        // Pairing starts a pass of its own in the background; this one waits for it and runs after it, so
+        // which of the two downloaded the audio is down to timing. What counts is that it has arrived.
         var outcome = Assert.IsType<SyncOutcome.Success>(await client.Sync.SyncNowAsync());
-        Assert.Equal(1, outcome.Summary.AudioDownloaded);
+        Assert.Equal(0, outcome.Summary.WaitingForAudio);
 
         var song = Assert.Single(await client.Library.GetSongsAsync());
         Assert.Equal("Hosted song", song.Title);
@@ -217,5 +219,24 @@ public sealed class SyncServiceTests : IAsyncDisposable
         listener.Start();
         listener.Stop();
         Assert.True(core.Settings.Current.SyncHostEnabled);
+    }
+    [Fact]
+    public async Task Chats_that_arrive_by_sync_tell_the_chat_screen()
+    {
+        var host = await CoreAsync("host", Options("PC A"));
+        var session = await host.Chats.CreateSessionAsync("Road trip ideas");
+        await host.Chats.AppendMessageAsync(session, "user", "Something upbeat");
+        await host.Sync.SetHostingAsync(true);
+        Assert.IsType<SyncOutcome.Success>(await host.Sync.SyncNowAsync());
+        await host.Sync.ShowPairingCodeAsync();
+
+        var client = await CoreAsync("client", Options("PC B"));
+        var told = new TaskCompletionSource();
+        client.Chats.Changed += (_, _) => told.TrySetResult();
+        Assert.IsType<PairResult.Success>(await client.Sync.PairAsync(host.Sync.Status.PairingQrPayload!));
+        Assert.IsType<SyncOutcome.Success>(await client.Sync.SyncNowAsync());
+
+        Assert.Equal(["Road trip ideas"], (await client.Chats.GetSessionsAsync()).Select(c => c.Title));
+        Assert.Same(told.Task, await Task.WhenAny(told.Task, Task.Delay(TimeSpan.FromSeconds(5))));
     }
 }

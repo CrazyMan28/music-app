@@ -35,6 +35,9 @@ internal sealed class RecordApplier(
     /// <summary>True once anything was written, so the caller can tell the screens once.</summary>
     public bool Wrote { get; set; }
 
+    /// <summary>Set when a chat or message was written or removed (the chat store's own event does not see those writes).</summary>
+    public bool WroteChats { get; set; }
+
     public async Task<ApplyResult> ApplyAsync(string type, string key, JsonObject fields, Func<string, SongAudio, Task<FileInfo?>> fetchAudio, CancellationToken ct)
     {
         Step outcome;
@@ -63,6 +66,7 @@ internal sealed class RecordApplier(
         {
             case Step.Done:
                 Wrote = true;
+                if (type is RecordTypes.ChatSession or RecordTypes.ChatMessage) WroteChats = true;
                 var row = await library.SyncReadAsync(a => mapper.ReadOne(a, new RecordId(type, key)), ct).ConfigureAwait(false);
                 return new ApplyResult.Applied(row?.Fingerprint ?? "");
             case Step.Wait:
@@ -116,6 +120,7 @@ internal sealed class RecordApplier(
                     return true;
                 }, raiseChanged: false, ct).ConfigureAwait(false);
                 Wrote = true;
+                if (type is RecordTypes.ChatSession or RecordTypes.ChatMessage) WroteChats = true;
                 break;
         }
     }

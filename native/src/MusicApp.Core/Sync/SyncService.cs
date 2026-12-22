@@ -44,6 +44,18 @@ public sealed record SyncStatus
 
     /// <summary>The pairing link on screen (draw it with <see cref="QrCode.Encode"/>, or use <see cref="PairingOffer.Qr"/>); null when none.</summary>
     public string? PairingQrPayload => Host.Offer?.Link;
+
+    /// <summary>Everything but the pairing link, which must not reach a log.</summary>
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"Available = {Available}, UnavailableReason = {UnavailableReason}, Hub = {Hub}, Running = {Running}, Phase = {Phase}, ")
+            .Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"LastSuccessAt = {LastSuccessAt}, LastOutcome = {LastOutcome}, WaitingForAudio = {WaitingForAudio}, ClockSkewMs = {ClockSkewMs}, ")
+            .Append(System.Globalization.CultureInfo.InvariantCulture,
+            $"AutoSync = {AutoSync}, Host = {Host}, PairingQrPayload = {(PairingQrPayload == null ? "" : "<redacted>")}");
+        return true;
+    }
 }
 
 /// <summary>Sync with the user's phone and other computers (the old PC app's sync screen and hosting, same hubs and data).</summary>
@@ -63,7 +75,7 @@ public interface ISyncService
     /// <summary>Starts a pass soon, whatever the auto-sync setting or back-off. Returns at once.</summary>
     void SyncNow();
 
-    /// <summary>Runs one pass now and returns how it went.</summary>
+    /// <summary>Runs one pass now and returns how it went. A pass already running (after pairing, a change or the timer) finishes first; the summary counts only this pass.</summary>
     Task<SyncOutcome> SyncNowAsync(CancellationToken ct = default);
 
     void SetAutoSync(bool enabled);
@@ -158,6 +170,13 @@ public sealed class SyncService : ISyncService, IAsyncDisposable
         _coordinator.Start();
         // Hosting the user left on comes back; opening the hub reads files, so not on the caller's thread.
         _started = Task.Run(_host.StartIfEnabledAsync);
+    }
+
+    /// <summary>Chats or messages from other devices were written (or removed); the chat store does not see those writes.</summary>
+    internal event EventHandler? ChatsArrived
+    {
+        add { if (_engine != null) _engine.ChatsArrived += value; }
+        remove { if (_engine != null) _engine.ChatsArrived -= value; }
     }
 
     internal static SyncService Create(SqliteLibraryStore library, AppPaths paths, ISettingsStore settings, ISecretStore secrets, SyncServiceOptions? options = null) =>

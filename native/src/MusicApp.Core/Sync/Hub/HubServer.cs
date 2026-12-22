@@ -8,6 +8,36 @@ using System.Text.Json;
 
 namespace MusicApp.Core.Sync.Hub;
 
+/// <summary>How long and how many: what keeps one device on the network from locking the others out.</summary>
+internal sealed record HubServerLimits
+{
+    /// <summary>Connections that finished their TLS handshake and are being served.</summary>
+    public int MaxConnections { get; init; } = 64;
+
+    /// <summary>Connections one address may hold, handshaking or served (this computer's own client on 127.0.0.1 is exempt).</summary>
+    public int MaxPerAddress { get; init; } = 16;
+
+    /// <summary>Connections still in their TLS handshake, from everyone.</summary>
+    public int MaxHandshakes { get; init; } = 128;
+
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>A request's head, and a kept-alive connection's wait for the next one.</summary>
+    public TimeSpan HeadDeadline { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>The whole body of a small request (pairing), however steadily it trickles.</summary>
+    public TimeSpan SmallBodyDeadline { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The whole body of a push (at most 5 MB).</summary>
+    public TimeSpan ChangesBodyDeadline { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>Longest silence within an audio upload (large: no overall deadline, but it must keep moving).</summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long stopping waits for requests in flight (an upload being moved into place).</summary>
+    public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(30);
+}
+
 /// <summary>
 /// The hub's HTTPS API (HubServer.kt), served over TLS 1.2/1.3 with the hub's own certificate and
 /// HTTP/1.1 only: <c>/v1/info</c>, <c>/v1/pair</c>, <c>/v1/changes</c>, <c>/v1/blobs/{name}</c> and
@@ -19,9 +49,6 @@ public sealed class HubServer : IDisposable
     private const string ShaHeader = "X-Content-SHA256";
     private const long MaxSmallBody = 16L * 1024;
     private const int CopyBuffer = 64 * 1024;
-    private const int MaxConnections = 64;
-    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(60);
     private const long MaxDrainBytes = 16L * 1024 * 1024;
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(10);
 
@@ -34,7 +61,10 @@ public sealed class HubServer : IDisposable
     private readonly string _bindHost;
     private readonly Func<long> _now;
     private readonly FailureRateLimiter _pairingLimiter;
-    private readonly SemaphoreSlim _connections = new(MaxConnections, MaxConnections);
+    private readonly HubServerLimits _limits;
+    private readonly SemaphoreSlim _connections;
+    private readonly SemaphoreSlim _handshakes;
+    private readonly Dictionary<string, int> _perAddress = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _stopping;
@@ -43,7 +73,16 @@ public sealed class HubServer : IDisposable
 
     public HubServer(HubStore store, BlobStore blobs, HubIdentity identity, string kind, Func<string> name, int port,
         string bindHost = "0.0.0.0", Func<long>? now = null, FailureRateLimiter? pairingLimiter = null)
+        : this(store, blobs, identity, kind, name, port, bindHost, now, pairingLimiter, null)
     {
+    }
+
+    internal HubServer(HubStore store, BlobStore blobs, HubIdentity identity, string kind, Func<string> name, int port,
+        string bindHost, Func<long>? now, FailureRateLimiter? pairingLimiter, HubServerLimits? limits)
+    {
+        _limits = limits ?? new HubServerLimits();
+        _connections = new SemaphoreSlim(_limits.MaxConnections, _limits.MaxConnections);
+        _handshakes = new SemaphoreSlim(_limits.MaxHandshakes, _limits.MaxHandshakes);
         _store = store;
         _blobs = blobs;
         _identity = identity;
@@ -54,6 +93,12 @@ public sealed class HubServer : IDisposable
         _now = now ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         _pairingLimiter = pairingLimiter ?? new FailureRateLimiter(now: _now);
     }
+
+    /// <summary>Reclaim a song's audio when its delete is accepted (a relay); off where the audio store is someone's library.</summary>
+    internal bool DeleteBlobsOfDeletedSongs { get; init; } = true;
+
+    /// <summary>Runs an upload's final move into the audio store; null runs it directly.</summary>
+    internal Func<string, Func<PutResult>, Task<PutResult>>? CommitBlob { get; init; }
 
     /// <summary>The port actually bound (differs from the requested one when that was 0).</summary>
     public int BoundPort => ((IPEndPoint)(_listener ?? throw new InvalidOperationException("The hub is not running")).LocalEndpoint).Port;
@@ -93,14 +138,24 @@ public sealed class HubServer : IDisposable
             loop = _acceptLoop;
             live = [.. _live];
         }
-        try { Task.WaitAll([.. live, loop!], TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
-        _stopping.Dispose();
+        // Requests in flight see the cancellation and end; one still writing (an upload waiting for the
+        // library) finishes first, so nothing it uses is closed under it.
+        bool finished;
+        try { finished = Task.WaitAll([.. live, loop!], _limits.ShutdownTimeout); }
+        catch (AggregateException) { finished = true; } // every task ended; their failures are observed here
+        Drained = finished;
+        if (finished) _stopping.Dispose();
     }
+
+    /// <summary>False when <see cref="Stop"/> gave up waiting for a request: what it uses is then left open rather than closed under it.</summary>
+    internal bool Drained { get; private set; } = true;
 
     public void Dispose()
     {
         Stop();
+        if (!Drained) return;
         _connections.Dispose();
+        _handshakes.Dispose();
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken stop)
@@ -117,25 +172,58 @@ public sealed class HubServer : IDisposable
                 if (stop.IsCancellationRequested) return;
                 continue;
             }
-            if (!_connections.Wait(0))
+            var remote = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "unknown";
+            // One address gets a share, whether its connections are handshaking or being served, so a single
+            // device cannot fill every slot; and a handshake that never finishes costs only a handshake slot.
+            if (!EnterAddress(remote))
             {
-                client.Dispose(); // too many at once; the client retries later
+                client.Dispose();
                 continue;
             }
-            var task = Task.Run(() => ServeConnectionAsync(client, stop), CancellationToken.None);
+            if (!_handshakes.Wait(0))
+            {
+                LeaveAddress(remote);
+                client.Dispose();
+                continue;
+            }
+            var task = Task.Run(() => ServeConnectionAsync(client, remote, stop), CancellationToken.None);
             lock (_lock) _live.Add(task);
             _ = task.ContinueWith(t =>
             {
                 lock (_lock) _live.Remove(t);
-                _connections.Release();
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 
-    private async Task ServeConnectionAsync(TcpClient client, CancellationToken stop)
+    private bool EnterAddress(string remote)
+    {
+        // The computer hosting the hub syncs through 127.0.0.1, which no other device can use.
+        if (remote is "127.0.0.1" or "::1" or "::ffff:127.0.0.1") return true;
+        lock (_lock)
+        {
+            var held = _perAddress.GetValueOrDefault(remote);
+            if (held >= _limits.MaxPerAddress) return false;
+            _perAddress[remote] = held + 1;
+            return true;
+        }
+    }
+
+    private void LeaveAddress(string remote)
+    {
+        if (remote is "127.0.0.1" or "::1" or "::ffff:127.0.0.1") return;
+        lock (_lock)
+        {
+            var held = _perAddress.GetValueOrDefault(remote) - 1;
+            if (held <= 0) _perAddress.Remove(remote);
+            else _perAddress[remote] = held;
+        }
+    }
+
+    private async Task ServeConnectionAsync(TcpClient client, string remote, CancellationToken stop)
     {
         using var _ = client;
-        var remote = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "unknown";
+        var handshaking = true;
+        var served = false;
         try
         {
             client.NoDelay = true;
@@ -143,7 +231,7 @@ public sealed class HubServer : IDisposable
             await using var tlsScope = tls.ConfigureAwait(false);
             using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(stop))
             {
-                handshake.CancelAfter(HandshakeTimeout);
+                handshake.CancelAfter(_limits.HandshakeTimeout);
                 await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
                 {
                     ServerCertificate = _identity.Certificate,
@@ -152,13 +240,17 @@ public sealed class HubServer : IDisposable
                     ApplicationProtocols = [SslApplicationProtocol.Http11],
                 }, handshake.Token).ConfigureAwait(false);
             }
+            _handshakes.Release();
+            handshaking = false;
+            if (!_connections.Wait(0)) return; // too many at once; the client retries later
+            served = true;
             var reader = new HttpReader(tls);
             while (!stop.IsCancellationRequested)
             {
                 (string Method, string Target, string Version, Dictionary<string, string> Headers)? head;
                 using (var idle = CancellationTokenSource.CreateLinkedTokenSource(stop))
                 {
-                    idle.CancelAfter(IdleTimeout);
+                    idle.CancelAfter(_limits.HeadDeadline);
                     head = await reader.ReadHeadAsync(idle.Token).ConfigureAwait(false);
                 }
                 if (head is not { } h) return;
@@ -168,6 +260,12 @@ public sealed class HubServer : IDisposable
         catch (Exception e) when (e is IOException or AuthenticationException or OperationCanceledException or SocketException or ObjectDisposedException or InvalidOperationException)
         {
             // A client that went away, spoke something else or failed the handshake: nothing to do.
+        }
+        finally
+        {
+            if (handshaking) _handshakes.Release();
+            if (served) _connections.Release();
+            LeaveAddress(remote);
         }
     }
 
@@ -209,6 +307,7 @@ public sealed class HubServer : IDisposable
         catch (BadRequestException e)
         {
             response = HubResponse.Error(e.Status, e.Code, e.Message);
+            if (e.Status == 408) response.Close = true; // the body is still trickling in: don't wait for it
         }
         catch (InvalidRecordException e)
         {
@@ -224,7 +323,7 @@ public sealed class HubServer : IDisposable
         }
         // The rest of the body is still on the wire: read it away (up to a limit) so the client sees the
         // answer rather than a reset, then decide whether the connection can carry another request.
-        if (!body.Completed && !await DrainAsync(body, stop).ConfigureAwait(false)) response.Close = true;
+        if (!body.Completed && !response.Close && !await DrainAsync(body, stop).ConfigureAwait(false)) response.Close = true;
         var close = response.Close || !keepAlive;
         await WriteResponseAsync(tls, response, headOnly: method == "HEAD", close, stop).ConfigureAwait(false);
         return !close;
@@ -323,7 +422,7 @@ public sealed class HubServer : IDisposable
             case ["", "v1", "changes"] when method == "POST":
             {
                 if (RequireDevice(request) is not { } device) return Unauthorized();
-                var text = await ReceiveBoundedTextAsync(request, SyncProtocol.MaxChangesBodyBytes, stop).ConfigureAwait(false);
+                var text = await ReceiveBoundedTextAsync(request, SyncProtocol.MaxChangesBodyBytes, _limits.ChangesBodyDeadline, stop).ConfigureAwait(false);
                 var push = ParseJson(text, PushRequest.Parse);
                 return HubResponse.Json(200, ApplyPush(device, push.Records).ToJson());
             }
@@ -357,7 +456,7 @@ public sealed class HubServer : IDisposable
             limited.Headers["Retry-After"] = _pairingLimiter.RetryAfterSeconds(client).ToString(CultureInfo.InvariantCulture);
             return limited;
         }
-        var text = await ReceiveBoundedTextAsync(request, MaxSmallBody, stop).ConfigureAwait(false);
+        var text = await ReceiveBoundedTextAsync(request, MaxSmallBody, _limits.SmallBodyDeadline, stop).ConfigureAwait(false);
         var pair = ParseJson(text, PairRequest.Parse);
         var paired = _store.RedeemPairingToken(pair.Token, pair.DeviceName, pair.Platform);
         if (paired == null)
@@ -380,8 +479,10 @@ public sealed class HubServer : IDisposable
             if (record.Type != RecordTypes.Song || results[i].Status != PushStatus.Accepted) continue;
             if (record.Deleted)
             {
-                // The song is gone everywhere; reclaim its audio, whatever its extension.
-                foreach (var name in BlobNamesForKey(record.Key)) _blobs.Delete(name);
+                // The song is gone everywhere; reclaim its audio, whatever its extension. Not from a computer's
+                // music folder: its own sync deletes the file when it applies the delete, unless it holds a newer version.
+                if (DeleteBlobsOfDeletedSongs)
+                    foreach (var name in BlobNamesForKey(record.Key)) _blobs.Delete(name);
                 continue;
             }
             SongAudio? audio;
@@ -468,13 +569,16 @@ public sealed class HubServer : IDisposable
             int read;
             using (var idle = CancellationTokenSource.CreateLinkedTokenSource(stop))
             {
-                idle.CancelAfter(IdleTimeout);
+                idle.CancelAfter(_limits.IdleTimeout);
                 read = await request.Body.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
             }
             if (read == 0) break;
             if (!upload.Write(buffer, 0, read)) return HubResponse.Error(413, "too_large", "That file is larger than this hub accepts");
         }
-        return upload.Commit(sha, declared) switch
+        var committed = CommitBlob is { } guard
+            ? await guard(name, () => upload.Commit(sha, declared)).ConfigureAwait(false)
+            : upload.Commit(sha, declared);
+        return committed switch
         {
             PutResult.Stored => new HubResponse { Status = 204 },
             PutResult.HashMismatch => HubResponse.Error(422, "hash_mismatch", "The upload does not match its SHA-256"),
@@ -518,18 +622,24 @@ public sealed class HubServer : IDisposable
     }
 
     /// <summary>Reads a body of at most <paramref name="limit"/> bytes; anything longer is refused without being buffered.</summary>
-    private static async Task<string> ReceiveBoundedTextAsync(HubRequest request, long limit, CancellationToken stop)
+    private static async Task<string> ReceiveBoundedTextAsync(HubRequest request, long limit, TimeSpan deadline, CancellationToken stop)
     {
         if ((request.ContentLength ?? 0) > limit) throw new BadRequestException(413, "too_large", "The request is too large");
         using var output = new MemoryStream();
         var buffer = new byte[8 * 1024];
+        // One deadline for the whole body: a client trickling a byte at a time must not hold the connection for days.
+        using var whole = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        whole.CancelAfter(deadline);
         while (true)
         {
             int read;
-            using (var idle = CancellationTokenSource.CreateLinkedTokenSource(stop))
+            try
             {
-                idle.CancelAfter(IdleTimeout);
-                read = await request.Body.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+                read = await request.Body.ReadAsync(buffer, whole.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+            {
+                throw new BadRequestException(408, "request_timeout", "The request took too long to arrive");
             }
             if (read == 0) break;
             if (output.Length + read > limit) throw new BadRequestException(413, "too_large", "The request is too large");

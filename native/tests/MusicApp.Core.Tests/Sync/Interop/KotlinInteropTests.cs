@@ -279,4 +279,73 @@ public sealed class KotlinInteropTests : IDisposable
         Assert.Empty(a.Rows("SELECT title FROM songs"));
         Assert.False(File.Exists(Path.Combine(a.MusicDir, "dQw4w9WgXcQ.m4a")));
     }
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "gradlew"))) return dir.FullName;
+        throw new InvalidOperationException("Run from a checkout: gradlew not found");
+    }
+
+    /// <summary>
+    /// The phone's own sync engine (shared/src/jvmCommonMain/.../sync, run by CSharpHubInteropTest.kt through
+    /// Gradle) against this app's hub on a computer: blob GET, a resumed download (Range), upload, the hub's hash
+    /// (HEAD) and kept-alive connections, then the computer picks up what the phones did.
+    /// </summary>
+    [KotlinInteropFact]
+    public async Task The_kotlin_engine_syncs_through_the_csharp_hub()
+    {
+        using var pc = new Engine.Device("PC");
+        HubHost? hub = null;
+        var host = new SyncHostController(pc.Engine, () => { }, () => false, _ => { }, _temp.File("hub"), pc.MusicDir, () => "C# PC",
+            new SyncHostOptions
+            {
+                DefaultPort = FreePort(),
+                HubFactory = c => hub = new HubHost(c with { BindHost = "127.0.0.1", DetectAddresses = _ => [] }),
+                DetectAddresses = _ => [],
+            });
+        try
+        {
+        await host.SetEnabledAsync(true);
+        Assert.True(host.State.Running, host.State.Error);
+
+        var audio = Engine.SyncWorld.Audio(9, 150_000);
+        await pc.AddSongAsync("cShArPsOnG1", audio, "From C#");
+        await pc.SyncAsync();
+
+        var exchange = _temp.File("exchange");
+        Directory.CreateDirectory(exchange);
+        await File.WriteAllBytesAsync(Path.Combine(exchange, "csharp-song.m4a"), audio);
+        await File.WriteAllTextAsync(Path.Combine(exchange, "link-a.txt"), hub!.CreatePairingLink().Encode());
+        await File.WriteAllTextAsync(Path.Combine(exchange, "link-b.txt"), hub.CreatePairingLink().Encode());
+
+        var root = RepoRoot();
+        var psi = new ProcessStartInfo(Path.Combine(root, OperatingSystem.IsWindows() ? "gradlew.bat" : "gradlew"))
+        {
+            WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+        };
+        foreach (var a in new[] { ":shared:desktopTest", "--tests", "com.crazyman28.musicapp.sync.CSharpHubInteropTest", "--rerun", "--console=plain" })
+            psi.ArgumentList.Add(a);
+        psi.Environment["MUSICAPP_CSHARP_HUB_DIR"] = exchange;
+        using (var gradle = Process.Start(psi)!)
+        {
+            var output = gradle.StandardOutput.ReadToEndAsync();
+            var errors = gradle.StandardError.ReadToEndAsync();
+            if (!gradle.WaitForExit(30 * 60_000)) { gradle.Kill(true); throw new TimeoutException("Gradle timed out"); }
+            Assert.True(gradle.ExitCode == 0, $"the Kotlin engine's test failed:\n{await output}\n{await errors}");
+        }
+
+        // The computer gets what the phones' engine did: the song (its file was uploaded straight into the
+        // music folder), the newer title from B, and the playlist with both songs.
+        await pc.SyncAsync();
+        Assert.Contains("kOtLiNsOnG1|From Kotlin, seen on B", pc.Rows("SELECT sourceVideoId, title FROM songs"));
+        Assert.True(File.Exists(Path.Combine(pc.MusicDir, "kOtLiNsOnG1.m4a")));
+        Assert.Equal(["kOtLiNsOnG1", "cShArPsOnG1"], pc.Rows(
+            "SELECT s.sourceVideoId FROM playlist_song_cross_ref x JOIN playlists p ON p.id = x.playlistId JOIN songs s ON s.id = x.songId WHERE p.name = 'Kotlin mix' ORDER BY x.position"));
+        Assert.Equal(0, (await pc.SyncAsync()).RecordsPushed);
+        }
+        finally
+        {
+            await host.DisposeAsync();
+        }
+    }
 }

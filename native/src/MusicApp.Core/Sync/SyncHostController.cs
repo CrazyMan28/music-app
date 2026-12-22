@@ -6,7 +6,11 @@ using MusicApp.Core.Sync.Hub;
 namespace MusicApp.Core.Sync;
 
 /// <summary>A one-time pairing code on screen: the link (what a paste-only device needs) and its QR code.</summary>
-public sealed record PairingOffer(string Link, QrMatrix Qr, long ExpiresAt, string Token);
+public sealed record PairingOffer(string Link, QrMatrix Qr, long ExpiresAt, string Token)
+{
+    /// <summary>Without the link and token: either lets a device read the whole library, so neither belongs in a log.</summary>
+    public override string ToString() => $"PairingOffer {{ ExpiresAt = {ExpiresAt}, Link = <redacted>, Token = <redacted> }}";
+}
 
 /// <param name="IsThisComputer">The computer's own client of its hub: it cannot be removed from here.</param>
 public sealed record PairedDevice(string Id, string Name, string Platform, long LastSeenAt, bool IsThisComputer);
@@ -213,7 +217,13 @@ public sealed class SyncHostController : IAsyncDisposable
         var firstRun = !File.Exists(Path.Combine(_hubDirectory, "hub.db"));
         var name = _hostName();
         var defaults = new HubConfig(_hubDirectory, name, HubKind.Pc, _defaultPort, BlobDirectoryOverride: _musicDirectory);
-        var config = HubHost.StoredConfig(_hubDirectory, defaults, c => c with { Name = name, BlobDirectoryOverride = _musicDirectory });
+        // The hub's audio store is this computer's music folder: deletes are left to this computer's own sync,
+        // and uploads into it are recorded as synced, not mistaken for edits made here.
+        Func<string, Func<PutResult>, Task<PutResult>>? commit = _connections is IHubFileGuard guard ? (n, c) => guard.CommitHubFileAsync(n, c) : null;
+        var config = HubHost.StoredConfig(_hubDirectory, defaults, c => c with
+        {
+            Name = name, BlobDirectoryOverride = _musicDirectory, BlobsAreLibraryFiles = true, CommitBlob = commit,
+        });
         try
         {
             return StartHub(config);
@@ -291,13 +301,14 @@ public sealed class SyncHostController : IAsyncDisposable
         });
     }
 
+    /// <summary>Runs <paramref name="work"/> on the thread pool, one at a time: it reads the hub's database, opens sockets and asks Tailscale, never on the UI thread.</summary>
     private async Task Locked(Func<Task> work)
     {
         await _mutex.WaitAsync().ConfigureAwait(false);
         try
         {
             if (_disposed) return;
-            await work().ConfigureAwait(false);
+            await Task.Run(work).ConfigureAwait(false);
         }
         finally
         {

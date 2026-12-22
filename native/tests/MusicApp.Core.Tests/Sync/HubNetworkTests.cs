@@ -84,4 +84,28 @@ public sealed class HubNetworkTests
         var list = NetworkAddresses.Detect(8443, tailscale: () => null);
         Assert.All(list, a => Assert.Equal(8443, a.Port));
     }
+    [Fact]
+    public void Tailscale_is_found_only_in_absolute_path_folders_never_the_current_one()
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Tools\tailscale.exe", @"tailscale.exe", @".\tailscale.exe", @"rel\tailscale.exe" };
+        Assert.Equal(@"C:\Tools\tailscale.exe",
+            NetworkAddresses.FindExecutable("tailscale", @";.;rel;C:\Tools", windows: true, files.Contains, programFiles: null));
+        // A network share counts, quoted entries too.
+        Assert.Equal(@"\\server\tools\tailscale.exe", NetworkAddresses.FindExecutable("tailscale", @"rel;""\\server\tools""", windows: true,
+            f => f == @"\\server\tools\tailscale.exe", programFiles: null));
+        // Only relative entries (which mean "wherever the app was started from"): not found.
+        Assert.Null(NetworkAddresses.FindExecutable("tailscale", @";.;rel", windows: true, files.Contains, programFiles: null));
+        // The installer's folder, when it is not on PATH.
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Program Files\Tailscale\tailscale.exe" };
+        Assert.Equal(@"C:\Program Files\Tailscale\tailscale.exe",
+            NetworkAddresses.FindExecutable("tailscale", "", windows: true, installed.Contains, programFiles: @"C:\Program Files"));
+    }
+
+    [Fact]
+    public void On_linux_tailscale_is_looked_up_on_path_too()
+    {
+        var files = new HashSet<string>(StringComparer.Ordinal) { "/usr/bin/tailscale", "tailscale" };
+        Assert.Equal("/usr/bin/tailscale", NetworkAddresses.FindExecutable("tailscale", ":.:/usr/local/bin:/usr/bin", windows: false, files.Contains, programFiles: null));
+        Assert.Null(NetworkAddresses.FindExecutable("tailscale", ".:bin", windows: false, files.Contains, programFiles: null));
+    }
 }

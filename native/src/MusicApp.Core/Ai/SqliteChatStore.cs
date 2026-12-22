@@ -57,6 +57,9 @@ public sealed class SqliteChatStore : IChatStore, ILabelStore, IDisposable
 
     public event EventHandler<long>? Changed;
 
+    /// <summary>Rows were written through another connection (sync): tells listeners with session id 0, "any".</summary>
+    internal void NotifyChangedElsewhere() => Changed?.Invoke(this, 0);
+
     private long Now => _clock().ToUnixTimeMilliseconds();
 
     // ---- sessions -------------------------------------------------------------------------------

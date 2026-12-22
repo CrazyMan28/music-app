@@ -157,6 +157,11 @@ public sealed class LegacyAndPreferencesTests : IDisposable
 
         settings.Update(s => s with { Theme = ThemeChoice.Light }); // the user picks another theme here
         Assert.Equal("LIGHT", prefs.Read()["theme_mode"]);
+        settings.Update(s => s with { Theme = ThemeChoice.Dark }); // ...and then Dark: their choice, not the phone's Purple
+        Assert.Equal("DARK", prefs.Read()["theme_mode"]);
+
+        var reopened = new NativeSyncedPreferences(settings, _temp.File("p.json"), Legacy([]));
+        Assert.Equal("DARK", reopened.Read()["theme_mode"]);
     }
 
     [Fact]

@@ -100,17 +100,22 @@ public sealed class NativeSyncedPreferences : ISyncedPreferences, IDisposable
     private void OnSettingsChanged(object? sender, AppSettings now)
     {
         bool changed;
+        var forgetRawTheme = false;
+        var byUser = Volatile.Read(ref _applying) == 0;
         lock (_gate)
         {
             if (_disposed) return;
             var seen = Seen(now);
             changed = seen != _seen;
+            // The user picked a theme here: a value another device sent (Purple shown as Dark) no longer describes it.
+            if (byUser && seen.Theme != _seen.Theme) forgetRawTheme = _values.Remove(SyncedPreferenceKeys.ThemeMode);
             _seen = seen;
         }
-        if (changed && Volatile.Read(ref _applying) == 0) Changed?.Invoke(this, EventArgs.Empty);
+        if (forgetRawTheme) Save();
+        if (changed && byUser) Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private static (ThemeChoice, bool) Seen(AppSettings s) => (s.Theme, s.ShareOnDiscord);
+    private static (ThemeChoice Theme, bool Discord) Seen(AppSettings s) => (s.Theme, s.ShareOnDiscord);
 
     // ---- values ---------------------------------------------------------------------------------------------
 

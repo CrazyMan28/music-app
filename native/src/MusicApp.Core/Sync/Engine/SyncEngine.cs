@@ -20,6 +20,16 @@ public interface ISyncConnectionManager
     Task DisconnectAsync(bool tellHub = true, CancellationToken ct = default);
 }
 
+/// <summary>
+/// Implemented by the engine of a computer that hosts the hub in its own music folder: the hub's final
+/// move of an uploaded file runs through here, so the computer records the new file as synced instead of
+/// later mistaking it for an edit of its own.
+/// </summary>
+public interface IHubFileGuard
+{
+    Task<Hub.PutResult> CommitHubFileAsync(string name, Func<Hub.PutResult> commit, CancellationToken ct = default);
+}
+
 /// <summary>Replaceable parts of <see cref="SyncEngine"/>.</summary>
 public sealed record SyncEngineOptions
 {
@@ -40,7 +50,7 @@ public sealed record SyncEngineOptions
 /// A pass goes: detect local changes, pull and apply, retry what could not be applied, detect again,
 /// push (a song's audio before its record). Passes never overlap; a failure part-way is safe to repeat.
 /// </summary>
-public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IDisposable
+public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IHubFileGuard, IDisposable
 {
     private const string MetaDbEpoch = "dbEpoch";
     private const string MetaClockFloor = "hlcFloor";
@@ -82,6 +92,9 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IDisposabl
 
     /// <summary>Raised when pairing, disconnecting or adopting changes the hub (null: none).</summary>
     public event EventHandler<HubConnection?>? ConnectionChanged;
+
+    /// <summary>Raised after a pass that wrote or removed chats or their messages from other devices.</summary>
+    public event EventHandler? ChatsArrived;
 
     public SyncState State
     {
@@ -247,6 +260,11 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IDisposabl
                 {
                     _applier.Wrote = false;
                     _library.SyncRaiseChanged();
+                }
+                if (_applier.WroteChats)
+                {
+                    _applier.WroteChats = false;
+                    ChatsArrived?.Invoke(this, EventArgs.Empty);
                 }
             }
             SetState(s => s with
@@ -590,6 +608,26 @@ public sealed class SyncEngine : ISyncRunner, ISyncConnectionManager, IDisposabl
         }
         StateChanged?.Invoke(this, now);
     }
+
+    /// <summary>
+    /// The hub (in this process) replaces a file in the music folder with another device's upload. If the
+    /// song's synced state described the old file, it now describes the new one: the change came from the
+    /// hub, and the record that goes with the file arrives with the next pull.
+    /// </summary>
+    public Task<Hub.PutResult> CommitHubFileAsync(string name, Func<Hub.PutResult> commit, CancellationToken ct = default) =>
+        _library.SyncWriteAsync(a =>
+        {
+            if (BlobNames.Parse(name) is not var (videoId, ext)) return commit();
+            var id = new RecordId(RecordTypes.Song, videoId);
+            var song = a.Db.SongByVideoId(videoId);
+            var before = song != null && song.SourceFormat == ext ? _mapper.ReadOne(a, id) : null;
+            var state = before != null ? a.Db.State(id.Type, id.Key) : null;
+            var result = commit();
+            if (result == Hub.PutResult.Stored && before != null && state != null && state.Fingerprint == before.Fingerprint
+                && _mapper.ReadOne(a, id) is { } after && after.Fingerprint != state.Fingerprint)
+                a.Db.UpsertStates([state with { Fingerprint = after.Fingerprint }]);
+            return result;
+        }, raiseChanged: false, ct);
 
     /// <summary>Completes once no pass, pairing or disconnect is running (shutdown waits for this before closing the library).</summary>
     public async Task WhenIdleAsync()
