@@ -27,9 +27,12 @@ The PC versions of MusicApp, rebuilt as real native apps. They replace the old C
 - **No secrets in the repo.** API keys live in `ISecretStore`.
 - Build: `dotnet build native/MusicApp.Native.slnx`. Test: `dotnet test native/MusicApp.Native.slnx`.
   The Windows app builds only on Windows (`windows-latest` in CI); elsewhere the solution build skips it.
-- Windows installer: `pwsh native/packaging/windows/build.ps1` (needs Inno Setup 6). It installs to
+- Windows installer: `pwsh native/packaging/windows/build.ps1` (needs Inno Setup 6.3+). It installs to
   `%LOCALAPPDATA%\Programs\MusicApp`, never into the data folder `%LOCALAPPDATA%\MusicApp`, and removes
-  the old jpackage MSI first (after backing up `music-app.db`).
+  the old jpackage MSI first. That MSI was installed *into* the data folder and deletes its whole install
+  folder on uninstall, so setup backs up `music-app.db` to `%LOCALAPPDATA%\MusicApp-backups`, disarms that
+  delete, and moves the data folder aside (`MusicApp.keep-<stamp>`) around the uninstall; CI proves it
+  with the real 0.2.0 MSI. See the top of `packaging/windows/MusicApp.iss`.
 - Windows UI tests: `build.ps1 -SkipInstaller`, then `dotnet test native/tests/MusicApp.Windows.UiTests`.
 
 ## Stages

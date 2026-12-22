@@ -9,6 +9,10 @@
 
   Needs the .NET 10 SDK and Inno Setup 6 (ISCC.exe on PATH or in its default folder;
   `choco install innosetup` or `winget install JRSoftware.InnoSetup`).
+
+  Everything dotnet and ISCC print goes to the console (CI logs show it all). The installer's path is
+  written to <OutputDir>\installer-path.txt and, on GitHub Actions, as `installer=<path>` to
+  $env:GITHUB_OUTPUT. Nothing is written to the pipeline, so don't pipe this script.
 #>
 [CmdletBinding()]
 param(
@@ -45,7 +49,7 @@ dotnet publish $project `
     --output $publishDir `
     -p:Platform=x64 `
     -p:PublishReadyToRun=true `
-    -p:Version=$Version
+    -p:Version=$Version | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
 $exe = Join-Path $publishDir 'MusicApp.exe'
@@ -61,11 +65,14 @@ if (-not ($pri -contains 'resources.pri' -or $pri -contains 'MusicApp.pri')) {
 foreach ($required in @('Microsoft.WinUI.dll', 'Microsoft.WindowsAppRuntime.dll', 'Assets\MusicApp.ico')) {
     if (-not (Test-Path (Join-Path $publishDir $required))) { throw "Publish is missing $required" }
 }
-Write-Host "Published to $publishDir"
+$files = @(Get-ChildItem -Path $publishDir -Recurse -File)
+Write-Host ("Published to {0}: {1} files, {2:N1} MB" -f $publishDir, $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB))
 
 if ($SkipInstaller) { return }
 
-$iscc = (Get-Command 'iscc.exe' -ErrorAction SilentlyContinue).Source
+# Get-Command returns $null when ISCC isn't on PATH; reading .Source off $null throws under StrictMode.
+$isccCommand = Get-Command 'iscc.exe' -ErrorAction SilentlyContinue
+$iscc = if ($isccCommand) { $isccCommand.Source } else { $null }
 if (-not $iscc) {
     $iscc = @(
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -74,12 +81,14 @@ if (-not $iscc) {
     ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found. Install it: choco install innosetup' }
+Write-Host "Inno Setup: $iscc"
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-& $iscc "/DAppVersion=$Version" "/DPublishDir=$publishDir" "/DOutputDir=$OutputDir" (Join-Path $PSScriptRoot 'MusicApp.iss')
+& $iscc "/DAppVersion=$Version" "/DPublishDir=$publishDir" "/DOutputDir=$OutputDir" (Join-Path $PSScriptRoot 'MusicApp.iss') | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
 
 $installer = Join-Path $OutputDir "MusicApp-Setup-$Version.exe"
 if (-not (Test-Path $installer)) { throw "Expected $installer" }
-Write-Host "Installer: $installer"
-$installer
+Write-Host ("Installer: {0} ({1:N1} MB)" -f $installer, ((Get-Item $installer).Length / 1MB))
+Set-Content -Path (Join-Path $OutputDir 'installer-path.txt') -Value $installer -Encoding utf8
+if ($env:GITHUB_OUTPUT) { "installer=$installer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }
