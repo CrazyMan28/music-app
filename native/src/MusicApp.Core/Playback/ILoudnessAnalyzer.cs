@@ -9,5 +9,17 @@ public interface ILoudnessAnalyzer
 /// <summary>Reads ReplayGain track gain from the file's tags (ID3v2, MP4, Vorbis, APE) with TagLib.</summary>
 public sealed class ReplayGainTagReader : ILoudnessAnalyzer
 {
-    public double? TrackGainDb(string filePath) => null;
+    public double? TrackGainDb(string filePath)
+    {
+        try
+        {
+            using var file = TagLib.File.Create(filePath);
+            var gain = file.Tag.ReplayGainTrackGain;
+            return double.IsNaN(gain) || double.IsInfinity(gain) ? null : gain;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException)
+        {
+            return null; // unreadable or no tags: played as it is
+        }
+    }
 }

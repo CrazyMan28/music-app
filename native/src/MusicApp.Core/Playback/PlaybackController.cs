@@ -54,6 +54,11 @@ public sealed class PlaybackController : IPlaybackController
     /// <summary>The output's number for the file of the current entry; events about any other are stale.</summary>
     private long _source = -1;
     private volatile bool _disposed;
+    private readonly ILoudnessAnalyzer? _loudness;
+    private readonly Dictionary<string, double> _gainCache = new(StringComparer.Ordinal);
+    private bool _normalize;
+    private double _songGain = 1;
+    private double _fadeGain = 1;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
     /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
@@ -69,7 +74,10 @@ public sealed class PlaybackController : IPlaybackController
         _shuffle = saved.Shuffle;
         _repeat = saved.Repeat;
         _volume = Math.Clamp(saved.Volume, 0, 1);
+        _normalize = saved.NormalizeVolume;
+        _loudness = loudness;
         _audio.Volume = _volume;
+        _settings.Changed += OnSettingsChanged;
 
         _audio.Ended += OnEnded;
         _audio.Failed += OnFailed;
@@ -157,7 +165,57 @@ public sealed class PlaybackController : IPlaybackController
     }
 
     /// <summary>A fade applied on top of <see cref="Volume"/> (sleep timer, crossfade), 0..1; never saved.</summary>
-    public double FadeGain { get; set; } = 1;
+    public double FadeGain
+    {
+        get { lock (_gate) return _fadeGain; }
+        set
+        {
+            lock (_gate)
+            {
+                _fadeGain = double.IsNaN(value) ? 1 : Math.Clamp(value, 0, 1);
+                ApplyVolume();
+            }
+        }
+    }
+
+    /// <summary>The current song's loudness correction (1 = none), from its ReplayGain tags while "Normalize volume" is on.</summary>
+    public double SongGain { get { lock (_gate) return _songGain; } }
+
+    /// <summary>Sets the output to volume × song gain × fade, at most full volume. Call under the lock.</summary>
+    private void ApplyVolume() => _audio.Volume = Math.Clamp(_volume * _songGain * _fadeGain, 0, 1);
+
+    /// <summary>The loudness correction for <paramref name="path"/>, read once per file. Call under the lock.</summary>
+    private double GainFor(string path)
+    {
+        if (!_normalize || _loudness is null) return 1;
+        if (!_gainCache.TryGetValue(path, out var gain))
+        {
+            double? db;
+            try
+            {
+                db = _loudness.TrackGainDb(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                db = null;
+            }
+            // ReplayGain beyond ±24 dB is a broken tag, not a quiet song.
+            gain = db is { } d && Math.Abs(d) <= 24 ? Math.Pow(10, d / 20) : 1;
+            _gainCache[path] = gain;
+        }
+        return gain;
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings settings)
+    {
+        lock (_gate)
+        {
+            if (_disposed || settings.NormalizeVolume == _normalize) return;
+            _normalize = settings.NormalizeVolume;
+            _songGain = _index < 0 ? 1 : GainFor(_queue[_index].Song.LocalPath);
+            ApplyVolume();
+        }
+    }
 
     public double Volume
     {
@@ -168,7 +226,7 @@ public sealed class PlaybackController : IPlaybackController
             lock (_gate)
             {
                 _volume = volume;
-                _audio.Volume = volume;
+                ApplyVolume();
                 // Saving is a file write: once the slider has stopped moving, not on every tick.
                 _volumeUnsaved = true;
                 if (!_disposed) _volumeSave.Change(VolumeSaveDelay, Timeout.InfiniteTimeSpan);
@@ -405,6 +463,8 @@ public sealed class PlaybackController : IPlaybackController
                 _source = -1;
                 _source = _audio.Open(song.LocalPath);
                 _notOpen = false;
+                _songGain = GainFor(song.LocalPath);
+                ApplyVolume();
                 _audio.Play();
                 _playing = true;
                 return errors;
@@ -503,5 +563,6 @@ public sealed class PlaybackController : IPlaybackController
         _audio.Ended -= OnEnded;
         _audio.Failed -= OnFailed;
         _media.ButtonPressed -= OnButton;
+        _settings.Changed -= OnSettingsChanged;
     }
 }
