@@ -1,13 +1,54 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace MusicApp.Core.Ai;
 
 /// <summary>Checks on model files (ModelFiles.kt), so a bad file is caught with a reason before the engine loads it.</summary>
-public static class ModelFiles
+public static partial class ModelFiles
 {
-    public static string? SizeProblem(string name, long actual, long expected) => throw new NotImplementedException();
+    /// <summary>Extensions of phone (MediaPipe) model files, refused here with a hint.</summary>
+    private static readonly string[] PhoneExtensions = ["task", "litertlm"];
 
-    public static string? FileProblem(string fileName) => throw new NotImplementedException();
+    /// <summary>
+    /// Null when a finished download is the size the catalog promised (or the size is unknown, <paramref name="expected"/> &lt;= 0);
+    /// otherwise what to tell the user.
+    /// </summary>
+    public static string? SizeProblem(string name, long actual, long expected) =>
+        expected <= 0 || actual == expected
+            ? null
+            : $"The {name} download is incomplete ({FormatBytes(actual)} of {FormatBytes(expected)}). Try downloading it again.";
 
-    public static string SanitizeFileName(string name) => throw new NotImplementedException();
+    /// <summary>Null for a GGUF file; otherwise why not and what to pick instead.</summary>
+    public static string? FileProblem(string fileName)
+    {
+        var dot = fileName.LastIndexOf('.');
+        var extension = dot < 0 ? "" : fileName[(dot + 1)..].ToLowerInvariant();
+        if (extension == "gguf") return null;
+        return PhoneExtensions.Contains(extension)
+            ? "That's a MediaPipe model for phones. On a computer, pick a GGUF model file (.gguf) - for example from huggingface.co."
+            : "Pick a GGUF (.gguf) model file.";
+    }
 
-    public static string FormatBytes(long bytes) => throw new NotImplementedException();
+    /// <summary>A file name safe to store in the models folder: no path parts, no leading dots.</summary>
+    public static string SanitizeFileName(string name)
+    {
+        var clean = UnsafeChars().Replace(name, "_").TrimStart('.');
+        if (string.IsNullOrWhiteSpace(clean)) clean = "model";
+        return clean.Length > 120 ? clean[..120] : clean;
+    }
+
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes >= 1_000_000_000L)
+        {
+            var tenths = (long)Math.Round(bytes / 100_000_000.0, MidpointRounding.AwayFromZero);
+            return string.Create(CultureInfo.InvariantCulture, $"{tenths / 10}.{tenths % 10} GB");
+        }
+        if (bytes >= 1_000_000L) return string.Create(CultureInfo.InvariantCulture, $"{bytes / 1_000_000L} MB");
+        if (bytes >= 1_000L) return string.Create(CultureInfo.InvariantCulture, $"{bytes / 1_000L} KB");
+        return string.Create(CultureInfo.InvariantCulture, $"{bytes} B");
+    }
+
+    [GeneratedRegex("[^A-Za-z0-9._-]")]
+    private static partial Regex UnsafeChars();
 }
