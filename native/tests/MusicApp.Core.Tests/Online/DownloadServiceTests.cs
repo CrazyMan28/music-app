@@ -268,6 +268,27 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DisposingWaitsForRunningDownloadsToCleanUp()
+    {
+        Serve("v");
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _http.RequestArrived += _ => arrived.TrySetResult();
+        _http.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _http.CancelWhileHeld = false; // the socket takes a moment to notice
+        var service = Service();
+        var download = service.DownloadAsync(Result("v"));
+        await arrived.Task.WaitAsync(Timeout);
+        _ = Task.Delay(200).ContinueWith(_ => _http.Gate.SetResult(), TaskScheduler.Default);
+
+        await service.DisposeAsync().AsTask().WaitAsync(Timeout);
+
+        Assert.True(download.IsCompleted, "Dispose returned while the download was still running");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
+        Assert.Empty(FilesInMusicFolder()); // no .part left behind
+        Assert.Empty(await _library.GetSongsAsync()); // nothing added after the app let go of the library
+    }
+
+    [Fact]
     public async Task AJoinerThatGivesUpOnlyStopsWaiting()
     {
         Serve("v");
