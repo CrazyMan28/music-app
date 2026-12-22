@@ -59,6 +59,7 @@ public sealed class PlaybackController : IPlaybackController
     private bool _normalize;
     private double _songGain = 1;
     private double _fadeGain = 1;
+    private bool _stopAfterCurrent;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
     /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
@@ -182,7 +183,19 @@ public sealed class PlaybackController : IPlaybackController
     public double SongGain { get { lock (_gate) return _songGain; } }
 
     /// <summary>When the current song ends, stop (paused, the next song ready) instead of playing on. Clears itself.</summary>
-    public bool StopAfterCurrent { get; set; }
+    public bool StopAfterCurrent
+    {
+        get { lock (_gate) return _stopAfterCurrent; }
+        set
+        {
+            lock (_gate)
+            {
+                if (_stopAfterCurrent == value) return;
+                _stopAfterCurrent = value;
+            }
+            Notify();
+        }
+    }
 
     /// <summary>Sets the output to volume × song gain × fade, at most full volume. Call under the lock.</summary>
     private void ApplyVolume() => _audio.Volume = Math.Clamp(_volume * _songGain * _fadeGain, 0, 1);
@@ -393,7 +406,17 @@ public sealed class PlaybackController : IPlaybackController
         {
             if (_disposed || _index < 0 || e.Source != _source) return;
             _failuresInARow = 0;
-            switch (_repeat)
+            if (_stopAfterCurrent)
+            {
+                _stopAfterCurrent = false;
+                _playing = false;
+                _audio.Pause();
+                var next = _repeat == RepeatMode.One ? null : UpcomingEntry();
+                if (next is null) _audio.Seek(TimeSpan.Zero);
+                else OpenPaused(_queue.IndexOf(next), TimeSpan.Zero);
+                errors = [];
+            }
+            else switch (_repeat)
             {
                 case RepeatMode.One:
                     _audio.Seek(TimeSpan.Zero);
@@ -445,6 +468,27 @@ public sealed class PlaybackController : IPlaybackController
             case MediaButton.Next: Next(); break;
             case MediaButton.Previous: Previous(); break;
             case MediaButton.Stop: Stop(); break;
+        }
+    }
+
+    /// <summary>Loads the entry at <paramref name="index"/> without playing it, at <paramref name="position"/>. Call under the lock.</summary>
+    private void OpenPaused(int index, TimeSpan position)
+    {
+        _index = index;
+        _playing = false;
+        var song = _queue[index].Song;
+        try
+        {
+            _source = -1;
+            _source = _audio.Open(song.LocalPath);
+            _notOpen = false;
+            _songGain = GainFor(song.LocalPath);
+            ApplyVolume();
+            if (position > TimeSpan.Zero) _audio.Seek(position);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            _notOpen = true; // Play opens it again, and skips it when it still fails
         }
     }
 
