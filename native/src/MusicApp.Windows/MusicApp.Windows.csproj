@@ -69,6 +69,20 @@
     <Content Include="Assets\MusicApp.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    llama.cpp for the on-device AI: LLamaSharp.Backend.Cpu reaches this app through MusicApp.Core, which has no
+    RuntimeIdentifier, so its props fall back to all seven platforms. Only win-x64's natives ship. FullPath is
+    matched (either separator), not RelativePath, which can carry a doubled separator. build.ps1 checks it.
+  -->
+  <Target Name="KeepOnlyWindowsLlamaRuntimes" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_OtherLlamaRuntime Include="@(ResolvedFileToPublish)"
+                          Condition="$([System.String]::Copy('%(FullPath)').Replace('\', '/').Contains('/LLamaSharpRuntimes/'))
+                                     And !$([System.String]::Copy('%(FullPath)').Replace('\', '/').Contains('/LLamaSharpRuntimes/win-x64/'))" />
+      <ResolvedFileToPublish Remove="@(_OtherLlamaRuntime)" />
+    </ItemGroup>
+  </Target>
+
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
   <Import Project="NonWindowsHost.targets" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
 

@@ -6,15 +6,17 @@
 # All three hold the same self-contained Release build (no .NET install needed). The packages are
 # named "musicapp" like the old app's, so they upgrade it in place; ~/.local/share/musicapp is untouched.
 #
-# Usage: build-packages.sh [output dir]      (default: native/artifacts/linux)
+# Usage: build-packages.sh [output dir]      (default: native/artifacts/linux; must hold nothing but earlier packages)
 # Needs: .NET 10 SDK, dpkg-deb, rpmbuild (Ubuntu: apt-get install rpm), python3.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 native="$(cd "$here/../.." && pwd)"
-out="$(mkdir -p "${1:-$native/artifacts/linux}" && cd "${1:-$native/artifacts/linux}" && pwd)"
 # shellcheck source=package-lib.sh
 . "$here/package-lib.sh"
+# The folder must be empty apart from earlier packages of this script, which are replaced.
+prepare_output_dir "${1:-$native/artifacts/linux}" || exit 1
+out="$(cd "${1:-$native/artifacts/linux}" && pwd)"
 
 version="$(read_version "$native/Directory.Build.props")"
 app_data="$native/src/MusicApp.Linux/data"
@@ -28,6 +30,9 @@ echo "build-packages: MusicApp $version"
 dotnet publish "$native/src/MusicApp.Linux/MusicApp.Linux.csproj" -c Release -r linux-x64 --self-contained \
   -p:DebugType=none -p:DebugSymbols=false -o "$work/publish" --nologo -v quiet
 test -x "$work/publish/musicapp" || { echo "build-packages: publish produced no musicapp executable" >&2; exit 1; }
+# Only linux-x64's native libraries (llama.cpp ships seven platforms' worth otherwise).
+extra="$(other_runtimes "$work/publish" linux-x64)"
+[ -z "$extra" ] || { echo "build-packages: the publish holds other platforms' runtimes: $(echo $extra)" >&2; exit 1; }
 
 # 2. The installed layout: the app in /opt/musicapp, a launcher in /usr/bin, menu entry, icons, AppStream.
 root="$work/root"
@@ -49,6 +54,8 @@ install -m 0755 "$here/postinst" "$deb_root/DEBIAN/postinst"
 deb="$out/musicapp_${version}_amd64.deb"
 # xz keeps the package installable on older dpkg releases (Ubuntu 24.04's default is zstd).
 dpkg-deb --root-owner-group -Zxz -b "$deb_root" "$deb" >/dev/null
+extra="$(dpkg-deb -c "$deb" | other_runtimes - linux-x64)"
+[ -z "$extra" ] || { echo "build-packages: the .deb holds other platforms' runtimes: $(echo $extra)" >&2; exit 1; }
 
 # 4. .rpm
 top="$work/rpmbuild"
