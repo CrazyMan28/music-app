@@ -26,6 +26,8 @@ public sealed partial class MainWindow : Window
         ["library"] = typeof(LibraryPage),
         ["search"] = typeof(SearchPage),
         ["playlists"] = typeof(PlaylistsPage),
+        [ShellNavigation.AskAi] = typeof(AskAiPage),
+        [ShellNavigation.AiSettings] = typeof(AiSettingsPage),
         ["settings"] = typeof(SettingsPage),
     };
 
@@ -75,6 +77,13 @@ public sealed partial class MainWindow : Window
         Player.MiniPlayerRequested += (_, _) => MiniPlayerToggleRequested?.Invoke(this, EventArgs.Empty);
         Player.Visibility = Visibility.Visible;
         WindowKeys.Attach(RootGrid, shortcuts);
+        ShellNavigation.Requested += tag =>
+        {
+            var item = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => i.Tag as string == tag);
+            if (item is not null) ShowScreen(item);
+        };
+        viewModels.AskAi.AiSettingsRequested += (_, _) => ShellNavigation.Go(ShellNavigation.AiSettings);
+        viewModels.LibraryChat.AiSettingsRequested += (_, _) => ShellNavigation.Go(ShellNavigation.AiSettings);
         LoadingPanel.Visibility = Visibility.Collapsed;
         Navigate(_currentTag);
 

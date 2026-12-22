@@ -34,6 +34,7 @@ public sealed partial class LibraryChatViewModel : ObservableObject
             // Sending writes several rows; one reload for the burst is enough.
             if (Interlocked.Exchange(ref _reloadQueued, 1) == 0) _ui.Post(() => _ = ReloadSessionsAsync());
         };
+        Messages.CollectionChanged += (_, _) => IsEmpty = Messages.Count == 0;
         RefreshStatus();
     }
 
@@ -43,6 +44,10 @@ public sealed partial class LibraryChatViewModel : ObservableObject
     public ObservableCollection<ChatSessionItem> Sessions { get; } = [];
 
     public ObservableCollection<VisibleChatMessage> Messages { get; } = [];
+
+    /// <summary>No turns to show: the screen shows <see cref="Hint"/>.</summary>
+    [ObservableProperty]
+    public partial bool IsEmpty { get; private set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelection))]

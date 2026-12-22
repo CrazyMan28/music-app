@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play / Download / progress and Cancel for one YouTube result (Ask AI's candidates and suggestions). -->
+<UserControl
+    x:Class="MusicApp.WinUI.Controls.ResultActions"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:MusicApp.WinUI.Helpers">
+
+    <Grid MinWidth="200" HorizontalAlignment="Right" Visibility="{x:Bind helpers:Bind.Visible(HasItem), Mode=OneWay}">
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Visibility="{x:Bind helpers:Bind.Collapsed(Busy), Mode=OneWay}">
+            <Button Click="OnPlayClick" AutomationProperties.Name="Play" ToolTipService.ToolTip="Play (downloads it first if it isn't in your library)">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE768;" FontSize="14" />
+                    <TextBlock Text="Play" />
+                </StackPanel>
+            </Button>
+            <Button
+                Style="{StaticResource AccentButtonStyle}"
+                Click="OnDownloadClick"
+                Visibility="{x:Bind helpers:Bind.Visible(CanDownload), Mode=OneWay}"
+                AutomationProperties.Name="Download">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE896;" FontSize="14" />
+                    <TextBlock Text="Download" />
+                </StackPanel>
+            </Button>
+            <FontIcon
+                Glyph="&#xE73E;"
+                FontSize="14"
+                Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                Visibility="{x:Bind helpers:Bind.Visible(Downloaded), Mode=OneWay}"
+                ToolTipService.ToolTip="In your library"
+                AutomationProperties.Name="In your library" />
+        </StackPanel>
+        <Grid ColumnSpacing="4" Visibility="{x:Bind helpers:Bind.Visible(Busy), Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="4">
+                <ProgressBar Maximum="100" Value="{x:Bind Percent, Mode=OneWay}" IsIndeterminate="{x:Bind Indeterminate, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" />
+            </StackPanel>
+            <Button
+                Grid.Column="1"
+                Width="32"
+                Height="32"
+                Padding="0"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                Click="OnCancelClick"
+                ToolTipService.ToolTip="Cancel download"
+                AutomationProperties.Name="Cancel download">
+                <FontIcon Glyph="&#xE711;" FontSize="12" />
+            </Button>
+        </Grid>
+    </Grid>
+</UserControl>

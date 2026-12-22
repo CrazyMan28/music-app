@@ -4,6 +4,7 @@ using Microsoft.Windows.AppLifecycle;
 using MusicApp.Core;
 using MusicApp.Core.Playback;
 using MusicApp.Presentation;
+using MusicApp.Presentation.Ai;
 using MusicApp.Presentation.Shell;
 using MusicApp.WinUI.Services;
 
@@ -18,6 +19,9 @@ namespace MusicApp.WinUI;
 public sealed partial class App : Application
 {
     private MainWindow? _window;
+
+    /// <summary>The main window's handle, for pickers (InitializeWithWindow).</summary>
+    internal static nint MainWindowHandle { get; private set; }
     private CoreServices? _services;
     private WindowsAudioOutput? _audio;
     private WindowsMediaControls? _mediaControls;
@@ -59,6 +63,7 @@ public sealed partial class App : Application
         _dispatcher = dispatcher;
         _watchdog = new UiWatchdog(dispatcher);
         _window = new MainWindow();
+        MainWindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
         _window.CloseRequested += OnCloseRequested;
         _window.Activate();
         CrashLog.Info("Window shown");
@@ -105,7 +110,11 @@ public sealed partial class App : Application
                 new SettingsViewModel(services.Settings, services.Discord, services.Paths, shell, ui, AppEnvironment.Version,
                     player: services.Player, crossfadeSupported: (IAudioOutput)audio is ICrossfadeAudioOutput, shortcuts: services.Shortcuts.Map),
                 new PlayerViewModel(services.Player, services.Library, ui),
-                new SleepTimerViewModel(services.SleepTimer, ui));
+                new SleepTimerViewModel(services.SleepTimer, ui),
+                new AskAiViewModel(services.Ai, services.Library, services.Downloads, services.Player, ui),
+                new LibraryChatViewModel(services.Ai, services.Chats, services.ChatAssistant, ui),
+                new AiSettingsViewModel(services.Ai, services.CloudAi, services.Settings, services.Secrets, shell, ui),
+                new OnDeviceModelsViewModel(services.Models, services.Ai, ui));
             _viewModels = viewModels;
 
             CrashLog.Info("View models created");
@@ -122,6 +131,7 @@ public sealed partial class App : Application
             _ = viewModels.Library.LoadAsync();
             _ = viewModels.Playlists.LoadAsync();
             _ = viewModels.Settings.InitializeAsync();
+            _ = viewModels.LibraryChat.LoadAsync();
 
             _otherAppWatcher = new OtherAppAudioWatcher(services.Player, services.Settings);
             _otherAppWatcher.Start();
@@ -270,4 +280,8 @@ public sealed record ViewModels(
     PlaylistsViewModel Playlists,
     SettingsViewModel Settings,
     PlayerViewModel Player,
-    SleepTimerViewModel SleepTimer);
+    SleepTimerViewModel SleepTimer,
+    AskAiViewModel AskAi,
+    LibraryChatViewModel LibraryChat,
+    AiSettingsViewModel AiSettings,
+    OnDeviceModelsViewModel OnDeviceModels);

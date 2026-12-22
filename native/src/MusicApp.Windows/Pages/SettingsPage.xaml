@@ -35,6 +35,19 @@
                 </ComboBox>
             </toolkit:SettingsCard>
 
+            <!-- AI -->
+            <TextBlock Text="AI" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsCard
+                Header="AI settings"
+                Description="Mistral, OpenRouter, a local server or a model on this PC: who answers Ask AI, and their keys."
+                IsClickEnabled="True"
+                Click="OnOpenAiSettings"
+                AutomationProperties.AutomationId="OpenAiSettingsCard">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE945;" />
+                </toolkit:SettingsCard.HeaderIcon>
+            </toolkit:SettingsCard>
+
             <!-- Playback -->
             <TextBlock Text="Playback" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
             <toolkit:SettingsCard Header="Pause when another app plays sound" Description="For example a video in your browser or a call. Press play again whenever you like.">

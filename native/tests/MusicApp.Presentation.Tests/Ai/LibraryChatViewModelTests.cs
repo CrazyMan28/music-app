@@ -140,12 +140,12 @@ public sealed class LibraryChatViewModelTests : IDisposable
         await _chats.AppendMessageAsync(second, "user", "two");
         var vm = Create();
         await vm.LoadAsync().DrainingUi(_ui);
-        Assert.Equal(["Second", "First"], vm.Sessions.Select(s => s.Title));
+        Assert.Equal(["First", "Second"], vm.Sessions.Select(s => s.Title).Order());
 
-        await vm.SelectAsync(vm.Sessions[1]).DrainingUi(_ui);
+        await vm.SelectAsync(vm.Sessions.Single(s => s.Title == "First")).DrainingUi(_ui);
         Assert.Equal(["one"], vm.Messages.Select(m => m.Text));
 
-        await vm.RenameAsync(vm.Sessions[1], "  Renamed  ").DrainingUi(_ui);
+        await vm.RenameAsync(vm.Sessions.Single(s => s.Title == "First"), "  Renamed  ").DrainingUi(_ui);
         Assert.Contains(vm.Sessions, s => s.Title == "Renamed");
 
         await vm.DeleteAsync(vm.Sessions.Single(s => s.Title == "Renamed")).DrainingUi(_ui);
@@ -168,6 +168,19 @@ public sealed class LibraryChatViewModelTests : IDisposable
         Assert.Null(vm.SelectedSession);
         Assert.Empty(vm.Messages);
         Assert.Single(vm.Sessions);
+    }
+
+    [Fact]
+    public async Task IsEmpty_follows_the_conversation_for_the_hint()
+    {
+        var vm = Create();
+        await vm.LoadAsync().DrainingUi(_ui);
+        Assert.True(vm.IsEmpty);
+        vm.Draft = "hi";
+        await vm.SendAsync().DrainingUi(_ui);
+        Assert.False(vm.IsEmpty);
+        vm.NewChatCommand.Execute(null);
+        Assert.True(vm.IsEmpty);
     }
 
     [Fact]

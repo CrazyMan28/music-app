@@ -55,8 +55,18 @@
                         <FontIcon Glyph="&#xE8FD;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="AskAiItem" Content="Ask AI" Tag="ai" AccessKey="A" AutomationProperties.AutomationId="NavAskAi">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8F2;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="AiSettingsItem" Content="AI settings" Tag="aisettings" AccessKey="I" AutomationProperties.AutomationId="NavAiSettings">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE945;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="SettingsItem" Content="Settings" Tag="settings" AccessKey="T" AutomationProperties.AutomationId="NavSettings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />

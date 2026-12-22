@@ -41,6 +41,8 @@ public sealed partial class SettingsPage : Page
         base.OnNavigatedTo(e);
     }
 
+    private void OnOpenAiSettings(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => ShellNavigation.Go(ShellNavigation.AiSettings);
+
     /// <summary>Starts the timer from the menu, then clears the choice so the same one can be picked again.</summary>
     private void OnSleepTimerChoiceChanged(object sender, SelectionChangedEventArgs e)
     {
