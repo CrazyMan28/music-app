@@ -326,4 +326,34 @@ public sealed class SyncHostControllerTests : IAsyncDisposable
         Assert.Equal("Desktop computer", SyncHostController.DeviceName(() => throw new System.Net.Sockets.SocketException()));
         Assert.Equal("studio-pc", SyncHostController.DeviceName(() => "studio-pc"));
     }
+    [Fact]
+    public async Task Showing_a_code_returns_to_the_caller_at_once_while_addresses_are_worked_out()
+    {
+        using var gate = new ManualResetEventSlim();
+        var detecting = 0;
+        var host = new SyncHostController(_connections, () => { }, () => false, _ => { }, _root.File("hub"), _root.File("music"), () => "Test PC",
+            new SyncHostOptions
+            {
+                DefaultPort = FreePort(),
+                HubFactory = config =>
+                {
+                    // Working out addresses asks Tailscale, which can take seconds.
+                    var hub = new HubHost(config with { BindHost = "127.0.0.1", DetectAddresses = _ => { Interlocked.Increment(ref detecting); gate.Wait(TimeSpan.FromSeconds(3)); return []; } });
+                    _hubs.Add(hub);
+                    return hub;
+                },
+                DetectAddresses = _ => [],
+            });
+        _controllers.Add(host);
+        await host.SetEnabledAsync(true);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var showing = host.ShowPairingCodeAsync();
+        var returnedAfter = watch.Elapsed;
+        gate.Set();
+        await showing;
+        Assert.True(returnedAfter < TimeSpan.FromSeconds(1), $"the caller (the UI thread) was held for {returnedAfter}");
+        Assert.Equal(1, detecting);
+        Assert.NotNull(host.State.Offer);
+    }
 }

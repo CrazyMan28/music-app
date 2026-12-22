@@ -297,13 +297,14 @@ public sealed class SyncHostController : IAsyncDisposable
         });
     }
 
+    /// <summary>Runs <paramref name="work"/> on the thread pool, one at a time: it reads the hub's database, opens sockets and asks Tailscale, never on the UI thread.</summary>
     private async Task Locked(Func<Task> work)
     {
         await _mutex.WaitAsync().ConfigureAwait(false);
         try
         {
             if (_disposed) return;
-            await work().ConfigureAwait(false);
+            await Task.Run(work).ConfigureAwait(false);
         }
         finally
         {
