@@ -41,6 +41,9 @@ public interface IPlaybackController : IDisposable
     void Seek(TimeSpan position);
     void Stop();
 
+    /// <summary>Red-phase stub.</summary>
+    void ToggleMute() => Volume = Volume > 0 ? 0 : 0.5;
+
     /// <summary>The song that plays when this one ends (per <see cref="Repeat"/>), or null; for preloading and "Up next".</summary>
     Song? Upcoming => null;
 }

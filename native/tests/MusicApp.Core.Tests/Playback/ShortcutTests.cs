@@ -196,6 +196,22 @@ public sealed class ShortcutTests : IDisposable
     }
 
     [Fact]
+    public void ThePlayerKeepsTheMuteMemoryForEveryCaller()
+    {
+        _player.Volume = 0.7;
+        _player.ToggleMute();
+        Assert.Equal(0.0, _player.Volume);
+        _shortcuts.Execute(ShortcutAction.Mute); // another caller unmutes: back to 0.7, not a default
+        Assert.Equal(0.7, _player.Volume, 6);
+
+        _shortcuts.Execute(ShortcutAction.Mute);
+        _player.Volume = 0.3; // moved by hand meanwhile: that is the volume now
+        _player.ToggleMute();
+        _player.ToggleMute();
+        Assert.Equal(0.3, _player.Volume, 6);
+    }
+
+    [Fact]
     public void ShuffleTogglesAndRepeatCyclesOffAllOne()
     {
         _shortcuts.Execute(ShortcutAction.ToggleShuffle);

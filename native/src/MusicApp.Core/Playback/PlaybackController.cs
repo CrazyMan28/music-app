@@ -267,6 +267,9 @@ public sealed class PlaybackController : IPlaybackController
         }
     }
 
+    /// <summary>Red-phase stub.</summary>
+    public void ToggleMute() => Volume = Volume > 0 ? 0 : 0.5;
+
     public void PlayQueue(IReadOnlyList<Song> songs, int startIndex)
     {
         if (songs.Count == 0) return;
