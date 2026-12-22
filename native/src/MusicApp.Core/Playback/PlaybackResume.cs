@@ -61,6 +61,9 @@ public sealed class PlaybackSessionStore(string file)
         }
     }
 
+    /// <summary>Red-phase stub.</summary>
+    public bool SavePosition(PlaybackSnapshot snapshot) => Save(snapshot);
+
     public void Clear()
     {
         try { System.IO.File.Delete(File); } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -115,6 +118,9 @@ public sealed class PlaybackResume : IDisposable
         }
         return true;
     }
+
+    /// <summary>Red-phase stub.</summary>
+    public Task WhenSavedAsync() => Task.CompletedTask;
 
     /// <summary>Starts saving the session as the player changes.</summary>
     public void Start()
