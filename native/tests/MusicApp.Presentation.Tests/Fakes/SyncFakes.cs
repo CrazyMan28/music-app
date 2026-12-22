@@ -51,10 +51,12 @@ internal sealed class FakeSync : ISyncService
 
     public void SetAutoSync(bool enabled) => Calls.Add($"SetAutoSync({enabled})");
 
+    public Func<bool, Task> Hosting { get; set; } = _ => Task.CompletedTask;
+
     public Task SetHostingAsync(bool enabled)
     {
         Calls.Add($"SetHosting({enabled})");
-        return Task.CompletedTask;
+        return Hosting(enabled);
     }
 
     public Task ShowPairingCodeAsync()

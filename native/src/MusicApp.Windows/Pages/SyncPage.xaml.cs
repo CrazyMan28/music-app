@@ -75,9 +75,11 @@ public sealed partial class SyncPage : Page
         RenderQr();
     }
 
-    // The timer is started and stopped by navigation only: Unloaded can arrive after a quick way back here.
+    // The timer is started and stopped by navigation only: Unloaded can arrive after a quick way back here,
+    // after the new Loaded, and must not undo it.
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (IsLoaded) return;
         if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
         _xamlRoot = null;
     }

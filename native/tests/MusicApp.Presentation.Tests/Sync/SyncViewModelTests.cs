@@ -331,7 +331,7 @@ public class SyncViewModelTests
         Assert.True(vm.CanToggleHosting);
 
         vm.IsHosting = true;
-        await vm.PendingHostAction;
+        await vm.PendingHostAction.DrainingUi(_ui);
         Assert.Equal(["SetHosting(True)"], _sync.Calls);
 
         _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Busy = true } };
@@ -348,8 +348,28 @@ public class SyncViewModelTests
 
         vm.IsHosting = true;
         vm.IsHosting = false;
-        await vm.PendingHostAction;
+        await vm.PendingHostAction.DrainingUi(_ui);
         Assert.Equal(["SetHosting(True)", "SetHosting(True)", "SetHosting(False)"], _sync.Calls);
+    }
+
+    [Fact]
+    public async Task The_switch_does_not_jump_back_while_the_change_waits_its_turn()
+    {
+        var gate = new TaskCompletionSource();
+        _sync.Hosting = _ => gate.Task;
+        var vm = Create();
+
+        vm.IsHosting = true;
+        // Something else changes before the hub has taken the request (a refresh, a sync pass).
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = false } };
+        _ui.RunAll();
+        Assert.True(vm.IsHosting);
+
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true } });
+        gate.SetResult();
+        await vm.PendingHostAction.DrainingUi(_ui);
+        Assert.True(vm.IsHosting);
+        Assert.True(vm.IsHostRunning);
     }
 
     [Fact]

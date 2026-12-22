@@ -43,6 +43,7 @@ public sealed partial class SyncViewModel : ObservableObject
     private int _applyPending;
     private bool _applying;
     private int _refreshing;
+    private int _hostingRequests;
     private DateTimeOffset? _lastRefresh;
 
     public SyncViewModel(ISyncService sync, IUiDispatcher ui, TimeProvider? time = null)
@@ -236,7 +237,22 @@ public sealed partial class SyncViewModel : ObservableObject
     partial void OnIsHostingChanged(bool value)
     {
         if (_applying) return;
-        _ = RunAsync(() => _sync.SetHostingAsync(value), value ? "Couldn't start hosting" : "Couldn't stop hosting");
+        // Until the hub has taken every request, status changes must not put the switch back where it was.
+        _hostingRequests++;
+        _ = RunAsync(async () =>
+        {
+            try
+            {
+                await _sync.SetHostingAsync(value).ConfigureAwait(false);
+            }
+            finally
+            {
+                await _ui.InvokeAsync(() =>
+                {
+                    if (--_hostingRequests == 0) Apply(_sync.Status);
+                }).ConfigureAwait(false);
+            }
+        }, value ? "Couldn't start hosting" : "Couldn't stop hosting");
     }
 
     /// <summary>Starting or stopping.</summary>
@@ -467,7 +483,7 @@ public sealed partial class SyncViewModel : ObservableObject
         try
         {
             AutoSync = s.AutoSync;
-            IsHosting = s.Host.Enabled;
+            if (_hostingRequests == 0) IsHosting = s.Host.Enabled;
         }
         finally
         {
