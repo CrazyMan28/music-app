@@ -77,7 +77,9 @@ public sealed class MusicApplication
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("MusicApp");
-        var art = new ArtworkCache(ArtworkCache.DefaultDirectory(), _http);
+        var artDirectory = ArtworkCache.DefaultDirectory();
+        _ = Task.Run(() => ArtworkCache.Trim(artDirectory, ArtworkCache.DefaultMaxBytes, ArtworkCache.DefaultMaxFiles));
+        var art = new ArtworkCache(artDirectory, _http);
         _mpris.CachedArt = art.Cached;
 
         var icons = Path.Combine(AppContext.BaseDirectory, "share", "icons");
