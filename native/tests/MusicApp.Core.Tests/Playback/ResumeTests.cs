@@ -202,4 +202,51 @@ public sealed class ResumeTests : IDisposable
         _player.Stop();
         Assert.False(System.IO.File.Exists(File));
     }
+
+    [Fact]
+    public async Task ARestoreOnAnOutputThatCannotSeekYetKeepsTheSavedPosition()
+    {
+        // Windows' MediaPlayer ignores a seek until the file is open: the restored place must not become 0:00.
+        _audio.SeekNeedsOpened = true;
+        var library = new FakeLibraryStore();
+        var a = library.Seed("a");
+        var store = new PlaybackSessionStore(File);
+        store.Save(new PlaybackSnapshot([a.Id], [0], false, 0, 90_000));
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        Assert.True(await keeper.RestoreAsync(library));
+        keeper.Start();
+
+        Assert.Equal(90_000, store.Load()!.PositionMs);
+        Assert.Equal(TimeSpan.FromSeconds(90), _player.Current!.Position);
+        Assert.Equal(90_000, _player.Snapshot()!.PositionMs);
+
+        _audio.FinishOpening();
+        _player.Play();
+        Assert.Equal(TimeSpan.FromSeconds(90), _audio.Position);
+        Assert.Equal(TimeSpan.FromSeconds(90), _player.Current!.Position);
+    }
+
+    [Fact]
+    public async Task StartDoesNotRewriteTheSessionItJustRestored()
+    {
+        var library = new FakeLibraryStore();
+        var a = library.Seed("a");
+        var store = new PlaybackSessionStore(File);
+        store.Save(new PlaybackSnapshot([a.Id], [0], false, 0, 90_000));
+        using var keeper = new PlaybackResume(_player, store, _settings, _time);
+        Assert.True(await keeper.RestoreAsync(library));
+        System.IO.File.Delete(File);
+        keeper.Start();
+        Assert.False(System.IO.File.Exists(File));
+    }
+
+    [Fact]
+    public void AHeldRestorePositionIsDroppedWhenTheUserSeeksOrChangesSong()
+    {
+        _audio.SeekNeedsOpened = true;
+        Assert.True(_player.Restore(new PlaybackSnapshot([1, 2], [0, 1], false, 0, 90_000), Lib(Songs)));
+        Assert.Equal(90_000, _player.Snapshot()!.PositionMs);
+        _player.Next();
+        Assert.Equal(0, _player.Snapshot()!.PositionMs);
+    }
 }
