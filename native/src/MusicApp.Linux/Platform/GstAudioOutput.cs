@@ -20,6 +20,7 @@ public sealed partial class GstAudioOutput : IAudioOutput
     private readonly Gst.Bus _bus;
     private readonly object _gate = new();
     private bool _hasFile;
+    private long _source;
     private double _volume = 1;
     private TimeSpan _lastPosition;
     private bool _disposed;
@@ -41,8 +42,8 @@ public sealed partial class GstAudioOutput : IAudioOutput
         Volume = 1;
     }
 
-    public event EventHandler? Ended;
-    public event EventHandler<string>? Failed;
+    public event EventHandler<AudioSourceEventArgs>? Ended;
+    public event EventHandler<AudioFailedEventArgs>? Failed;
 
     /// <summary>Loads GStreamer once per process.</summary>
     public static void InitializeGStreamer()
@@ -57,15 +58,17 @@ public sealed partial class GstAudioOutput : IAudioOutput
         }
     }
 
-    public void Open(string filePath)
+    public long Open(string filePath)
     {
         lock (_gate)
         {
+            // Going to NULL also flushes the bus, so messages about the previous file are dropped.
             _playbin.SetState(Gst.State.Null);
             _playbin.SetProperty("uri", new GObject.Value(new Uri(Path.GetFullPath(filePath)).AbsoluteUri));
             _hasFile = true;
             _lastPosition = TimeSpan.Zero;
             _playbin.SetState(Gst.State.Paused); // preroll, so Duration is known before Play
+            return ++_source;
         }
     }
 
@@ -135,6 +138,8 @@ public sealed partial class GstAudioOutput : IAudioOutput
     private void OnBusMessage(Gst.Bus sender, Gst.Bus.MessageSignalArgs args)
     {
         var message = args.Message;
+        long source;
+        lock (_gate) source = _source;
         if (message.Type.HasFlag(Gst.MessageType.Eos))
         {
             // playbin stays PLAYING after the end, so a rewind would play again: stop at the end like
@@ -143,17 +148,18 @@ public sealed partial class GstAudioOutput : IAudioOutput
             {
                 if (_hasFile) _playbin.SetState(Gst.State.Paused);
             }
-            Ended?.Invoke(this, EventArgs.Empty);
+            Ended?.Invoke(this, new AudioSourceEventArgs(source));
         }
         else if (message.Type.HasFlag(Gst.MessageType.Error))
         {
             var text = ParseError(message);
             lock (_gate)
             {
+                if (_source != source) return; // a file opened meanwhile replaced the one that failed
                 _playbin.SetState(Gst.State.Null);
                 _hasFile = false;
             }
-            Failed?.Invoke(this, text);
+            Failed?.Invoke(this, new AudioFailedEventArgs(source, text));
         }
     }
 

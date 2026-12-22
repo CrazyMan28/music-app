@@ -299,7 +299,7 @@ public sealed class PlaybackController : IPlaybackController
         Notify();
     }
 
-    private void OnEnded(object? sender, EventArgs e)
+    private void OnEnded(object? sender, AudioSourceEventArgs e)
     {
         List<string> errors = [];
         lock (_gate)
@@ -335,8 +335,9 @@ public sealed class PlaybackController : IPlaybackController
         Raise(errors);
     }
 
-    private void OnFailed(object? sender, string message)
+    private void OnFailed(object? sender, AudioFailedEventArgs e)
     {
+        var message = e.Message;
         List<string> errors = [];
         lock (_gate)
         {

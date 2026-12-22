@@ -13,6 +13,7 @@ internal sealed class WindowsAudioOutput : IAudioOutput
 {
     private readonly MediaPlayer _player;
     private bool _disposed;
+    private long _source;
 
     public WindowsAudioOutput()
     {
@@ -24,27 +25,29 @@ internal sealed class WindowsAudioOutput : IAudioOutput
         };
         // The playback controller owns next/previous/play/pause; SMTC buttons come through WindowsMediaControls.
         _player.CommandManager.IsEnabled = false;
-        _player.MediaEnded += (_, _) => Ended?.Invoke(this, EventArgs.Empty);
+        _player.MediaEnded += (_, _) => Ended?.Invoke(this, new AudioSourceEventArgs(Interlocked.Read(ref _source)));
         _player.MediaFailed += (_, e) =>
         {
             var message = string.IsNullOrWhiteSpace(e.ErrorMessage) ? e.Error.ToString() : e.ErrorMessage;
             CrashLog.Info($"Playback failed: {message} (0x{e.ExtendedErrorCode?.HResult:X8})");
-            Failed?.Invoke(this, message);
+            Failed?.Invoke(this, new AudioFailedEventArgs(Interlocked.Read(ref _source), message));
         };
     }
 
-    public event EventHandler? Ended;
-    public event EventHandler<string>? Failed;
+    public event EventHandler<AudioSourceEventArgs>? Ended;
+    public event EventHandler<AudioFailedEventArgs>? Failed;
 
     /// <summary>The underlying player, for the system media controls.</summary>
     public MediaPlayer MediaPlayer => _player;
 
-    public void Open(string filePath)
+    public long Open(string filePath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        var source = Interlocked.Increment(ref _source); // events from here on are about the new file
         var previous = _player.Source as IDisposable;
         _player.Source = MediaSource.CreateFromUri(new Uri(Path.GetFullPath(filePath)));
         previous?.Dispose();
+        return source;
     }
 
     public void Play() => _player.Play();

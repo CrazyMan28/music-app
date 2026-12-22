@@ -33,7 +33,7 @@ public sealed class GstAudioOutputTests : IDisposable
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         var ended = new TaskCompletionSource();
         output.Ended += (_, _) => ended.TrySetResult();
-        output.Failed += (_, e) => ended.TrySetException(new Exception(e));
+        output.Failed += (_, e) => ended.TrySetException(new Exception(e.Message));
 
         output.Open(TestAudio.WriteTone(Path.Combine(_dir, "tone.wav"), 0.6));
         output.Play();
@@ -93,7 +93,7 @@ public sealed class GstAudioOutputTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink");
         var failed = new TaskCompletionSource<string>();
-        output.Failed += (_, e) => failed.TrySetResult(e);
+        output.Failed += (_, e) => failed.TrySetResult(e.Message);
         var path = Path.Combine(_dir, "broken.m4a");
         File.WriteAllText(path, "this is not audio");
 
@@ -108,7 +108,7 @@ public sealed class GstAudioOutputTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink");
         var failed = new TaskCompletionSource<string>();
-        output.Failed += (_, e) => failed.TrySetResult(e);
+        output.Failed += (_, e) => failed.TrySetResult(e.Message);
 
         output.Open(Path.Combine(_dir, "gone.opus"));
         output.Play();

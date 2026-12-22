@@ -239,6 +239,38 @@ public sealed class PlaybackControllerTests : IDisposable
     }
 
     [Fact]
+    public void AnEndOfTheSongBeforeNextThatArrivesLateIsIgnored()
+    {
+        _player.PlayQueue(Songs, 0);
+        var previous = _audio.Source;
+        _player.Next(); // the user presses Next just as song 1 reaches its end
+
+        _audio.RaiseEnded(previous); // that end, delivered after Next
+
+        Assert.Equal(Songs[1], _player.Current!.Song);
+        Assert.True(_player.Current.IsPlaying);
+        _audio.RaiseEnded(); // song 2's own end still moves on
+        Assert.Equal(Songs[2], _player.Current!.Song);
+    }
+
+    [Fact]
+    public void AFailureOfThePreviousSongThatArrivesLateIsIgnored()
+    {
+        var errors = new List<string>();
+        _player.Error += (_, e) => errors.Add(e);
+        _player.PlayQueue(Songs, 0);
+        var previous = _audio.Source;
+        _player.PlayAt(3);
+
+        _audio.RaiseFailed(previous, "Internal data stream error.");
+
+        Assert.Equal(Songs[3], _player.Current!.Song);
+        Assert.True(_player.Current.IsPlaying);
+        Assert.Empty(errors);
+        Assert.Null(_player.LastError);
+    }
+
+    [Fact]
     public void AFailedSongIsSkippedAndTheErrorSurfaced()
     {
         var errors = new List<string>();
