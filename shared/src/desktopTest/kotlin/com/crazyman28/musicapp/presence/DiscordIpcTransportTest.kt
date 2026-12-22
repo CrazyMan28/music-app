@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -129,6 +130,19 @@ class DiscordIpcTransportTest {
 
         t.stop()
         assertEquals(DiscordStatus.Disconnected, t.status.value)
+    }
+
+    @Test
+    fun theListenButtonIsSentAsADiscordButton() {
+        val t = transport()
+        val withButton = song.copy(buttonLabel = "Listen on YouTube Music", buttonUrl = "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        val activity = t.setActivityPayload(withButton)["args"]!!.jsonObject["activity"]!!.jsonObject
+        val button = activity["buttons"]!!.jsonArray.single().jsonObject
+        assertEquals("Listen on YouTube Music", button["label"]!!.jsonPrimitive.content)
+        assertEquals("https://music.youtube.com/watch?v=dQw4w9WgXcQ", button["url"]!!.jsonPrimitive.content)
+
+        val without = t.setActivityPayload(song)["args"]!!.jsonObject["activity"]!!.jsonObject
+        assertNull(without["buttons"])
     }
 
     @Test

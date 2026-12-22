@@ -15,11 +15,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.util.UUID
@@ -220,6 +222,17 @@ class DiscordIpcTransport internal constructor(
                     if (a.artworkUrl != null) {
                         put("small_image", LOGO_ASSET)
                         put("small_text", "MusicApp")
+                    }
+                }
+                val label = a.buttonLabel
+                val url = a.buttonUrl
+                if (label != null && url != null) {
+                    // Discord shows up to two; anyone looking at the profile can open the song.
+                    putJsonArray("buttons") {
+                        addJsonObject {
+                            put("label", label)
+                            put("url", url)
+                        }
                     }
                 }
                 put("instance", false)

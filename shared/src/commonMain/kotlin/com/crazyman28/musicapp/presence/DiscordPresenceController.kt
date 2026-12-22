@@ -13,6 +13,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
@@ -40,6 +41,8 @@ class DiscordPresenceController(
     private val now: () -> Long = ::currentTimeMillis,
     /** Discord allows a handful of presence updates per 20 seconds; never send faster than this. */
     private val minIntervalMs: Long = 1_000L,
+    /** After Discord turned an update down (rate limit, dropped request), try it again this much later. */
+    private val retryDelayMs: Long = 5_000L,
 ) {
     val status: StateFlow<DiscordStatus> get() = transport.status
     val connectSignsIn: Boolean get() = transport.connectSignsIn
@@ -48,6 +51,10 @@ class DiscordPresenceController(
     private val calls = Mutex()
     private var started = false
     @Volatile private var signIn: Job? = null
+
+    /** Bumped to re-run the update after a failure, even when the player has nothing new to say. */
+    private val retryTick = MutableStateFlow(0)
+    private var failedAttempts = 0
 
     fun start() {
         if (started) return
@@ -72,7 +79,7 @@ class DiscordPresenceController(
         val connected = transport.status.map { it is DiscordStatus.Connected }.distinctUntilChanged()
         scope.launch(dispatcher) {
             var wasConnected = false
-            combine(active, connected, playback) { on, isConnected, state -> Triple(on, isConnected, state) }
+            combine(active, connected, playback, retryTick) { on, isConnected, state, _ -> Triple(on, isConnected, state) }
                 .conflate()
                 .collect { (on, isConnected, state) ->
                     val fresh = isConnected && !wasConnected
@@ -80,7 +87,7 @@ class DiscordPresenceController(
                     if (!isConnected) return@collect
                     var acted = false
                     // The decider is only ever touched under the lock, so a stop or disconnect can't race it.
-                    guarded("update") {
+                    val ok = guarded("update") {
                         if (fresh) decider.forget() // a fresh connection shows nothing yet
                         val desired = if (on) PresenceMapper.map(state, now()) else null
                         val action = decider.next(desired)
@@ -92,6 +99,16 @@ class DiscordPresenceController(
                             PresenceAction.Nothing -> Unit
                         }
                         decider.applied(action)
+                    }
+                    if (ok) {
+                        failedAttempts = 0
+                    } else if (++failedAttempts <= MAX_RETRIES) {
+                        // Not applied, so the decider still wants it; ask again once Discord may take it.
+                        // Bounded: a Discord that keeps refusing waits for the next real change instead.
+                        scope.launch(dispatcher) {
+                            delay(retryDelayMs)
+                            retryTick.value++
+                        }
                     }
                     if (acted) delay(minIntervalMs)
                 }
@@ -154,5 +171,6 @@ class DiscordPresenceController(
 
     private companion object {
         const val TAG = "DiscordPresence"
+        const val MAX_RETRIES = 3
     }
 }

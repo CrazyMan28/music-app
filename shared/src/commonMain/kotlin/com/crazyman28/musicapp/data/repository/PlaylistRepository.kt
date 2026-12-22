@@ -37,6 +37,8 @@ class PlaylistRepository(
 
     fun allSongs(): Flow<List<SongEntity>> = songDao.getAll()
 
+    suspend fun allSongsOnce(): List<SongEntity> = songDao.getAllOnce()
+
     /** Playlists with song counts and up to four cover images each; "Liked Songs" first. */
     fun playlistSummaries(): Flow<List<PlaylistSummary>> =
         combine(playlistDao.getAllPlaylists(), crossRefDao.playlistArtworkRows(), likedPlaylistId) { playlists, rows, likedId ->
