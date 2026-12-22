@@ -321,4 +321,196 @@ public class SyncViewModelTests
         await vm.UnpairAsync().DrainingUi(_ui);
         Assert.Equal(["Unpair"], _sync.Calls);
     }
+    private static PairingOffer Offer(long expiresAt) =>
+        new("musicapp://pair?v=1&t=secret", QrCode.Encode("musicapp://pair?v=1&t=secret"), expiresAt, "secret");
+
+    [Fact]
+    public async Task The_hosting_switch_turns_hosting_on_and_off_in_order_and_is_locked_while_it_starts()
+    {
+        var vm = Create();
+        Assert.True(vm.CanToggleHosting);
+
+        vm.IsHosting = true;
+        await vm.PendingHostAction;
+        Assert.Equal(["SetHosting(True)"], _sync.Calls);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Busy = true } };
+        _ui.RunAll();
+        Assert.False(vm.CanToggleHosting);
+        Assert.True(vm.IsHostBusy);
+        Assert.Single(_sync.Calls);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = false } };
+        _ui.RunAll();
+        Assert.False(vm.IsHosting);
+        Assert.True(vm.CanToggleHosting);
+        Assert.Single(_sync.Calls);
+
+        vm.IsHosting = true;
+        vm.IsHosting = false;
+        await vm.PendingHostAction;
+        Assert.Equal(["SetHosting(True)", "SetHosting(True)", "SetHosting(False)"], _sync.Calls);
+    }
+
+    [Fact]
+    public void Running_host_shows_where_it_can_be_reached_and_its_error()
+    {
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true, Port = 8443, Addresses = ["192.168.1.20:8443", "den.tail1234.ts.net:8443"] } });
+        var vm = Create();
+        Assert.True(vm.IsHostRunning);
+        Assert.Equal("192.168.1.20:8443\nden.tail1234.ts.net:8443", vm.HostAddressesText);
+        Assert.Equal("Port 8443", vm.HostPortText);
+        Assert.False(vm.HasHostError);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Running = true, Port = 8443 } };
+        _ui.RunAll();
+        Assert.Equal("No network found - connect to Wi-Fi or Tailscale", vm.HostAddressesText);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Error = "Port 8443 is in use." } };
+        _ui.RunAll();
+        Assert.False(vm.IsHostRunning);
+        Assert.True(vm.HasHostError);
+        Assert.Equal("Port 8443 is in use.", vm.HostError);
+    }
+
+    [Fact]
+    public async Task A_pairing_code_shows_its_QR_link_and_countdown_and_can_be_hidden()
+    {
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true } });
+        var vm = Create();
+        Assert.False(vm.HasOffer);
+        Assert.Null(vm.PairingQr);
+
+        await vm.ShowPairingCodeAsync().DrainingUi(_ui);
+        Assert.Equal(["ShowPairingCode"], _sync.Calls);
+
+        var offer = Offer(Now + 10 * 60_000 - 1_000);
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Running = true, Offer = offer } };
+        _ui.RunAll();
+        Assert.True(vm.HasOffer);
+        Assert.Same(offer.Qr, vm.PairingQr);
+        Assert.Equal("musicapp://pair?v=1&t=secret", vm.PairingLinkText);
+        Assert.Equal("Expires in 9:59", vm.OfferExpiresText);
+
+        _time.Advance(TimeSpan.FromSeconds(9 * 60 + 50));
+        _ = vm.TickAsync();
+        Assert.Equal("Expires in 0:09", vm.OfferExpiresText);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _ = vm.TickAsync();
+        Assert.Equal("Expires in 0:00", vm.OfferExpiresText);
+
+        await vm.HidePairingCodeAsync().DrainingUi(_ui);
+        Assert.Equal("HidePairingCode", _sync.Calls[^1]);
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Running = true } };
+        _ui.RunAll();
+        Assert.False(vm.HasOffer);
+        Assert.Equal("", vm.PairingLinkText);
+    }
+
+    [Fact]
+    public void A_device_that_just_paired_is_announced()
+    {
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true, JustPaired = "Pixel 8" } });
+        var vm = Create();
+        Assert.True(vm.HasJustPaired);
+        Assert.Equal("Pixel 8 is now paired and will start syncing.", vm.JustPairedText);
+    }
+
+    [Fact]
+    public async Task Paired_devices_are_listed_and_others_can_be_revoked()
+    {
+        PairedDevice[] devices =
+        [
+            new("me", "Den PC", "windows", 0, IsThisComputer: true),
+            new("p1", "Pixel 8", "android", 0, IsThisComputer: false),
+        ];
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true, Devices = devices } });
+        var vm = Create();
+
+        Assert.True(vm.HasDevices);
+        Assert.Equal(["Den PC", "Pixel 8"], vm.Devices.Select(d => d.Name));
+        Assert.Equal(["This PC", "Paired · android"], vm.Devices.Select(d => d.Detail));
+        Assert.Equal([false, true], vm.Devices.Select(d => d.CanRevoke));
+        Assert.Equal([false, true], vm.Devices.Select(d => d.IsPhone));
+        Assert.Equal("Revoke Pixel 8", vm.Devices[1].RevokeName);
+
+        await vm.RevokeAsync(vm.Devices[1]).DrainingUi(_ui);
+        await vm.RevokeAsync(vm.Devices[0]).DrainingUi(_ui);
+        Assert.Equal(["Revoke(p1)"], _sync.Calls);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Running = true, Devices = [devices[0]] } };
+        _ui.RunAll();
+        Assert.Equal(["Den PC"], vm.Devices.Select(d => d.Name));
+    }
+
+    [Fact]
+    public async Task The_host_is_refreshed_on_ticks_every_two_seconds_only_while_it_runs()
+    {
+        var vm = Create();
+        await vm.TickAsync();
+        Assert.Empty(_sync.Calls);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Running = true } };
+        _ui.RunAll();
+        await vm.TickAsync();
+        Assert.Equal(["RefreshHost"], _sync.Calls);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await vm.TickAsync();
+        Assert.Single(_sync.Calls);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await vm.TickAsync();
+        Assert.Equal(2, _sync.Calls.Count);
+    }
+
+    [Fact]
+    public async Task A_slow_refresh_is_not_started_twice_and_a_failing_one_is_ignored()
+    {
+        var slow = new TaskCompletionSource();
+        _sync.Refresh = () => slow.Task;
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true } });
+        var vm = Create();
+
+        var first = vm.TickAsync();
+        Assert.True(SpinWait.SpinUntil(() => _sync.Calls.Count == 1, 5000));
+        _time.Advance(TimeSpan.FromSeconds(5));
+        await vm.TickAsync();
+        Assert.Single(_sync.Calls);
+        slow.SetException(new IOException("hub gone"));
+        await first;
+
+        _sync.Refresh = () => Task.CompletedTask;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        await vm.TickAsync();
+        Assert.Equal(2, _sync.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Host_actions_that_throw_are_shown_and_can_be_dismissed()
+    {
+        var vm = new SyncViewModel(new ThrowingHostSync(), _ui, _time);
+        await vm.ShowPairingCodeAsync().DrainingUi(_ui);
+        Assert.True(vm.HasActionError);
+        Assert.Equal("Couldn't show a pairing code: no hub", vm.ActionError);
+        vm.DismissActionError();
+        Assert.False(vm.HasActionError);
+    }
+
+    private sealed class ThrowingHostSync : ISyncService
+    {
+        public SyncStatus Status { get; } = new() { Host = new HostState { Enabled = true, Running = true } };
+        public event EventHandler<SyncStatus>? Changed { add { } remove { } }
+        public Task<PairResult> PairAsync(string linkText, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task UnpairAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public void SyncNow() { }
+        public Task<SyncOutcome> SyncNowAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public void SetAutoSync(bool enabled) { }
+        public Task SetHostingAsync(bool enabled) => throw new IOException("no hub");
+        public Task ShowPairingCodeAsync() => throw new IOException("no hub");
+        public Task HidePairingCodeAsync() => throw new IOException("no hub");
+        public Task RevokeDeviceAsync(string deviceId) => throw new IOException("no hub");
+        public Task RefreshHostAsync() => throw new IOException("no hub");
+        public Task WhenStartedAsync() => Task.CompletedTask;
+    }
 }

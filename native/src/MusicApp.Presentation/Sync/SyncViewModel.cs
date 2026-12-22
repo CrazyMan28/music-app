@@ -1,9 +1,24 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MusicApp.Core.Sync;
 using MusicApp.Core.Sync.Engine;
 
 namespace MusicApp.Presentation.Sync;
+
+/// <summary>A device paired with this PC's hub, in the host section's list.</summary>
+public sealed record SyncDeviceItem(string Id, string Name, string Detail, bool CanRevoke, bool IsPhone)
+{
+    /// <summary>The Revoke button's accessible name.</summary>
+    public string RevokeName => $"Revoke {Name}";
+
+    internal static SyncDeviceItem From(PairedDevice d) => new(
+        d.Id,
+        d.Name,
+        d.IsThisComputer ? "This PC" : $"Paired · {d.Platform}",
+        !d.IsThisComputer,
+        string.Equals(d.Platform, "android", StringComparison.OrdinalIgnoreCase) || string.Equals(d.Platform, "ios", StringComparison.OrdinalIgnoreCase));
+}
 
 /// <summary>
 /// The "Phone sync" screen (SyncScreen.kt and the old PC app's SyncHostSection.kt): either set up, with the hub's
@@ -17,8 +32,15 @@ public sealed partial class SyncViewModel : ObservableObject
     private readonly IUiDispatcher _ui;
     private readonly TimeProvider _time;
     private SyncStatus _status;
+    /// <summary>How often <see cref="TickAsync"/> re-reads the hub's devices and pairing code.</summary>
+    public static readonly TimeSpan HostRefreshInterval = TimeSpan.FromSeconds(2);
+
     private int _applyPending;
     private bool _applying;
+    private int _refreshing;
+    private DateTimeOffset? _lastRefresh;
+    private readonly Lock _chainLock = new();
+    private Task _chain = Task.CompletedTask;
 
     public SyncViewModel(ISyncService sync, IUiDispatcher ui, TimeProvider? time = null)
     {
@@ -201,16 +223,160 @@ public sealed partial class SyncViewModel : ObservableObject
 
     public void DismissActionError() => ActionError = null;
 
-    // Host
+    // Host sync on this PC
 
+    /// <summary>The "Host sync on this PC" switch.</summary>
     [ObservableProperty]
     public partial bool IsHosting { get; set; }
 
-    /// <summary>Re-reads what changes with the clock ("5 min ago"); the page calls this every second while it is visible.</summary>
-    public Task TickAsync()
+    partial void OnIsHostingChanged(bool value)
+    {
+        if (_applying) return;
+        _ = RunAsync(() => _sync.SetHostingAsync(value), value ? "Couldn't start hosting" : "Couldn't stop hosting");
+    }
+
+    /// <summary>Starting or stopping.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleHosting))]
+    public partial bool IsHostBusy { get; private set; }
+
+    public bool CanToggleHosting => !IsHostBusy;
+
+    [ObservableProperty]
+    public partial bool IsHostRunning { get; private set; }
+
+    /// <summary>Where other devices reach this PC, one <c>host:port</c> a line.</summary>
+    [ObservableProperty]
+    public partial string HostAddressesText { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string HostPortText { get; private set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHostError))]
+    public partial string? HostError { get; private set; }
+
+    public bool HasHostError => HostError is not null;
+
+    [ObservableProperty]
+    public partial bool HasJustPaired { get; private set; }
+
+    [ObservableProperty]
+    public partial string JustPairedText { get; private set; } = "";
+
+    /// <summary>A pairing code is on screen.</summary>
+    [ObservableProperty]
+    public partial bool HasOffer { get; private set; }
+
+    /// <summary>The code's QR modules (no quiet zone); drawn black on white by the page.</summary>
+    [ObservableProperty]
+    public partial QrMatrix? PairingQr { get; private set; }
+
+    /// <summary>The link a paste-only device needs (a secret until it is used).</summary>
+    [ObservableProperty]
+    public partial string PairingLinkText { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string OfferExpiresText { get; private set; } = "";
+
+    public ObservableCollection<SyncDeviceItem> Devices { get; } = [];
+
+    [ObservableProperty]
+    public partial bool HasDevices { get; private set; }
+
+    public Task ShowPairingCodeAsync() => RunAsync(_sync.ShowPairingCodeAsync, "Couldn't show a pairing code");
+
+    public Task HidePairingCodeAsync() => RunAsync(_sync.HidePairingCodeAsync, "Couldn't hide the pairing code");
+
+    /// <summary>Removes a paired device from this PC's hub (never this PC itself).</summary>
+    public Task RevokeAsync(SyncDeviceItem device) =>
+        device.CanRevoke ? RunAsync(() => _sync.RevokeDeviceAsync(device.Id), $"Couldn't remove {device.Name}") : Task.CompletedTask;
+
+    /// <summary>
+    /// The page calls this every second while it is visible: re-reads what changes with the clock ("5 min ago",
+    /// the code's countdown) and, every <see cref="HostRefreshInterval"/> while hosting runs, the hub's devices and
+    /// pairing code (a code being used or expiring). A refresh still running is not started again.
+    /// </summary>
+    public async Task TickAsync()
     {
         StatusLine = DescribeStatusLine(_status);
-        return Task.CompletedTask;
+        OfferExpiresText = DescribeExpiry(_status.Host.Offer);
+        if (!_status.Host.Running) return;
+        var now = _time.GetUtcNow();
+        if (_lastRefresh is { } last && now - last < HostRefreshInterval) return;
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
+        _lastRefresh = now;
+        try
+        {
+            await Task.Run(_sync.RefreshHostAsync).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The next tick tries again; the host reports lasting trouble in its own error.
+        }
+        finally
+        {
+            Volatile.Write(ref _refreshing, 0);
+        }
+    }
+
+    /// <summary>The last host action asked for; they run one after another, off the UI thread, in the order asked.</summary>
+    internal Task PendingHostAction
+    {
+        get { lock (_chainLock) return _chain; }
+    }
+
+    private Task RunAsync(Func<Task> action, string failure)
+    {
+        lock (_chainLock)
+        {
+            // Switching on then off quickly must reach the hub as on, then off.
+            _chain = _chain.ContinueWith(_ => RunOneAsync(action, failure), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            return _chain;
+        }
+    }
+
+    private async Task RunOneAsync(Func<Task> action, string failure)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await _ui.InvokeAsync(() => ActionError = $"{failure}: {ex.Message}").ConfigureAwait(false);
+        }
+    }
+
+    private string DescribeExpiry(PairingOffer? offer)
+    {
+        if (offer is null) return "";
+        var remaining = Math.Max(0, (offer.ExpiresAt - NowMs) / 1000);
+        return $"Expires in {remaining / 60}:{remaining % 60:00}";
+    }
+
+    private void ApplyHost(HostState h)
+    {
+        IsHostBusy = h.Busy;
+        IsHostRunning = h.Running;
+        HostAddressesText = h.Addresses.Count > 0 ? string.Join("\n", h.Addresses) : "No network found - connect to Wi-Fi or Tailscale";
+        HostPortText = h.Port is { } port ? $"Port {port}" : "";
+        HostError = string.IsNullOrWhiteSpace(h.Error) ? null : h.Error;
+        HasJustPaired = !string.IsNullOrWhiteSpace(h.JustPaired);
+        JustPairedText = HasJustPaired ? $"{h.JustPaired} is now paired and will start syncing." : "";
+
+        HasOffer = h.Offer is not null;
+        PairingQr = h.Offer?.Qr;
+        PairingLinkText = h.Offer?.Link ?? "";
+        OfferExpiresText = DescribeExpiry(h.Offer);
+
+        var devices = h.Devices.Select(SyncDeviceItem.From).ToList();
+        if (!devices.SequenceEqual(Devices))
+        {
+            Devices.Clear();
+            foreach (var d in devices) Devices.Add(d);
+        }
+        HasDevices = Devices.Count > 0;
     }
 
     /// <summary>"just now", "5 min ago", "3 h ago", "2 days ago"; a time in the future (clock skew) reads as just now.</summary>
@@ -285,6 +451,8 @@ public sealed partial class SyncViewModel : ObservableObject
             ? $"It is about {Math.Abs(skew!.Value) / 60_000} min {(skew > 0 ? "ahead of" : "behind")} {hub!.Name}. " +
               "The latest edit wins, so edits made here can lose to older ones until Windows sets the time automatically."
             : "";
+
+        ApplyHost(s.Host);
 
         _applying = true;
         try
