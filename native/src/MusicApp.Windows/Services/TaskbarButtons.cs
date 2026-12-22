@@ -11,7 +11,8 @@ namespace MusicApp.WinUI.Services;
 /// ThumbBarAddButtons), like Media Player and Spotify. The buttons' clicks arrive as WM_COMMAND
 /// (THBN_CLICKED), so the window procedure is subclassed; Explorer restarts and the window being hidden to
 /// the tray recreate the taskbar button, which "TaskbarButtonCreated" announces, and the buttons are added
-/// again then. The icons are drawn in code (<see cref="TaskbarGlyphs"/>). The COM calls go through the
+/// again then. The icons are drawn in code (<see cref="TaskbarGlyphs"/>) in the colour of the taskbar's own
+/// theme (<see cref="TaskbarTheme"/>), and drawn again when Windows switches light/dark. The COM calls go through the
 /// interface's vtable with function pointers, so no COM interop marshalling is involved. Never throws:
 /// the buttons are a nicety.
 /// </summary>
@@ -19,6 +20,7 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
 {
     private const uint PreviousId = 1, PlayPauseId = 2, NextId = 3;
     private const uint WM_COMMAND = 0x0111;
+    private const uint WM_SETTINGCHANGE = 0x001A;
     private const int THBN_CLICKED = 0x1800;
     private const uint THB_ICON = 0x2, THB_TOOLTIP = 0x4, THB_FLAGS = 0x8;
     private const uint THBF_ENABLED = 0x0, THBF_DISABLED = 0x1;
@@ -37,7 +39,7 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
     private readonly nint _hwnd;
     private readonly PlayerViewModel _player;
     private readonly uint _taskbarButtonCreated;
-    private readonly Dictionary<TaskbarGlyph, nint> _icons = [];
+    private Dictionary<TaskbarGlyph, nint> _icons = [];
     private nint _taskbar;
     private nint _previousWndProc;
     private bool _added;
@@ -51,12 +53,12 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
     }
 
     /// <summary>Adds the buttons to <paramref name="hwnd"/>'s taskbar thumbnail; null if Windows has no taskbar list.</summary>
-    public static TaskbarButtons? Create(nint hwnd, PlayerViewModel player, bool darkIcons)
+    public static TaskbarButtons? Create(nint hwnd, PlayerViewModel player)
     {
         try
         {
             var buttons = new TaskbarButtons(hwnd, player);
-            if (!buttons.Start(darkIcons))
+            if (!buttons.Start())
             {
                 buttons.Dispose();
                 return null;
@@ -70,7 +72,7 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
         }
     }
 
-    private bool Start(bool darkIcons)
+    private bool Start()
     {
         var clsid = ClsidTaskbarList;
         var iid = IidTaskbarList3;
@@ -89,11 +91,7 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
             return false;
         }
 
-        var size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(_hwnd));
-        if (size <= 0) size = 16;
-        // Dark symbols on the light thumbnail toolbar of light mode, white ones in dark mode.
-        var rgb = darkIcons ? 0x1A1A1Au : 0xFFFFFFu;
-        foreach (var glyph in Enum.GetValues<TaskbarGlyph>()) _icons[glyph] = MakeIcon(glyph, size, rgb);
+        _icons = MakeIcons();
 
         s_current = this;
         _previousWndProc = SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nint>)&WndProc);
@@ -108,6 +106,41 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
         _player.PropertyChanged += OnPlayerChanged;
         CrashLog.Info("Taskbar buttons added");
         return true;
+    }
+
+    /// <summary>The four symbols at the small-icon size, dark on a light taskbar and white on a dark one.</summary>
+    private Dictionary<TaskbarGlyph, nint> MakeIcons()
+    {
+        var size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(_hwnd));
+        if (size <= 0) size = 16;
+        var rgb = TaskbarTheme.SymbolColor(LightTaskbar());
+        var icons = new Dictionary<TaskbarGlyph, nint>();
+        foreach (var glyph in Enum.GetValues<TaskbarGlyph>()) icons[glyph] = MakeIcon(glyph, size, rgb);
+        return icons;
+    }
+
+    /// <summary>The taskbar's theme (not the app's): HKCU\...\Themes\Personalize SystemUsesLightTheme.</summary>
+    private static bool LightTaskbar()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(TaskbarTheme.PersonalizeKey);
+            return TaskbarTheme.SystemUsesLightTheme(key?.GetValue(TaskbarTheme.SystemUsesLightThemeValue));
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Windows switched light/dark: redraw the symbols for the new taskbar colour.</summary>
+    private void OnThemeChanged()
+    {
+        if (_disposed || _taskbar == 0) return;
+        var old = _icons;
+        _icons = MakeIcons();
+        AddOrUpdate();
+        foreach (var icon in old.Values) if (icon != 0) DestroyIcon(icon); // the buttons now show the new ones
     }
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
@@ -170,6 +203,10 @@ internal sealed unsafe partial class TaskbarButtons : IDisposable
             {
                 self.OnClicked((uint)(wParam.ToInt64() & 0xFFFF));
                 return 0;
+            }
+            if (message == WM_SETTINGCHANGE && lParam != 0 && TaskbarTheme.IsThemeChange(Marshal.PtrToStringUni(lParam)))
+            {
+                self.OnThemeChanged();
             }
             if (self._taskbarButtonCreated != 0 && message == self._taskbarButtonCreated)
             {
