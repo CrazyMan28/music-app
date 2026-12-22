@@ -34,6 +34,7 @@ public sealed class PlaybackController : IPlaybackController
     private readonly ISystemMediaControls _media;
     private readonly ISettingsStore _settings;
     private readonly Random _random;
+    private readonly ITimer _volumeSave;
     private readonly Lock _gate = new();
 
     private List<Entry> _original = [];
@@ -45,6 +46,7 @@ public sealed class PlaybackController : IPlaybackController
     private double _volume;
     private string? _lastError;
     private int _failuresInARow;
+    private bool _volumeUnsaved;
     private volatile bool _disposed;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
@@ -55,6 +57,7 @@ public sealed class PlaybackController : IPlaybackController
         _media = mediaControls;
         _settings = settings;
         _random = random ?? new Random();
+        _volumeSave = (time ?? TimeProvider.System).CreateTimer(_ => SaveVolume(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
         var saved = settings.Current;
         _shuffle = saved.Shuffle;
@@ -138,8 +141,10 @@ public sealed class PlaybackController : IPlaybackController
             {
                 _volume = volume;
                 _audio.Volume = volume;
+                // Saving is a file write: once the slider has stopped moving, not on every tick.
+                _volumeUnsaved = true;
+                if (!_disposed) _volumeSave.Change(VolumeSaveDelay, Timeout.InfiniteTimeSpan);
             }
-            _settings.Update(s => s with { Volume = volume });
             Notify();
         }
     }
@@ -411,10 +416,27 @@ public sealed class PlaybackController : IPlaybackController
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    private void SaveVolume()
+    {
+        double volume;
+        lock (_gate)
+        {
+            if (!_volumeUnsaved) return;
+            _volumeUnsaved = false;
+            volume = _volume;
+        }
+        _settings.Update(s => s with { Volume = volume });
+    }
+
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        _volumeSave.Dispose();
+        SaveVolume();
         _audio.Ended -= OnEnded;
         _audio.Failed -= OnFailed;
         _media.ButtonPressed -= OnButton;
