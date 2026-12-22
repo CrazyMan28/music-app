@@ -61,6 +61,8 @@ public class EndpointAudioDeviceMonitorTests
         public AudioEndpoint? Describe(string id) => id == "broken" ? throw new InvalidOperationException("gone") : Devices.GetValueOrDefault(id);
         public void ChangeDefault(string? id) { Default = id; DefaultOutputChanged?.Invoke(this, id); }
         public void Gone(string id) => OutputGone?.Invoke(this, id);
+        /// <summary>A default-changed report as it arrives, possibly late: the default may have moved on since.</summary>
+        public void Report(string? id) => DefaultOutputChanged?.Invoke(this, id);
         public void Dispose() => Disposed = true;
     }
 
@@ -135,6 +137,23 @@ public class EndpointAudioDeviceMonitorTests
     }
 
     [Fact]
+    public void Default_changes_that_arrive_out_of_order_still_follow_the_output_in_use()
+    {
+        using var monitor = new EndpointAudioDeviceMonitor(_source);
+        var removed = new List<AudioOutputKind>();
+        monitor.OutputRemoved += (_, k) => removed.Add(k);
+
+        // phones -> speakers -> buds, but the two reports arrive the other way round.
+        _source.Default = "buds";
+        _source.Report("buds");
+        _source.Report("speakers");
+
+        Assert.Equal(AudioOutputKind.Bluetooth, monitor.CurrentKind);
+        _source.Gone("buds"); // unplugging what plays must still pause
+        Assert.Equal([AudioOutputKind.Bluetooth], removed);
+    }
+
+    [Fact]
     public void A_device_that_cannot_be_read_is_unknown()
     {
         _source.Default = "broken";
@@ -152,5 +171,58 @@ public class EndpointAudioDeviceMonitorTests
         _source.ChangeDefault("speakers");
         Assert.True(_source.Disposed);
         Assert.Equal(0, changes);
+    }
+}
+
+public class OrderedWorkQueueTests
+{
+    [Fact]
+    public async Task Work_runs_one_at_a_time_in_the_order_it_was_posted()
+    {
+        var done = new List<int>();
+        var running = 0;
+        var overlap = false;
+        var failures = new List<Exception>();
+        using var queue = new OrderedWorkQueue(failures.Add);
+        var last = new TaskCompletionSource();
+        for (var i = 0; i < 200; i++)
+        {
+            var n = i;
+            queue.Post(() =>
+            {
+                if (Interlocked.Increment(ref running) > 1) overlap = true;
+                if (n % 7 == 0) Thread.Sleep(1);
+                lock (done) done.Add(n);
+                Interlocked.Decrement(ref running);
+                if (n == 199) last.TrySetResult();
+            });
+        }
+        await last.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(overlap);
+        Assert.Equal(Enumerable.Range(0, 200), done);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public async Task A_failing_item_is_reported_and_the_rest_still_run()
+    {
+        var failures = new List<Exception>();
+        using var queue = new OrderedWorkQueue(e => { lock (failures) failures.Add(e); });
+        var after = new TaskCompletionSource();
+        queue.Post(() => throw new InvalidOperationException("boom"));
+        queue.Post(after.SetResult);
+        await after.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("boom", Assert.Single(failures).Message);
+    }
+
+    [Fact]
+    public async Task Nothing_runs_after_dispose()
+    {
+        var ran = false;
+        var queue = new OrderedWorkQueue(_ => { });
+        queue.Dispose();
+        queue.Post(() => ran = true);
+        await Task.Delay(100);
+        Assert.False(ran);
     }
 }

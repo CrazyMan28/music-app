@@ -197,6 +197,25 @@ public class PlayerViewModelTests
     }
 
     [Fact]
+    public void The_mute_button_and_the_mute_key_share_one_memory()
+    {
+        using var player = new PlaybackController(new SilentAudioOutput(), new NoMediaControls(), new FakeSettings());
+        player.Volume = 0.8;
+        var shortcuts = new PlayerShortcuts(player);
+        var vm = new PlayerViewModel(player, _library, new ImmediateDispatcher());
+
+        shortcuts.Execute(ShortcutAction.Mute); // M
+        Assert.True(vm.IsMuted);
+        vm.ToggleMuteCommand.Execute(null);     // the button
+        Assert.Equal(0.8, player.Volume, 3);
+        Assert.Equal(80, vm.Volume, 3);
+
+        vm.ToggleMuteCommand.Execute(null);
+        shortcuts.Execute(ShortcutAction.Mute);
+        Assert.Equal(0.8, player.Volume, 3);
+    }
+
+    [Fact]
     public void Unmute_from_a_volume_dragged_to_zero_goes_to_half()
     {
         _player.Volume = 0;

@@ -41,6 +41,8 @@ internal sealed class FakeCloudAi : ICloudAi
     public AiResult<AiConnectionInfo> TestResult { get; set; } = AiResult<AiConnectionInfo>.Success(new AiConnectionInfo(["m1", "m2"]));
     public LocalServerDetection? Detection { get; set; }
     public TaskCompletionSource? ChatGate { get; set; }
+    /// <summary>When set, ChatAsync and TestConnectionAsync throw this (e.g. a request that couldn't be built).</summary>
+    public Func<Exception>? Throws { get; set; }
 
     public Task<AiResult<SongQuery>> ResolveSongQueryAsync(string userText, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<AiResult<AiRecommendations>> RecommendSongsAsync(string userText, CancellationToken ct = default) => throw new NotSupportedException();
@@ -48,12 +50,14 @@ internal sealed class FakeCloudAi : ICloudAi
     public async Task<AiResult<ChatMessage>> ChatAsync(IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatTool>? tools, CancellationToken ct = default)
     {
         if (ChatGate is { } gate) await gate.Task.WaitAsync(ct);
+        if (Throws is { } chatThrows) throw chatThrows();
         return ChatReplies.Count > 0 ? ChatReplies.Dequeue() : AiResult<ChatMessage>.Success(new ChatMessage("assistant", "ok"));
     }
 
     public Task<AiResult<AiConnectionInfo>> TestConnectionAsync(AiProvider provider, string keyOrUrl, CancellationToken ct = default)
     {
         Tests.Add((provider, keyOrUrl));
+        if (Throws is { } testThrows) throw testThrows();
         return Task.FromResult(TestResult);
     }
 

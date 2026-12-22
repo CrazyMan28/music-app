@@ -89,6 +89,21 @@ public sealed class GstAudioOutputTests : IDisposable
     }
 
     [Fact]
+    public async Task A_seek_right_after_Open_is_kept_while_paused_and_played_from()
+    {
+        // "Resume where you left off" seeks straight after Open, before playbin has prerolled.
+        using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
+        output.Open(TestAudio.WriteTone(Path.Combine(_dir, "resume.wav"), 3));
+        output.Seek(TimeSpan.FromSeconds(2));
+        await Task.Delay(500);
+        Assert.InRange(output.Position.TotalSeconds, 1.9, 2.1);
+
+        output.Play();
+        await Task.Delay(200);
+        Assert.True(output.Position >= TimeSpan.FromSeconds(2), $"played from {output.Position}");
+    }
+
+    [Fact]
     public async Task A_file_that_is_not_audio_fails_with_a_message()
     {
         using var output = new GstAudioOutput(audioSink: "fakesink");

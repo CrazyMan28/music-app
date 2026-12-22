@@ -204,14 +204,15 @@ public sealed class CoreServices : IAsyncDisposable
 
     private async Task DisposeServicesAsync()
     {
-        // Sync first: a pass reads and writes the library and the music folder until it has stopped.
+        // The place in the song first: quick, and the app gives shutdown only a few seconds.
+        _resume?.Dispose();
+        // Then sync: a pass reads and writes the library and the music folder until it has stopped.
         if (_sync is not null) await _sync.DisposeAsync().ConfigureAwait(false);
         if (_presence is not null) await _presence.DisposeAsync().ConfigureAwait(false);
         await Discord.DisposeAsync().ConfigureAwait(false);
         SleepTimer?.Dispose();
         HeadphoneGuard?.Dispose();
         _devices?.Dispose();
-        _resume?.Dispose(); // saves the final position: before the player goes
         Player.Dispose();
         _audio?.Dispose();
         _mediaControls?.Dispose();

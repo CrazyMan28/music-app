@@ -156,6 +156,11 @@ public sealed partial class AiSettingsViewModel : ObservableObject
     public void SaveApiKey(AiProvider provider, string? key)
     {
         if (string.IsNullOrWhiteSpace(key) || !provider.NeedsApiKey()) return;
+        if (!ApiKeyCharacters.AreValid(key.Trim()))
+        {
+            SetTestResult(provider, ApiKeyCharacters.Message); // never the key itself
+            return;
+        }
         _ai.SetApiKey(provider, key);
         RefreshKeys();
         RefreshStatus();
@@ -192,7 +197,7 @@ public sealed partial class AiSettingsViewModel : ObservableObject
             {
                 if (!result.IsSuccess)
                 {
-                    SetTestResult(provider, $"Couldn't connect: {result.Error}");
+                    SetTestResult(provider, $"Couldn't connect: {AiErrorText.Scrub(result.Error, value)}");
                     return;
                 }
                 var info = result.Value!;
@@ -204,7 +209,7 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await _ui.InvokeAsync(() => SetTestResult(provider, $"Couldn't connect: {ex.Message}")).ConfigureAwait(false);
+            await _ui.InvokeAsync(() => SetTestResult(provider, $"Couldn't connect: {AiErrorText.For(ex, value)}")).ConfigureAwait(false);
         }
         finally
         {
@@ -237,7 +242,7 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await _ui.InvokeAsync(() => LocalServerTestResult = $"Couldn't look for a local server: {ex.Message}").ConfigureAwait(false);
+            await _ui.InvokeAsync(() => LocalServerTestResult = $"Couldn't look for a local server: {AiErrorText.For(ex)}").ConfigureAwait(false);
         }
         finally
         {

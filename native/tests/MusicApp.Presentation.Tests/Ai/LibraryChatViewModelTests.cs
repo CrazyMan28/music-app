@@ -193,4 +193,17 @@ public sealed class LibraryChatViewModelTests : IDisposable
         Assert.Equal("Library chat needs a cloud AI or a local server: it uses tools that on-device models can't. Add your OpenRouter API key and pick a model in Settings > AI to use this.", vm.StatusText);
         Assert.False(vm.SendCommand.CanExecute(null));
     }
+
+    [Fact]
+    public async Task A_chat_request_that_could_not_be_built_never_shows_the_key()
+    {
+        _cloud.Throws = () => new FormatException("The format of value 'Bearer sk-a,b' is invalid.");
+        var vm = Create();
+        await vm.LoadAsync().DrainingUi(_ui);
+        vm.Draft = "hi";
+        await vm.SendAsync().DrainingUi(_ui);
+        Assert.NotNull(vm.Error);
+        Assert.DoesNotContain("sk-a,b", vm.Error);
+        Assert.Contains("characters an API key can't have", vm.Error);
+    }
 }

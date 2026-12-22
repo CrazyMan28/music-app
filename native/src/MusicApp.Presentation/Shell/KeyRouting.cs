@@ -24,8 +24,9 @@ public enum FocusedControl
 
 /// <summary>
 /// Turns a window's key presses into <see cref="PlayerShortcuts"/> calls. Shortcuts with Ctrl or Alt work
-/// wherever the focus is; plain keys (Space, M, Shift+arrows) are left to a focused control that uses them
-/// itself, so typing and pressing a focused button with Space keep working.
+/// wherever the focus is, except the chords a text box uses to edit (<see cref="KeyChord.WorksWhileTyping"/>);
+/// plain keys (Space, M, Shift+arrows) are left to a focused control that uses them itself, so typing and
+/// pressing a focused button with Space keep working.
 /// </summary>
 public static class KeyRouting
 {
@@ -54,7 +55,8 @@ public static class KeyRouting
     /// <returns>True when the key was used: mark the key event handled.</returns>
     public static bool Handle(PlayerShortcuts shortcuts, KeyChord chord, FocusedControl focus, bool isRepeat = false)
     {
-        if (!chord.WorksWhileTyping && UsesPlainKeys(focus)) return false;
+        // A text box keeps its editing chords too (Ctrl+arrows, Ctrl+C...); other controls only their plain keys.
+        if (focus == FocusedControl.TextInput ? !chord.WorksWhileTyping : !chord.HasCommandModifier && UsesPlainKeys(focus)) return false;
         if (isRepeat)
         {
             if (shortcuts.Map.Find(chord) is not { } action) return false;
@@ -67,5 +69,5 @@ public static class KeyRouting
         action is ShortcutAction.SeekForward10 or ShortcutAction.SeekBack10 or ShortcutAction.VolumeUp or ShortcutAction.VolumeDown;
 
     private static bool UsesPlainKeys(FocusedControl focus) =>
-        focus is FocusedControl.TextInput or FocusedControl.Button or FocusedControl.Toggle or FocusedControl.Selector or FocusedControl.Slider;
+        focus is FocusedControl.Button or FocusedControl.Toggle or FocusedControl.Selector or FocusedControl.Slider;
 }

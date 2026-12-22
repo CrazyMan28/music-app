@@ -58,3 +58,24 @@ public static class TaskbarGlyphs
         return Math.Abs(v - 0.5) <= half;
     }
 }
+
+/// <summary>
+/// Which colour the taskbar thumbnail symbols get. The thumbnail toolbar is drawn by the taskbar, so it follows
+/// the Windows (taskbar) theme - HKCU\<see cref="PersonalizeKey"/> SystemUsesLightTheme - not the app's theme,
+/// and it changes when Windows broadcasts WM_SETTINGCHANGE with "ImmersiveColorSet".
+/// </summary>
+public static class TaskbarTheme
+{
+    public const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    public const string SystemUsesLightThemeValue = "SystemUsesLightTheme";
+    public const string ThemeChangedSetting = "ImmersiveColorSet";
+
+    /// <summary>The registry value (a DWORD, read as int) says the taskbar is light. Missing: dark, Windows' default.</summary>
+    public static bool SystemUsesLightTheme(object? value) => value is int i && i != 0;
+
+    /// <summary>Dark symbols on a light taskbar, white ones on a dark taskbar (0xRRGGBB).</summary>
+    public static uint SymbolColor(bool lightTaskbar) => lightTaskbar ? 0x1A1A1Au : 0xFFFFFFu;
+
+    /// <summary>A WM_SETTINGCHANGE whose setting name means the light/dark theme may have changed.</summary>
+    public static bool IsThemeChange(string? setting) => string.Equals(setting, ThemeChangedSetting, StringComparison.Ordinal);
+}

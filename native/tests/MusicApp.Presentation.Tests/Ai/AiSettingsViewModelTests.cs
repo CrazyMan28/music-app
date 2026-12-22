@@ -101,6 +101,33 @@ public class AiSettingsViewModelTests
     }
 
     [Fact]
+    public async Task A_key_that_breaks_the_request_is_never_shown_back()
+    {
+        _cloud.Throws = () => new FormatException("The format of value 'Bearer sk-a,b' is invalid.");
+        var vm = Create();
+        await vm.TestConnectionAsync(AiProvider.Mistral, "sk-a,b").DrainingUi(_ui);
+        Assert.DoesNotContain("sk-a,b", vm.MistralTestResult);
+        Assert.Contains("characters an API key can't have", vm.MistralTestResult);
+
+        _cloud.Throws = () => new InvalidOperationException("Request to https://x failed with header Bearer sk-secret-123");
+        await vm.TestConnectionAsync(AiProvider.Mistral, "sk-secret-123").DrainingUi(_ui);
+        Assert.DoesNotContain("sk-secret-123", vm.MistralTestResult);
+    }
+
+    [Fact]
+    public void A_key_with_characters_no_API_key_has_is_not_saved()
+    {
+        var vm = Create();
+        vm.SaveApiKey(AiProvider.Mistral, "sk-a,b");
+        vm.SaveApiKey(AiProvider.OpenRouter, "sk-\"quoted\"");
+        vm.SaveApiKey(AiProvider.OpenRouter, "sk-two words");
+        Assert.Empty(_ai.Calls);
+        Assert.Equal("That key has characters an API key can't have.", vm.MistralTestResult);
+        Assert.DoesNotContain("quoted", vm.OpenRouterTestResult);
+        Assert.Equal("Not set", vm.MistralKeyStatus);
+    }
+
+    [Fact]
     public async Task The_local_server_is_tested_at_its_address_and_detect_fills_it_in()
     {
         var vm = Create();

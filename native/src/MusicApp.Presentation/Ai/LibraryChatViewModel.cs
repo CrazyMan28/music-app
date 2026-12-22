@@ -205,7 +205,7 @@ public sealed partial class LibraryChatViewModel : ObservableObject
             await _ui.InvokeAsync(() =>
             {
                 if (Messages.Count > 0 && Messages[^1].Id == 0) Messages.RemoveAt(Messages.Count - 1);
-                Error = $"Something went wrong: {ex.Message}";
+                Error = $"Something went wrong: {AiErrorText.For(ex)}";
                 if (Draft.Length == 0) Draft = text;
             }).ConfigureAwait(false);
         }

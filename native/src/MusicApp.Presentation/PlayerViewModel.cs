@@ -16,7 +16,6 @@ public sealed partial class PlayerViewModel : ObservableObject
     private readonly IUiDispatcher _ui;
     private long? _songId;
     private bool _syncing;
-    private double? _beforeMute;
 
     public PlayerViewModel(IPlaybackController player, ILibraryStore library, IUiDispatcher ui)
     {
@@ -200,19 +199,20 @@ public sealed partial class PlayerViewModel : ObservableObject
         Repeat = _player.Repeat;
     }
 
-    /// <summary>Mutes, remembering the volume; unmuting brings it back (or half, if it was dragged to zero).</summary>
+    /// <summary>Mutes, remembering the volume; unmuting brings it back (or half, if it was dragged to zero).
+    /// The player keeps the memory, shared with the mute key and the tray.</summary>
     [RelayCommand]
     private void ToggleMute()
     {
-        if (Volume > 0)
+        _player.ToggleMute();
+        _syncing = true;
+        try
         {
-            _beforeMute = Volume;
-            Volume = 0;
+            Volume = _player.Volume * 100;
         }
-        else
+        finally
         {
-            Volume = _beforeMute is > 0 ? _beforeMute.Value : 50;
-            _beforeMute = null;
+            _syncing = false;
         }
     }
 
