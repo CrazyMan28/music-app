@@ -202,16 +202,31 @@ public sealed class SqliteLibraryStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task The_remembered_liked_playlist_wins_even_if_renamed()
+    public async Task A_remembered_id_of_a_playlist_not_named_liked_songs_is_ignored()
     {
+        // After a damaged database is moved aside, ids restart: the remembered id may now be "Workout".
         var song = await Add("vid000000a");
-        var p = await _store.CreatePlaylistAsync("My favourites");
-        _liked.LikedPlaylistId = p.Id;
+        var workout = await _store.CreatePlaylistAsync("Workout");
+        _liked.LikedPlaylistId = workout.Id;
 
-        await _store.ToggleLikeAsync(song.Id);
+        Assert.False(await _store.IsLikedAsync(song.Id));
+        Assert.True(await _store.ToggleLikeAsync(song.Id));
 
-        Assert.Equal([song.Id], (await _store.GetPlaylistSongsAsync(p.Id)).Select(s => s.Id));
-        Assert.Single(await _store.GetPlaylistsAsync());
+        Assert.Empty(await _store.GetPlaylistSongsAsync(workout.Id));
+        var liked = (await _store.GetPlaylistsAsync()).Single(p => p.IsLiked);
+        Assert.Equal(liked.Id, _liked.LikedPlaylistId);
+        Assert.Equal([song.Id], (await _store.GetPlaylistSongsAsync(liked.Id)).Select(s => s.Id));
+        Assert.Equal(liked.Id, (await _store.GetPlaylistsAsync())[0].Id);
+    }
+
+    [Fact]
+    public void A_new_database_forgets_a_remembered_liked_id()
+    {
+        var liked = new InMemoryLikedPlaylist { LikedPlaylistId = 7 };
+
+        using var store = SqliteLibraryStore.Open(_dir.File("fresh.db"), new LibraryStoreOptions { LikedPlaylist = liked });
+
+        Assert.Null(liked.LikedPlaylistId);
     }
 
     [Fact]
@@ -228,6 +243,31 @@ public sealed class SqliteLibraryStoreTests : IDisposable
         Assert.Equal(first.Id, _liked.LikedPlaylistId);
         Assert.Equal([song.Id], (await _store.GetPlaylistSongsAsync(first.Id)).Select(s => s.Id));
         Assert.Equal(2, (await _store.GetPlaylistsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task A_like_that_fails_and_rolls_back_does_not_remember_the_liked_playlist_id()
+    {
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => _store.ToggleLikeAsync(999)); // no such song
+
+        Assert.Null(_liked.LikedPlaylistId);
+        Assert.Empty(await _store.GetPlaylistsAsync());
+    }
+
+    private sealed class UnsavableLiked : ILikedPlaylistPreference
+    {
+        public long? LikedPlaylistId { get => null; set => throw new IOException("disk full"); }
+    }
+
+    [Fact]
+    public async Task A_like_is_kept_even_when_the_liked_id_cannot_be_saved()
+    {
+        using var store = SqliteLibraryStore.Open(_dir.File("other.db"), new LibraryStoreOptions { LikedPlaylist = new UnsavableLiked() });
+        var song = await store.AddSongAsync(new NewSong("T", "A", "abcdefghijk", _dir.File("abcdefghijk.m4a"), 1, null));
+
+        Assert.True(await store.ToggleLikeAsync(song.Id));
+
+        Assert.True(await store.IsLikedAsync(song.Id));
     }
 
     [Fact]

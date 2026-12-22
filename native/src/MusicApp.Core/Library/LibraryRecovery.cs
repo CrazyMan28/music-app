@@ -9,6 +9,13 @@ namespace MusicApp.Core.Library;
 /// Files are named <c>&lt;videoId&gt;.&lt;ext&gt;</c> (DesktopDownloadRepository; LocalLibraryImporter uses
 /// <c>local-&lt;hash&gt;.&lt;ext&gt;</c>), the rule BlobNames enforces. Details come from the newest backup or
 /// <c>music-app.db.bak-v*</c> that knows the song, else the file's tags, else the id itself.
+/// <para>
+/// How much comes back depends on the library. When it is empty (first start after an upgrade that
+/// lost it, a new or replaced database file) every playable file is restored, with whole playlists
+/// from the backups: that is what recovery is for. When it has songs, it is in normal use, so a file
+/// only comes back if a backup knows its id, and only into playlists that still exist (and Liked
+/// Songs): a playlist missing now was deleted by the user after that backup.
+/// </para>
 /// </summary>
 internal static partial class LibraryRecovery
 {
@@ -35,6 +42,7 @@ internal static partial class LibraryRecovery
         var knownPaths = songs.Select(s => SafeFullPath(s.LocalPath)).ToHashSet(pathComparer);
 
         var orphans = new SortedDictionary<string, string>(StringComparer.Ordinal); // videoId -> file
+        var stems = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in Directory.EnumerateFiles(paths.MusicDirectory))
         {
             var name = Path.GetFileName(file);
@@ -43,11 +51,16 @@ internal static partial class LibraryRecovery
             if (dot <= 0) continue;
             var id = name[..dot];
             var ext = name[(dot + 1)..];
+            stems.Add(id);
+            // The user deleted it (its file was kept, or still in use): never bring it back.
+            if (store.Deleted.Contains(id)) continue;
             if (!VideoId().IsMatch(id) || !Extension().IsMatch(ext) || !AudioExtensions.Contains(ext)) continue;
             if (knownIds.Contains(id) || knownPaths.Contains(Path.GetFullPath(file))) continue;
             orphans.TryAdd(id, Path.GetFullPath(file));
         }
+        store.Deleted.ForgetWithoutFiles(stems.Contains);
         if (orphans.Count == 0) return 0;
+        var wholeLibrary = songs.Count == 0;
 
         var known = FromDonors(paths, orphans.Keys.ToList());
         var entries = new List<(Membership M, long SongId, string VideoId)>();
@@ -55,6 +68,9 @@ internal static partial class LibraryRecovery
         foreach (var (id, file) in orphans)
         {
             ct.ThrowIfCancellationRequested();
+            // The old app left empty and half-written files behind from failed or cancelled downloads
+            // (DesktopDownloadRepository never deleted them): only a file that plays comes back.
+            if (Playable(file, tags) is not { } t) continue;
             Song song;
             if (known.TryGetValue(id, out var k))
             {
@@ -62,11 +78,14 @@ internal static partial class LibraryRecovery
                     DateTimeOffset.FromUnixTimeMilliseconds(k.AddedAt), ct).ConfigureAwait(false);
                 entries.AddRange(k.Playlists.Select(m => (m, song.Id, id)));
             }
+            else if (wholeLibrary)
+            {
+                song = await store.AddSongAtAsync(new NewSong(t.Title ?? id, t.Artist ?? "", id, file, t.DurationMs, null),
+                    new DateTimeOffset(File.GetLastWriteTimeUtc(file)), ct).ConfigureAwait(false);
+            }
             else
             {
-                var t = tags.Read(file);
-                song = await store.AddSongAtAsync(new NewSong(t?.Title ?? id, t?.Artist ?? "", id, file, t?.DurationMs ?? 0, null),
-                    new DateTimeOffset(File.GetLastWriteTimeUtc(file)), ct).ConfigureAwait(false);
+                continue; // a file the user's library never knew: not ours to add while it is in use
             }
             recovered++;
         }
@@ -74,11 +93,28 @@ internal static partial class LibraryRecovery
         foreach (var group in entries.GroupBy(e => e.M.Playlist, StringComparer.Ordinal))
         {
             var createdAt = DateTimeOffset.FromUnixTimeMilliseconds(group.Min(e => e.M.PlaylistCreatedAt));
-            var playlistId = await store.FindOrCreatePlaylistAsync(group.Key, createdAt, ct).ConfigureAwait(false);
+            var playlistId = wholeLibrary || group.Key == Playlist.LikedName
+                ? await store.FindOrCreatePlaylistAsync(group.Key, createdAt, ct).ConfigureAwait(false)
+                : await store.FindPlaylistAsync(group.Key, ct).ConfigureAwait(false);
+            if (playlistId is not { } id) continue;
             foreach (var e in group.OrderBy(e => e.M.Position).ThenBy(e => e.M.AddedAt).ThenBy(e => e.VideoId, StringComparer.Ordinal))
-                await store.AddToPlaylistAsync(playlistId, e.SongId, ct).ConfigureAwait(false);
+                await store.AddToPlaylistAsync(id, e.SongId, ct).ConfigureAwait(false);
         }
         return recovered;
+    }
+
+    /// <summary>The file's tags when it is a non-empty audio file with a duration, else null.</summary>
+    private static AudioTags? Playable(string file, IAudioTagReader tags)
+    {
+        try
+        {
+            if (new FileInfo(file).Length == 0) return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        return tags.Read(file) is { DurationMs: > 0 } t ? t : null;
     }
 
     /// <summary>What the newest donor database that has each id says about it.</summary>

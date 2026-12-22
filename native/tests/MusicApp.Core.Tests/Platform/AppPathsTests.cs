@@ -105,4 +105,45 @@ public class AppPathsTests
             Environment.SetEnvironmentVariable("MUSICAPP_DATA_DIR", old);
         }
     }
+
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    [Fact]
+    public void The_data_directory_and_its_missing_parents_are_created_owner_only_on_linux()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var temp = new Support.TempDir();
+        var paths = new AppPaths(Path.Combine(temp.Path, "share", "musicapp"));
+
+        paths.CreateDataDirectory();
+
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(paths.DataDirectory));
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(Path.Combine(temp.Path, "share")));
+    }
+
+    [Fact]
+    public void An_existing_data_directory_open_to_others_is_tightened_to_owner_only_on_linux()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var temp = new Support.TempDir();
+        var paths = new AppPaths(Path.Combine(temp.Path, "musicapp"));
+        Directory.CreateDirectory(paths.DataDirectory, OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+        paths.CreateDataDirectory();
+
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(paths.DataDirectory));
+    }
+
+    [Fact]
+    public void Owner_only_directories_are_created_with_their_parents_on_linux()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var temp = new Support.TempDir();
+        var dir = Path.Combine(temp.Path, "data", "logs");
+
+        AppPaths.CreateOwnerOnlyDirectory(dir);
+
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(dir));
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(Path.GetDirectoryName(dir)!));
+    }
 }

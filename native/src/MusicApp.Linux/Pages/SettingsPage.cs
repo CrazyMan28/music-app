@@ -75,7 +75,7 @@ public sealed class SettingsPage
         open.SetValign(Gtk.Align.Center);
         open.OnClicked += (_, _) => _ui.Run(() =>
         {
-            Directory.CreateDirectory(paths.DataDirectory);
+            paths.CreateDataDirectory();
             return Dialogs.OpenFolderAsync(_ui.Window, paths.DataDirectory);
         }, "Could not open the folder");
         folder.AddSuffix(open);

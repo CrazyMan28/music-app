@@ -10,6 +10,13 @@ public sealed record LibraryStoreOptions
 
     /// <summary>Clock for <c>addedAt</c>/<c>createdAt</c>. Defaults to <see cref="DateTimeOffset.UtcNow"/>.</summary>
     public Func<DateTimeOffset>? Clock { get; init; }
+
+    /// <summary>
+    /// Deletes a song's file for <see cref="SqliteLibraryStore.DeleteSongAsync"/>; defaults to
+    /// <see cref="File.Delete"/>. An <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>
+    /// (e.g. the file is still open) leaves the delete pending, retried at the next start.
+    /// </summary>
+    public Action<string>? DeleteFile { get; init; }
 }
 
 /// <summary>
@@ -27,10 +34,13 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ILikedPlaylistPreference _liked;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Action<string> _deleteFile;
     private bool _disposed;
 
-    private SqliteLibraryStore(SqliteConnection db, bool readOnly, string? problem, int onDiskVersion, LibraryStoreOptions options)
+    private SqliteLibraryStore(SqliteConnection db, string databaseFile, bool readOnly, string? problem, int onDiskVersion, LibraryStoreOptions options)
     {
+        Deleted = new DeletedSongs(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databaseFile)) ?? "", DeletedSongsFileName));
+        _deleteFile = options.DeleteFile ?? File.Delete;
         _db = db;
         IsReadOnly = readOnly;
         Problem = problem;
@@ -48,6 +58,14 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     /// <summary>The schema version the file had before it was opened (0 for a new file).</summary>
     public int OnDiskVersion { get; }
 
+    /// <summary>Next to the database: the songs the user deleted (see <see cref="DeletedSongs"/>).</summary>
+    public const string DeletedSongsFileName = "deleted-songs.json";
+
+    internal DeletedSongs Deleted { get; }
+
+    /// <summary>Deletes song files that were still in use when their song was deleted.</summary>
+    internal void RetryPendingFileDeletes() => Deleted.RetryPendingFiles(_deleteFile);
+
     public event EventHandler? Changed;
 
     /// <summary>
@@ -59,7 +77,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     {
         options ??= new LibraryStoreOptions();
         var dir = Path.GetDirectoryName(Path.GetFullPath(databaseFile));
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (!string.IsNullOrEmpty(dir)) Platform.AppPaths.CreateOwnerOnlyDirectory(dir);
 
         var exists = File.Exists(databaseFile);
         var version = 0;
@@ -73,7 +91,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         {
             var ro = Connect(databaseFile, SqliteOpenMode.ReadOnly);
             Execute(ro, "PRAGMA query_only = ON");
-            return new SqliteLibraryStore(ro, readOnly: true,
+            return new SqliteLibraryStore(ro, databaseFile, readOnly: true,
                 $"Your library was saved by a newer version of MusicApp (database version {version}). " +
                 "It is shown read-only so nothing is lost: install the newest MusicApp to change it again.",
                 version, options);
@@ -86,7 +104,11 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             Execute(db, "PRAGMA foreign_keys = ON");
             Execute(db, "PRAGMA busy_timeout = 5000");
             if (version < RoomSchemaV3.Version || !HasRoomTables(db)) Upgrade(db);
-            return new SqliteLibraryStore(db, readOnly: false, problem: null, version, options);
+            var store = new SqliteLibraryStore(db, databaseFile, readOnly: false, problem: null, version, options);
+            // A new file (first start, or a damaged one moved aside) restarts playlist ids: an id
+            // remembered for the old file would now name some other playlist.
+            if (!exists) store.ForgetLikedId();
+            return store;
         }
         catch
         {
@@ -180,25 +202,33 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             cmd.ExecuteNonQuery();
             return (FindByVideoId(song.SourceVideoId)!, true);
         }, raiseChanged: false).ConfigureAwait(false);
-        if (inserted) RaiseChanged();
+        if (inserted)
+        {
+            Deleted.Forget(result.SourceVideoId);
+            RaiseChanged();
+        }
         return result;
     }
 
     public async Task DeleteSongAsync(long songId, bool deleteFile, CancellationToken ct = default)
     {
-        var path = await Write(ct, () =>
+        var song = await Write(ct, () =>
         {
             var song = QuerySongs($"SELECT {SongColumns} FROM songs WHERE id = $id", ("$id", songId)).FirstOrDefault();
             if (song == null) return null;
             // Foreign keys cascade this out of playlist_song_cross_ref and song_labels.
             Execute(_db, "DELETE FROM songs WHERE id = $id", ("$id", songId));
-            return song.LocalPath;
+            return song;
         }).ConfigureAwait(false);
-        if (deleteFile && path != null)
+        if (song == null) return;
+        string? pending = null;
+        if (deleteFile)
         {
-            // Like PlaylistRepository.deleteSongAndFile: a file that cannot be deleted never fails the delete.
-            try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            // Like PlaylistRepository.deleteSongAndFile, a file that cannot be deleted (in use) never
+            // fails the delete; unlike it, the file is deleted at the next start instead of staying.
+            try { _deleteFile(song.LocalPath); } catch (IOException) { pending = song.LocalPath; } catch (UnauthorizedAccessException) { pending = song.LocalPath; }
         }
+        Deleted.Add(song.SourceVideoId, pending);
     }
 
     // ---- playlists ------------------------------------------------------------------------------
@@ -236,6 +266,10 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     internal Task<long> FindOrCreatePlaylistAsync(string name, DateTimeOffset createdAt, CancellationToken ct = default) =>
         Write(ct, () => name == Playlist.LikedName ? EnsureLikedPlaylist(createdAt) : FindPlaylistByName(name) ?? InsertPlaylist(name, createdAt).Id);
 
+    /// <summary>The oldest playlist called <paramref name="name"/>, or null.</summary>
+    internal Task<long?> FindPlaylistAsync(string name, CancellationToken ct = default) =>
+        Read(ct, () => name == Playlist.LikedName ? LikedIdOrNull() : FindPlaylistByName(name));
+
     public Task RenamePlaylistAsync(long playlistId, string name, CancellationToken ct = default) =>
         Write(ct, () => Execute(_db, "UPDATE playlists SET name = $n WHERE id = $id", ("$n", name), ("$id", playlistId)));
 
@@ -243,7 +277,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         Write(ct, () =>
         {
             Execute(_db, "DELETE FROM playlists WHERE id = $id", ("$id", playlistId));
-            if (_liked.LikedPlaylistId == playlistId) _liked.LikedPlaylistId = null;
+            if (RememberedLikedId == playlistId) RememberLikedId(null);
             return true;
         });
 
@@ -269,23 +303,56 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         });
 
     /// <summary>
-    /// The remembered "Liked Songs" id when that playlist still exists; otherwise the oldest playlist
-    /// named "Liked Songs" (the old app kept the id in Java preferences, which the native app may not
-    /// see), which is then remembered.
+    /// The remembered "Liked Songs" id when that playlist still exists and is still called "Liked
+    /// Songs"; otherwise the oldest playlist with that name (the old app kept the id in Java
+    /// preferences, which the native app may not see), which is then remembered. The name check
+    /// matters: after a damaged database is replaced, ids restart and the remembered id may name a
+    /// different playlist.
     /// </summary>
     private long? LikedIdOrNull()
     {
-        if (_liked.LikedPlaylistId is { } remembered && PlaylistExists(remembered)) return remembered;
+        var remembered = RememberedLikedId;
+        if (remembered is { } id && PlaylistName(id) == Playlist.LikedName) return id;
         var byName = FindPlaylistByName(Playlist.LikedName);
-        if (byName != null && !IsReadOnly) _liked.LikedPlaylistId = byName;
+        if (byName != remembered && !IsReadOnly) RememberLikedId(byName);
         return byName;
+    }
+
+    // The id is saved outside the database, so it is only handed to the preference once the
+    // transaction that made it true has committed: a rolled-back insert would otherwise leave an id
+    // behind that SQLite hands out again to the next playlist.
+    private bool _likedIdPending;
+    private long? _pendingLikedId;
+
+    private long? RememberedLikedId => _likedIdPending ? _pendingLikedId : _liked.LikedPlaylistId;
+
+    private void RememberLikedId(long? id)
+    {
+        _likedIdPending = true;
+        _pendingLikedId = id;
+    }
+
+    private void SavePendingLikedId()
+    {
+        if (!_likedIdPending) return;
+        _likedIdPending = false;
+        // The library change has committed: a preference that cannot be saved must not fail it. The
+        // id is found again by name next time.
+        try { _liked.LikedPlaylistId = _pendingLikedId; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private void DropPendingLikedId() => _likedIdPending = false;
+
+    private void ForgetLikedId()
+    {
+        if (_liked.LikedPlaylistId != null) _liked.LikedPlaylistId = null;
     }
 
     private long EnsureLikedPlaylist(DateTimeOffset createdAt)
     {
         if (LikedIdOrNull() is { } id) return id;
         var created = InsertPlaylist(Playlist.LikedName, createdAt).Id;
-        _liked.LikedPlaylistId = created;
+        RememberLikedId(created);
         return created;
     }
 
@@ -316,7 +383,13 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     private bool IsInPlaylist(long playlistId, long songId) =>
         ScalarLong(_db, "SELECT EXISTS(SELECT 1 FROM playlist_song_cross_ref WHERE playlistId = $p AND songId = $s)", ("$p", playlistId), ("$s", songId)) == 1;
 
-    private bool PlaylistExists(long id) => ScalarLong(_db, "SELECT COUNT(*) FROM playlists WHERE id = $id", ("$id", id)) == 1;
+    private string? PlaylistName(long id)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT name FROM playlists WHERE id = $id";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteScalar() as string;
+    }
 
     private long? FindPlaylistByName(string name)
     {
@@ -369,10 +442,13 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return work();
+            var result = work();
+            SavePendingLikedId();
+            return result;
         }
         finally
         {
+            DropPendingLikedId();
             _gate.Release();
         }
     }
@@ -390,9 +466,11 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             using var tx = _db.BeginTransaction();
             result = work();
             tx.Commit();
+            SavePendingLikedId();
         }
         finally
         {
+            DropPendingLikedId();
             _gate.Release();
         }
         if (raiseChanged) RaiseChanged();
