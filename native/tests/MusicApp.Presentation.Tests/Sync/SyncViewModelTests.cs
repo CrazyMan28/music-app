@@ -508,6 +508,78 @@ public class SyncViewModelTests
         Assert.False(vm.IsHosting);
     }
 
+    [Fact]
+    public async Task Pairing_and_hosting_exclude_each_other()
+    {
+        var pending = new TaskCompletionSource<PairResult>();
+        _sync.Pair = _ => pending.Task;
+        var vm = Create();
+        vm.PairLink = "musicapp://pair?x";
+
+        var pairing = vm.PairAsync();
+        await _ui.Until(() => vm.IsPairing);
+        Assert.False(vm.CanToggleHosting);
+        pending.SetResult(new PairResult.Failure("no"));
+        await pairing.DrainingUi(_ui);
+        Assert.True(vm.CanToggleHosting);
+
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Busy = true } };
+        _ui.RunAll();
+        Assert.False(vm.CanPair);
+        _sync.Status = new SyncStatus { Host = new HostState { Enabled = true, Error = "Port in use" } };
+        _ui.RunAll();
+        Assert.False(vm.CanPair);
+        _sync.Status = new SyncStatus();
+        _ui.RunAll();
+        Assert.True(vm.CanPair);
+    }
+
+    [Fact]
+    public void A_change_while_the_screen_is_built_is_not_lost()
+    {
+        var sync = new ChangesWhileReadSync();
+        var vm = new SyncViewModel(sync, _ui, _time);
+        _ui.RunAll();
+        Assert.True(vm.IsHostRunning);
+        Assert.False(vm.IsHostBusy);
+    }
+
+    /// <summary>The host finishes starting just as the view model first reads the status.</summary>
+    private sealed class ChangesWhileReadSync : ISyncService
+    {
+        private SyncStatus _status = new() { Host = new HostState { Enabled = true, Busy = true } };
+        private bool _read;
+
+        public event EventHandler<SyncStatus>? Changed;
+
+        public SyncStatus Status
+        {
+            get
+            {
+                var now = _status;
+                if (!_read)
+                {
+                    _read = true;
+                    _status = new SyncStatus { Host = new HostState { Enabled = true, Running = true } };
+                    Changed?.Invoke(this, _status);
+                }
+                return now;
+            }
+        }
+
+        public Task<PairResult> PairAsync(string linkText, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task UnpairAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public void SyncNow() { }
+        public Task<SyncOutcome> SyncNowAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public void SetAutoSync(bool enabled) { }
+        public Task SetHostingAsync(bool enabled) => Task.CompletedTask;
+        public Task ShowPairingCodeAsync() => Task.CompletedTask;
+        public Task HidePairingCodeAsync() => Task.CompletedTask;
+        public Task RevokeDeviceAsync(string deviceId) => Task.CompletedTask;
+        public Task RefreshHostAsync() => Task.CompletedTask;
+        public Task WhenStartedAsync() => Task.CompletedTask;
+    }
+
     private sealed class ThrowingHostSync(bool enabled = true) : ISyncService
     {
         public SyncStatus Status { get; } = new() { Host = new HostState { Enabled = enabled, Running = enabled } };

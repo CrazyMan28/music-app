@@ -62,23 +62,24 @@ public sealed partial class SyncPage : Page
 
     private void Tick()
     {
-        // Minimized to the tray or behind another window's cover: nothing to keep fresh.
-        if (ViewModel is null || XamlRoot is { IsHostVisible: false }) return;
+        // Another screen is showing, or the window is hidden in the tray: nothing to keep fresh.
+        if (ViewModel is null || Frame is { } frame && !ReferenceEquals(frame.Content, this) || XamlRoot is { IsHostVisible: false }) return;
         _ = ViewModel.TickAsync();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
         _xamlRoot = XamlRoot;
         if (_xamlRoot is not null) _xamlRoot.Changed += OnXamlRootChanged;
         RenderQr();
     }
 
+    // The timer is started and stopped by navigation only: Unloaded can arrive after a quick way back here.
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         if (_xamlRoot is not null) _xamlRoot.Changed -= OnXamlRootChanged;
         _xamlRoot = null;
-        _timer.Stop();
     }
 
     // The display scale changed (moved to another monitor): redraw so modules stay whole pixels.
@@ -197,7 +198,8 @@ public sealed partial class SyncPage : Page
         {
             var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
             package.SetText(ViewModel.PairingLinkText);
-            Clipboard.SetContent(package);
+            // A live code is a secret: keep it out of clipboard history and off the user's other devices.
+            Clipboard.SetContentWithOptions(package, new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
         }
         catch (Exception ex)
         {

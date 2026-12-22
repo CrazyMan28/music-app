@@ -50,9 +50,10 @@ public sealed partial class SyncViewModel : ObservableObject
         _sync = sync;
         _ui = ui;
         _time = time ?? TimeProvider.System;
+        // Subscribe first: a change raised while the first status is read must not be lost.
+        _sync.Changed += OnSyncChanged;
         _status = sync.Status;
         Apply(_status);
-        _sync.Changed += OnSyncChanged;
     }
 
     // Which parts of the screen show
@@ -156,7 +157,7 @@ public sealed partial class SyncViewModel : ObservableObject
     partial void OnPairLinkChanged(string value) => PairError = null;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPair))]
+    [NotifyPropertyChangedFor(nameof(CanPair), nameof(CanToggleHosting))]
     public partial bool IsPairing { get; private set; }
 
     [ObservableProperty]
@@ -165,7 +166,8 @@ public sealed partial class SyncViewModel : ObservableObject
 
     public bool HasPairError => PairError is not null;
 
-    public bool CanPair => !IsPairing && !string.IsNullOrWhiteSpace(PairLink);
+    /// <summary>A PC is a host or a client of someone else's hub, never both: no pairing while hosting is on or starting.</summary>
+    public bool CanPair => !IsPairing && !IsHosting && !IsHostBusy && !string.IsNullOrWhiteSpace(PairLink);
 
     /// <summary>Pairs with the hub in the pasted link; on success the box empties and the screen switches to the status.</summary>
     public async Task PairAsync()
@@ -228,6 +230,7 @@ public sealed partial class SyncViewModel : ObservableObject
 
     /// <summary>The "Host sync on this PC" switch.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPair))]
     public partial bool IsHosting { get; set; }
 
     partial void OnIsHostingChanged(bool value)
@@ -238,10 +241,11 @@ public sealed partial class SyncViewModel : ObservableObject
 
     /// <summary>Starting or stopping.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanToggleHosting))]
+    [NotifyPropertyChangedFor(nameof(CanToggleHosting), nameof(CanPair))]
     public partial bool IsHostBusy { get; private set; }
 
-    public bool CanToggleHosting => !IsHostBusy;
+    /// <summary>Not while starting or stopping, nor while a pasted link is pairing.</summary>
+    public bool CanToggleHosting => !IsHostBusy && !IsPairing;
 
     [ObservableProperty]
     public partial bool IsHostRunning { get; private set; }
