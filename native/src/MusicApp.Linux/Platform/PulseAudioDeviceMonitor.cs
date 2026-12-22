@@ -15,6 +15,7 @@ public sealed class PulseAudioDeviceMonitor : IAudioDeviceMonitor
     /// <summary>Changes come in bursts (a card's sink and ports): read once they settle.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan EmptyRecheck = TimeSpan.FromMilliseconds(600);
 
     private readonly string _pactl;
     private readonly IReadOnlyDictionary<string, string>? _environment;
@@ -50,13 +51,27 @@ public sealed class PulseAudioDeviceMonitor : IAudioDeviceMonitor
         return first is null ? null : new PulseAudioDeviceMonitor(pactl, environment, first);
     }
 
+    /// <summary>Why <see cref="TryStart"/> found nothing, for the log.</summary>
+    public static string WhyUnavailable(string pactl = "pactl", IReadOnlyDictionary<string, string>? environment = null)
+    {
+        if (RunAsync(pactl, environment, CancellationToken.None, "info").GetAwaiter().GetResult() is not { } info)
+            return RunAsync(pactl, environment, CancellationToken.None, "--version").GetAwaiter().GetResult() is null
+                ? "pactl is not installed (pulseaudio-utils)"
+                : "No PulseAudio/PipeWire sound server answers pactl";
+        return info.Contains("Server Name", StringComparison.Ordinal) && RunAsync(pactl, environment, CancellationToken.None, "-f", "json", "info").GetAwaiter().GetResult() is null
+            ? "pactl is too old for JSON output (PulseAudio 16 or PipeWire 0.3.40 needed)"
+            : "pactl's answers could not be read";
+    }
+
+
     private static async Task<AudioSnapshot?> ReadSnapshot(string pactl, IReadOnlyDictionary<string, string>? environment, CancellationToken ct)
     {
+        // Anything unreadable is no snapshot at all, not "no outputs" (which would read as an unplug).
         var info = await RunAsync(pactl, environment, ct, "-f", "json", "info").ConfigureAwait(false);
-        if (info is null) return null;
+        if (info is null || !PulseAudioDevices.TryParseDefaultSink(info, out var defaultSink)) return null;
         var sinks = await RunAsync(pactl, environment, ct, "-f", "json", "list", "sinks").ConfigureAwait(false);
-        if (sinks is null) return null;
-        return new AudioSnapshot(PulseAudioDevices.ParseDefaultSink(info), PulseAudioDevices.ParseSinks(sinks));
+        if (sinks is null || PulseAudioDevices.ParseSinks(sinks) is not { } list) return null;
+        return new AudioSnapshot(defaultSink, list);
     }
 
     /// <summary>pactl's output, or null when it could not run or failed.</summary>
@@ -152,11 +167,15 @@ public sealed class PulseAudioDeviceMonitor : IAudioDeviceMonitor
                 while (_refresh.CurrentCount > 0) await _refresh.WaitAsync(ct).ConfigureAwait(false);
                 if (await ReadSnapshot(_pactl, _environment, ct).ConfigureAwait(false) is not { } next) continue;
                 AudioSnapshot before;
-                lock (_gate)
+                lock (_gate) before = _snapshot;
+                if (next.Sinks.Count == 0 && before.Sinks.Count > 0)
                 {
-                    before = _snapshot;
-                    _snapshot = next;
+                    // Every output gone at once is usually the sound server restarting: believe it only if it lasts.
+                    await Task.Delay(EmptyRecheck, ct).ConfigureAwait(false);
+                    if (await ReadSnapshot(_pactl, _environment, ct).ConfigureAwait(false) is not { } again) continue;
+                    next = again;
                 }
+                lock (_gate) _snapshot = next;
                 foreach (var change in AudioSnapshot.Changes(before, next))
                 {
                     var handler = change.Change == AudioDeviceChangeKind.Removed ? OutputRemoved : DefaultOutputChanged;

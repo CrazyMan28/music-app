@@ -20,7 +20,8 @@ public sealed class MusicApplication
     private GstAudioOutput? _audio;
     private MprisMediaControls? _mpris;
     private StatusNotifierTray? _tray;
-    private PulseAudioDeviceMonitor? _devices;
+    private DeferredAudioDeviceMonitor? _devices;
+    private bool _watchesHeadphones;
     private HttpClient? _http;
 
     public MusicApplication(AppPaths paths)
@@ -85,16 +86,20 @@ public sealed class MusicApplication
 
         var (paths, audio, mpris) = (_paths, _audio, _mpris);
         // Kept so that quitting meanwhile still closes the engine once it is up.
-        _starting = Task.Run(async () =>
+        // pactl is asked while the library opens (it can take seconds to time out); the engine gets a stand-in
+        // that takes over once it answers. Without PulseAudio/PipeWire there is no headphone guard.
+        var devices = _devices = new DeferredAudioDeviceMonitor();
+        var watching = Task.Run(() =>
         {
-            // pactl answers in a few ms, or not at all without PulseAudio/PipeWire: then there is no headphone guard.
-            var devices = PulseAudioDeviceMonitor.TryStart();
-            _devices = devices;
-            if (devices is null) AppLog.Info("No PulseAudio/PipeWire (pactl): pausing when headphones are unplugged is off");
-            else AppLog.Info($"Sound output: {devices.CurrentKind} ({devices.Snapshot.DefaultSink})");
-            return await CoreServices.CreateAsync(paths, audio, mpris, new CoreServicesOptions { AudioDevices = devices }, CancellationToken.None);
+            var monitor = PulseAudioDeviceMonitor.TryStart();
+            if (monitor is null) AppLog.Info($"{PulseAudioDeviceMonitor.WhyUnavailable()}: pausing when headphones are unplugged is off");
+            else AppLog.Info($"Sound output: {monitor.CurrentKind} ({monitor.Snapshot.DefaultSink})");
+            devices.Attach(monitor);
+            return monitor is not null;
         });
+        _starting = Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris, new CoreServicesOptions { AudioDevices = devices }, CancellationToken.None));
         _core = await _starting;
+        _watchesHeadphones = await watching;
         var player = _core.Player;
         _mpris.ConnectPlayer(new PlayerForMpris(player));
         AppLog.Info($"Library open in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms: {_core.StartupReport}");
@@ -103,7 +108,7 @@ public sealed class MusicApplication
         ApplyTheme(_core.Settings.Current);
         _core.Settings.Changed += (_, s) => UiThread.Post(() => ApplyTheme(s));
         _window!.Attach(_core, new DesktopIntegration(art, new WindowStateStore(Path.Combine(_paths.DataDirectory, "linux-window-state.json")),
-            _tray, canCrossfade: audio is Core.Playback.ICrossfadeAudioOutput, watchesHeadphones: _devices is not null));
+            _tray, canCrossfade: audio is Core.Playback.ICrossfadeAudioOutput, watchesHeadphones: _watchesHeadphones));
     }
 
     private void ConnectTray(CoreServices core, ArtworkCache art)
