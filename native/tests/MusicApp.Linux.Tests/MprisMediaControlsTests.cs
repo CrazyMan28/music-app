@@ -17,10 +17,10 @@ public sealed class MprisMediaControlsTests : IClassFixture<PrivateSessionBus>
 
     private static readonly Song Song = new(7, "Night Drive", "The Synths", "vid7", "/music/vid7.opus", 180_000, DateTimeOffset.UnixEpoch, null);
 
-    private async Task<(MprisMediaControls Controls, DBusConnection Client)> StartAsync()
+    private async Task<(MprisMediaControls Controls, DBusConnection Client)> StartAsync(Func<TimeSpan>? livePosition = null)
     {
         Assert.True(_bus.Address is not null, "These tests need dbus-daemon (apt install dbus).");
-        var controls = new MprisMediaControls(_bus.Address!);
+        var controls = new MprisMediaControls(_bus.Address!, livePosition);
         await controls.Ready.WaitAsync(TimeSpan.FromSeconds(10));
         var client = new DBusConnection(_bus.Address!);
         await client.ConnectAsync();
@@ -77,6 +77,44 @@ public sealed class MprisMediaControlsTests : IClassFixture<PrivateSessionBus>
         Assert.Equal(["The Synths"], metadata["xesam:artist"].GetArray<string>());
         Assert.Equal(180_000_000L, metadata["mpris:length"].GetInt64());
         Assert.Equal("/io/github/crazyman28/MusicApp/track/7", metadata["mpris:trackid"].GetObjectPathAsString());
+    }
+
+    private static Task SetAsync(DBusConnection c, string iface, string property, double value)
+    {
+        using var w = c.GetMessageWriter();
+        w.WriteMethodCallHeader(Name, Path, "org.freedesktop.DBus.Properties", "Set", "ssv", MessageFlags.None);
+        w.WriteString(iface);
+        w.WriteString(property);
+        w.WriteVariantDouble(value);
+        return c.CallMethodAsync(w.CreateMessage());
+    }
+
+    [Fact]
+    public async Task Position_is_read_live_when_the_desktop_asks()
+    {
+        var position = TimeSpan.FromSeconds(1);
+        var (controls, client) = await StartAsync(() => position);
+        using var _ = controls;
+        using var __ = client;
+        controls.Update(new NowPlaying(Song, true, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(180)));
+
+        position = TimeSpan.FromSeconds(42); // played on; no Update since
+
+        Assert.Equal(42_000_000L, (await GetAsync(client, PlayerIface, "Position")).GetInt64());
+    }
+
+    [Fact]
+    public async Task Volume_is_the_players_and_the_desktop_can_change_it()
+    {
+        var volume = 0.3;
+        var (controls, client) = await StartAsync();
+        using var _ = controls;
+        using var __ = client;
+        controls.ConnectVolume(() => volume, v => volume = v);
+
+        Assert.Equal(0.3, (await GetAsync(client, PlayerIface, "Volume")).GetDouble(), 6);
+        await SetAsync(client, PlayerIface, "Volume", 0.8);
+        Assert.Equal(0.8, volume, 6);
     }
 
     [Fact]

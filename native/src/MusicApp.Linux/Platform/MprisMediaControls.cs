@@ -22,9 +22,13 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
     private NowPlaying? _now;
     private bool _disposed;
 
+    private readonly Func<TimeSpan>? _livePosition;
+
     /// <param name="busAddress">The bus to use; the user's session bus by default.</param>
-    public MprisMediaControls(string? busAddress = null)
+    /// <param name="livePosition">Reads the playing position now (the audio output's clock).</param>
+    public MprisMediaControls(string? busAddress = null, Func<TimeSpan>? livePosition = null)
     {
+        _livePosition = livePosition;
         Ready = StartAsync(busAddress ?? DBusAddress.Session);
     }
 
@@ -63,6 +67,11 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
             _connection = connection;
             OwnedName = name;
         }
+    }
+
+    /// <summary>Lets the desktop read and set the player's volume (0..1).</summary>
+    public void ConnectVolume(Func<double> get, Action<double> set)
+    {
     }
 
     public void Update(NowPlaying? nowPlaying)
