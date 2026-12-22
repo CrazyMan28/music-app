@@ -158,8 +158,9 @@ public sealed class SleepTimer : IDisposable
                     Finish(generation); // the song ended and the player stopped (or the user turned it off there)
                     break;
                 }
+                // Paused or playing: a pause in the last seconds keeps the fade, so Play doesn't blip at full volume.
                 var now = _player.Current;
-                SetFade(generation, now is { IsPlaying: true } && now.Duration > TimeSpan.Zero ? Fade(now.Duration - now.Position) : 1);
+                SetFade(generation, now is { Duration.Ticks: > 0 } ? Fade(now.Duration - now.Position) : 1);
                 break;
         }
     }
