@@ -23,6 +23,8 @@ private class FakeTransport(var failing: Boolean = false, val signInNeverEnds: B
     override val connectSignsIn = false
     val log = mutableListOf<String>()
     val shown = mutableListOf<ListeningActivity>()
+    /** How many of the next updates Discord turns down (a rate limit, a dropped request). */
+    var rejectSets = 0
 
     override suspend fun connect(interactive: Boolean) {
         log += "connect(interactive=$interactive)"
@@ -33,6 +35,11 @@ private class FakeTransport(var failing: Boolean = false, val signInNeverEnds: B
 
     override suspend fun setActivity(activity: ListeningActivity) {
         if (failing) error("Discord exploded")
+        if (rejectSets > 0) {
+            rejectSets--
+            log += "rejected:${activity.title}"
+            throw IllegalStateException("rate limited")
+        }
         log += "set:${activity.title}:${if (activity.paused) "paused" else "playing"}"
         shown += activity
     }
@@ -183,6 +190,36 @@ class DiscordPresenceControllerTest {
             assertEquals(1, rig.transport.log.count { it == "connect(interactive=true)" })
             assertTrue("unlink" in rig.transport.log, rig.transport.log.toString())
             assertFalse(rig.prefs.discordLinked.value)
+        }
+    }
+
+    @Test
+    fun anUpdateDiscordTurnedDownIsSentAgainEvenWhenNothingElseChanges() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            advanceUntilIdle()
+            rig.transport.rejectSets = 1
+            // Paused: the player sends no more position ticks, so nothing else would trigger a resend.
+            rig.playback.value = song.copy(isPlaying = false, positionMs = 10_000)
+            advanceUntilIdle()
+
+            assertEquals(listOf("rejected:Song One", "set:Song One:paused"), rig.transport.log.filter { it.contains("Song One") })
+        }
+    }
+
+    @Test
+    fun anUpdateDiscordKeepsTurningDownIsGivenUpUntilTheNextChange() = runTest {
+        Rig(this, enabled = true, linked = true).use { rig ->
+            advanceUntilIdle()
+            rig.transport.rejectSets = 100
+            rig.playback.value = song.copy(isPlaying = false)
+            advanceUntilIdle() // must finish: no endless retry loop
+            val attempts = rig.transport.log.count { it == "rejected:Song One" }
+            assertTrue(attempts in 2..5, "retried a few times, not forever: $attempts")
+
+            rig.transport.rejectSets = 0
+            rig.playback.value = song.copy(songId = 2L, title = "Song Two")
+            advanceUntilIdle()
+            assertTrue("set:Song Two:playing" in rig.transport.log)
         }
     }
 

@@ -47,7 +47,8 @@ sealed interface DiscordStatus {
 /**
  * One platform's way of talking to Discord: the local Discord client over its official IPC socket
  * on desktop, the Discord Social SDK on Android. Implementations must never throw from these calls
- * for an ordinary Discord problem - they report it through [status] instead - and must never block
+ * for an ordinary connection problem - they report it through [status] instead (a refused update is
+ * the one exception, see [setActivity]) - and must never block
  * for long, since they are called while music is playing. [DiscordPresenceController] still guards
  * every call, so a bug here cannot reach playback.
  */
@@ -64,6 +65,10 @@ interface DiscordPresenceTransport {
      */
     suspend fun connect(interactive: Boolean)
 
+    /**
+     * Shows [activity]. Throws when Discord answered that it did not take it (a rate limit, a dropped
+     * request): the controller then still counts it as not shown and sends it again a little later.
+     */
     suspend fun setActivity(activity: ListeningActivity)
 
     suspend fun clearActivity()
