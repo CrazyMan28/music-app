@@ -55,6 +55,12 @@ public sealed class CoreServices : IAsyncDisposable
     private PresenceController? _presence;
     private DownloadService? _downloads;
     private IDisposable? _library;
+    private LocalModelStore? _models;
+    private OnDeviceAiEngine? _engine;
+    private AiAssistant? _assistant;
+    private CloudAiClient? _cloudAi;
+    private SqliteChatStore? _chats;
+    private HttpClient? _modelHttp;
     private int _disposed;
 
     /// <summary>Opens the library (backup first, recovery if needed) and wires every service.</summary>
@@ -78,13 +84,17 @@ public sealed class CoreServices : IAsyncDisposable
         var presence = new PresenceController(player, settings, discord);
         presence.Start();
 
+        var secrets = options.Secrets ?? FileSecretStore.ForThisMachine(paths);
+        var search = new YouTubeMusicSearch(youTube);
+        var ai = CreateAi(paths, settings, secrets, library, search, downloads, options);
+
         return new CoreServices
         {
             Paths = paths,
             Library = library,
             Settings = settings,
-            Secrets = options.Secrets ?? FileSecretStore.ForThisMachine(paths),
-            Search = new YouTubeMusicSearch(youTube),
+            Secrets = secrets,
+            Search = search,
             Downloads = downloads,
             Player = player,
             Discord = discord,
@@ -94,7 +104,45 @@ public sealed class CoreServices : IAsyncDisposable
             _presence = presence,
             _downloads = downloads,
             _library = library,
+            Ai = ai.Assistant,
+            CloudAi = ai.Cloud,
+            Chats = ai.Chats,
+            Labels = ai.Chats,
+            ChatAssistant = ai.ChatAssistant,
+            Models = ai.Models,
+            OnDeviceAi = ai.Engine,
+            _models = ai.Models,
+            _engine = ai.Engine,
+            _assistant = ai.Assistant,
+            _cloudAi = ai.Cloud,
+            _chats = ai.Chats,
+            _modelHttp = ai.ModelHttp,
         };
+    }
+
+    private sealed record AiParts(CloudAiClient Cloud, SqliteChatStore Chats, LibraryChatAssistant ChatAssistant,
+        LocalModelStore Models, OnDeviceAiEngine Engine, AiAssistant Assistant, HttpClient ModelHttp);
+
+    /// <summary>The AI: old app's setup imported once, cloud client, chat store on the library file, models folder, engine.</summary>
+    private static AiParts CreateAi(AppPaths paths, ISettingsStore settings, ISecretStore secrets, SqliteLibraryStore library,
+        IMusicSearch search, IDownloadService downloads, CoreServicesOptions options)
+    {
+        var readLegacy = options.LegacyAi ?? (() => LegacyAiImport.ReadOldApp(paths,
+            OperatingSystem.IsWindows() ? OsKind.Windows : OsKind.Linux, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        if (!settings.Current.LegacyAiImported) LegacyAiImport.Apply(readLegacy(), settings, secrets);
+
+        var cloud = new CloudAiClient(settings, secrets, options.AiHttpHandler);
+        var chats = SqliteChatStore.Open(paths.DatabaseFile, new ChatStoreOptions { ReadOnly = library.IsReadOnly });
+        var chatAssistant = new LibraryChatAssistant(cloud, chats, new LibraryChatToolExecutor(library, chats, search, downloads), library);
+        var engine = new OnDeviceAiEngine(options.LlamaBackend ?? new LlamaSharpBackend());
+        // Model files are big: no overall timeout, the downloader reads in chunks and honours cancellation.
+        var modelHttp = options.ModelDownloadHandler is { } handler
+            ? new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan }
+            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(30) }) { Timeout = Timeout.InfiniteTimeSpan };
+        var models = new LocalModelStore(LocalModelStore.ModelsDirectoryFor(paths), settings, new ModelFileDownloader(modelHttp),
+            new LocalModelStoreOptions { ReleaseFile = engine.ReleaseAsync });
+        var assistant = new AiAssistant(settings, secrets, cloud, engine, models, search);
+        return new AiParts(cloud, chats, chatAssistant, models, engine, assistant, modelHttp);
     }
 
     /// <summary>Completes when the Discord mirror has sent everything pending (tests and shutdown).</summary>
@@ -120,6 +168,13 @@ public sealed class CoreServices : IAsyncDisposable
         _mediaControls?.Dispose();
         // Downloads first: a running one still writes to the library until it has stopped.
         if (_downloads is not null) await _downloads.DisposeAsync().ConfigureAwait(false);
+        // Model downloads keep their .part files to resume next time; the engine frees a loaded model.
+        if (_models is not null) await _models.DisposeAsync().ConfigureAwait(false);
+        _modelHttp?.Dispose();
+        _assistant?.Dispose();
+        _engine?.Dispose();
+        _cloudAi?.Dispose();
+        _chats?.Dispose();
         _library?.Dispose();
     }
 }
