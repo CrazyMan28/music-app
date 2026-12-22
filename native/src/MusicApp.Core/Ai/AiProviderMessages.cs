@@ -51,6 +51,8 @@ public static partial class AiProviderMessages
                 {
                     401 or 403 => $"OpenRouter rejected the API key (HTTP {code}). Check it in Settings, or create a new one at openrouter.ai/keys.",
                     402 => "Your OpenRouter account is out of credits. Pick a model ending in \":free\" in Settings.",
+                    404 when body.Contains("support tool use", StringComparison.OrdinalIgnoreCase) =>
+                        $"The OpenRouter model \"{endpoint.Model}\" can't use tools, which library chat needs. Pick another model in Settings.",
                     404 => $"OpenRouter doesn't have the model \"{endpoint.Model}\" any more. Test your key in Settings and pick another one.",
                     429 => "OpenRouter's limit for this model is reached (free models have a daily cap). Wait a bit or pick another free model in Settings.",
                     >= 500 and <= 599 => $"OpenRouter or the model's host is having trouble right now (HTTP {code}). Try again or pick another model.",
@@ -73,6 +75,13 @@ public static partial class AiProviderMessages
     /// <summary>The request never got an answer (connection refused, DNS, timeout...).</summary>
     public static string NetworkError(AiEndpoint endpoint, Exception cause)
     {
+        // Our own request timeout (the caller didn't cancel): the server was reached but is slow.
+        if (cause is OperationCanceledException or TimeoutException)
+        {
+            return endpoint.Provider == AiProvider.LocalServer
+                ? "The local AI server took too long to answer. A big model may still be loading - try again, or pick a smaller model."
+                : $"{endpoint.Provider.ShortName()} took too long to answer. Try again.";
+        }
         if (endpoint.Provider == AiProvider.LocalServer)
         {
             return AiEndpoints.LocalServerKindOf(endpoint.BaseUrl) switch
@@ -82,9 +91,22 @@ public static partial class AiProviderMessages
                 _ => $"Can't reach the local AI server at {endpoint.BaseUrl} - check that it's running.",
             };
         }
-        var detail = string.IsNullOrEmpty(cause.Message) ? cause.GetType().Name : cause.Message;
+        var detail = string.IsNullOrEmpty(cause.Message) ? cause.GetType().Name : cause.Message.TrimEnd('.', ' ');
         return $"Couldn't reach {endpoint.Provider.ShortName()}: {detail}. Check your internet connection.";
     }
+
+    /// <summary>
+    /// A saved value the request couldn't even be built from: a key with characters a header can't carry, or a local
+    /// server address that isn't an http(s) URL. Null for any other failure. Never repeats the key.
+    /// </summary>
+    public static string? BadSavedValue(AiEndpoint endpoint, Exception e) => e switch
+    {
+        UriFormatException or NotSupportedException =>
+            $"{endpoint.BaseUrl} isn't a web address the app can use. Fix the local server address in Settings (for example {AiEndpoints.OllamaUrl}).",
+        FormatException =>
+            $"The saved {endpoint.Provider.ShortName()} API key isn't valid (it has spaces, commas or line breaks in it). Paste it again in Settings.",
+        _ => null,
+    };
 
     /// <summary>The server answered 2xx but without a usable message.</summary>
     public static string NoContent(AiProvider provider) => $"{provider.ShortName()} returned no answer. Try again.";
@@ -97,7 +119,9 @@ public static partial class AiProviderMessages
     private static string ShortDetail(string body)
     {
         var text = Whitespace().Replace(body.Trim(), " ");
-        return text.Length == 0 ? "" : ": " + (text.Length > 160 ? text[..160] : text);
+        if (text.Length > 160) text = text[..160];
+        text = text.TrimEnd('.', ' ');
+        return text.Length == 0 ? "" : ": " + text;
     }
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
