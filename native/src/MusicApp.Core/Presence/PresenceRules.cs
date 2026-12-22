@@ -41,11 +41,11 @@ public static class PresenceMapper
         return activity with { ListenUrl = ListenUrl(song.SourceVideoId) };
     }
 
-    /// <summary>The song on YouTube Music, when <paramref name="videoId"/> is a plain video id.</summary>
+    /// <summary>The song on YouTube Music, when <paramref name="videoId"/> is a YouTube video id (11 URL-safe characters; imported files have none).</summary>
     public static string? ListenUrl(string? videoId)
     {
         var id = videoId?.Trim();
-        if (string.IsNullOrEmpty(id) || id.Length > 64) return null;
+        if (id is not { Length: 11 }) return null;
         foreach (var c in id)
         {
             if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
