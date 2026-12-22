@@ -7,6 +7,8 @@ namespace MusicApp.Core.Ai;
 public static partial class ModelFiles
 {
     /// <summary>Extensions of phone (MediaPipe) model files, refused here with a hint.</summary>
+    private const int MaxFileName = 120;
+
     private static readonly string[] PhoneExtensions = ["task", "litertlm"];
 
     /// <summary>
@@ -34,7 +36,11 @@ public static partial class ModelFiles
     {
         var clean = UnsafeChars().Replace(name, "_").TrimStart('.');
         if (string.IsNullOrWhiteSpace(clean)) clean = "model";
-        return clean.Length > 120 ? clean[..120] : clean;
+        if (clean.Length <= MaxFileName) return clean;
+        // Shorten the name, not the extension: "<long name>.gguf" must stay a .gguf file.
+        var dot = clean.LastIndexOf('.');
+        var extension = dot > 0 && clean.Length - dot <= 16 ? clean[dot..] : "";
+        return clean[..(MaxFileName - extension.Length)] + extension;
     }
 
     public static string FormatBytes(long bytes)
