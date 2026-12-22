@@ -239,8 +239,8 @@ public sealed class LegacyAndPreferencesTests : IDisposable
               <entry key="recent_searches" value="a&#31;b"/>
             </map>
             """);
-        Assert.Equal("true", LegacyJavaPreferences.Read(MusicApp.Core.Platform.OsKind.Linux, home, "sync_host_enabled"));
-        Assert.Equal("a\u001Fb", LegacyJavaPreferences.Read(MusicApp.Core.Platform.OsKind.Linux, home, "recent_searches"));
-        Assert.Null(LegacyJavaPreferences.Read(MusicApp.Core.Platform.OsKind.Linux, home, "nope"));
+        Assert.Equal("true", LegacyJavaPreferences.ReadString(MusicApp.Core.Platform.OsKind.Linux, home, "sync_host_enabled"));
+        Assert.Equal("a\u001Fb", LegacyJavaPreferences.ReadString(MusicApp.Core.Platform.OsKind.Linux, home, "recent_searches"));
+        Assert.Null(LegacyJavaPreferences.ReadString(MusicApp.Core.Platform.OsKind.Linux, home, "nope"));
     }
 }

@@ -65,7 +65,8 @@ public static class LegacyJavaPreferences
         if (!File.Exists(file)) return null;
         try
         {
-            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
+            // CheckCharacters off: tolerate a hand-made or foreign file holding &#31; (the recent lists use U+001F; the JDK itself refuses to write it, so the old app on Linux never managed to save two or more recents).
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, CheckCharacters = false };
             using var reader = XmlReader.Create(file, settings);
             return XDocument.Load(reader).Root?.Elements("entry")
                 .FirstOrDefault(e => (string?)e.Attribute("key") == key)?.Attribute("value")?.Value;
