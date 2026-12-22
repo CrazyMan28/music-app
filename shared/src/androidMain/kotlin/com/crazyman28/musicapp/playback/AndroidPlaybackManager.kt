@@ -365,23 +365,25 @@ class AndroidPlaybackManager(
         )
     }
 
-    private fun SongEntity.toMediaItem(): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(id.toString())
-            .setUri(localUri.toPlayableUri())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setArtworkUri(thumbnailUrl?.let(Uri::parse))
-                    .build(),
-            )
-            .build()
-
     private companion object {
         const val TAG = "PlaybackManager"
     }
 }
+
+/** The player's item for a song: its file, and the title/artist/cover the notification, lock screen,
+ * Bluetooth (AVRCP) and the car show. */
+internal fun SongEntity.toMediaItem(): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(id.toString())
+        .setUri(localUri.toPlayableUri())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(thumbnailUrl?.let(Uri::parse))
+                .build(),
+        )
+        .build()
 
 private fun String.toPlayableUri(): Uri =
     if (startsWith("file:")) Uri.fromFile(File(Uri.parse(this).path ?: removePrefix("file:"))) else Uri.parse(this)

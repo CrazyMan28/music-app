@@ -45,6 +45,17 @@
             </intent-filter>
         </service>
 
+        <!-- The play button on headphones, the car or the lock screen's resume card still works after
+             Android killed the app: Media3 starts the service and asks it for the last queue
+             (MusicPlaybackService.onPlaybackResumption). -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
