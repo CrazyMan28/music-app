@@ -23,6 +23,8 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
     private bool _disposed;
 
     private readonly Func<TimeSpan>? _livePosition;
+    private Func<double>? _getVolume;
+    private Action<double>? _setVolume;
 
     /// <param name="busAddress">The bus to use; the user's session bus by default.</param>
     /// <param name="livePosition">Reads the playing position now (the audio output's clock).</param>
@@ -72,6 +74,11 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
     /// <summary>Lets the desktop read and set the player's volume (0..1).</summary>
     public void ConnectVolume(Func<double> get, Action<double> set)
     {
+        lock (_gate)
+        {
+            _getVolume = get;
+            _setVolume = set;
+        }
     }
 
     public void Update(NowPlaying? nowPlaying)
@@ -180,8 +187,17 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
                 return;
             }
             case "Set":
-                ReplyEmpty(context); // Nothing is writable from the desktop yet; ignored like a read-only player.
+            {
+                var iface = reader.ReadString();
+                var name = reader.ReadString();
+                var value = reader.ReadVariantValue();
+                Action<double>? setVolume;
+                lock (_gate) setVolume = _setVolume;
+                if (iface == PlayerIface && name == "Volume" && value.Type == VariantValueType.Double && setVolume is not null)
+                    setVolume(Math.Clamp(value.GetDouble(), 0, 1));
+                ReplyEmpty(context); // LoopStatus, Rate and Shuffle are ignored, as a player may.
                 return;
+            }
             default:
                 context.ReplyUnknownMethodError();
                 return;
@@ -206,7 +222,14 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
         if (iface != PlayerIface) return new();
 
         NowPlaying? now;
-        lock (_gate) now = _now;
+        Func<double>? getVolume;
+        lock (_gate)
+        {
+            now = _now;
+            getVolume = _getVolume;
+        }
+        // Position is never signalled (the spec says so): read it live, not from the last Update.
+        if (now is not null && _livePosition is not null) now = now with { Position = _livePosition() };
         return new()
         {
             ["PlaybackStatus"] = VariantValue.String(MprisModel.PlaybackStatus(now)),
@@ -214,7 +237,7 @@ public sealed class MprisMediaControls : ISystemMediaControls, IPathMethodHandle
             ["Rate"] = VariantValue.Double(1),
             ["Shuffle"] = VariantValue.Bool(false),
             ["Metadata"] = ToVariant(MprisModel.Metadata(now)),
-            ["Volume"] = VariantValue.Double(1),
+            ["Volume"] = VariantValue.Double(getVolume?.Invoke() ?? 1),
             ["Position"] = VariantValue.Int64(MprisModel.PositionMicros(now)),
             ["MinimumRate"] = VariantValue.Double(1),
             ["MaximumRate"] = VariantValue.Double(1),

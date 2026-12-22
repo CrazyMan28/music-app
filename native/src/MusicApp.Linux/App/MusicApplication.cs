@@ -65,7 +65,8 @@ public sealed class MusicApplication
     {
         var started = DateTime.UtcNow;
         _audio = new GstAudioOutput();
-        _mpris = new MprisMediaControls();
+        var output = _audio;
+        _mpris = new MprisMediaControls(livePosition: () => output.Position);
         _ = _mpris.Ready.ContinueWith(t => AppLog.Warn("Media keys (MPRIS) are not available", t.Exception), TaskContinuationOptions.OnlyOnFaulted);
         _mpris.RaiseRequested += (_, _) => UiThread.Post(() => _window?.Present());
         _mpris.QuitRequested += (_, _) => UiThread.Post(() => _app.Quit());
@@ -74,6 +75,8 @@ public sealed class MusicApplication
         // Kept so that quitting meanwhile still closes the engine once it is up.
         _starting = Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris, ct: CancellationToken.None));
         _core = await _starting;
+        var player = _core.Player;
+        _mpris.ConnectVolume(() => player.Volume, v => player.Volume = v);
         AppLog.Info($"Library open in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms: {_core.StartupReport}");
 
         ApplyTheme(_core.Settings.Current);
