@@ -26,10 +26,11 @@ interface PlaybackManager {
     fun skipToQueueIndex(index: Int)
     fun togglePlayPause()
 
-    /** Pauses, and stays paused even while a song is still loading (the sleep timer). */
-    fun pause() {
-        if (state.value.isPlaying) togglePlayPause()
-    }
+    /**
+     * Pauses, and stays paused even while a song is still loading (the sleep timer). Never starts
+     * playback, so it can't be built on [togglePlayPause]: a loading song isn't "playing" yet.
+     */
+    fun pause()
 
     fun seekTo(positionMs: Long)
     fun skipNext()
