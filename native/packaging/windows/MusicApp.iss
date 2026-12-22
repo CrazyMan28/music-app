@@ -226,8 +226,8 @@ begin
       Log(Format('Old MusicApp %s reports no InstallLocation; assuming %s', [Code, DataFolder]));
       OldInstallDirs[Count] := DataFolder;
     end;
-    Log(Format('Old MusicApp found: %s "%s", installed in "%s" (all users: %d)',
-      [Code, OldProductNames[Count], OldInstallDirs[Count], Ord(OldPerMachine[Count])]));
+    Log(Format('Old MusicApp found: %s "%s", installed in "%s" (all users: %d)', [Code,
+      OldProductNames[Count], OldInstallDirs[Count], Ord(OldPerMachine[Count])]));
     Index := Index + 1;
   end;
 end;
