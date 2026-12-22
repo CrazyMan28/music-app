@@ -75,7 +75,7 @@ public interface ISyncService
     /// <summary>Starts a pass soon, whatever the auto-sync setting or back-off. Returns at once.</summary>
     void SyncNow();
 
-    /// <summary>Runs one pass now and returns how it went.</summary>
+    /// <summary>Runs one pass now and returns how it went. A pass already running (after pairing, a change or the timer) finishes first; the summary counts only this pass.</summary>
     Task<SyncOutcome> SyncNowAsync(CancellationToken ct = default);
 
     void SetAutoSync(bool enabled);

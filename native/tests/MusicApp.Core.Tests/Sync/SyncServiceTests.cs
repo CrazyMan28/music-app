@@ -104,8 +104,10 @@ public sealed class SyncServiceTests : IAsyncDisposable
         var paired = await client.Sync.PairAsync("  " + link + "\n");
         Assert.IsType<PairResult.Success>(paired);
         Assert.Equal(new SyncHubInfo("PC A", HubKind.Pc, IsThisComputer: false), client.Sync.Status.Hub);
+        // Pairing starts a pass of its own in the background; this one waits for it and runs after it, so
+        // which of the two downloaded the audio is down to timing. What counts is that it has arrived.
         var outcome = Assert.IsType<SyncOutcome.Success>(await client.Sync.SyncNowAsync());
-        Assert.Equal(1, outcome.Summary.AudioDownloaded);
+        Assert.Equal(0, outcome.Summary.WaitingForAudio);
 
         var song = Assert.Single(await client.Library.GetSongsAsync());
         Assert.Equal("Hosted song", song.Title);

@@ -157,15 +157,22 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
         var running = 0;
         var overlapped = false;
         var gate = new TaskCompletionSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _runner.During = async () =>
         {
             if (Interlocked.Increment(ref running) > 1) overlapped = true;
-            if (_runner.Runs == 0) await gate.Task;
+            if (_runner.Runs == 0)
+            {
+                started.TrySetResult();
+                await gate.Task;
+            }
             Interlocked.Decrement(ref running);
         };
         Start();
         _coordinator!.SyncNow();
-        await Task.Delay(100);
+        // Not a fixed delay: on a busy machine the first pass may not have begun yet, and two requests
+        // before any pass starts are rightly one pass.
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         _coordinator.SyncNow(); // while the first is still running
         gate.SetResult();
         await _runner.WaitForRunsAsync(2);
