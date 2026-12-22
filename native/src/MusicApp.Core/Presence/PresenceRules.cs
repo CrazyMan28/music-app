@@ -30,7 +30,7 @@ public static class PresenceMapper
         var started = paused ? now : now - position;
         DateTimeOffset? ends = paused || state.Duration <= TimeSpan.Zero ? null : started + state.Duration;
         var art = song.ThumbnailUrl?.Trim();
-        return new ListeningActivity(
+        var activity = new ListeningActivity(
             Fit(title),
             Fit(paused ? $"Paused · {artist}" : $"by {artist}"),
             art is not null && art.StartsWith("https://", StringComparison.Ordinal) && art.Length <= MaxImageUrl ? art : null,
@@ -38,6 +38,19 @@ public static class PresenceMapper
             ends,
             paused,
             song.Id);
+        return activity with { ListenUrl = ListenUrl(song.SourceVideoId) };
+    }
+
+    /// <summary>The song on YouTube Music, when <paramref name="videoId"/> is a plain video id.</summary>
+    public static string? ListenUrl(string? videoId)
+    {
+        var id = videoId?.Trim();
+        if (string.IsNullOrEmpty(id) || id.Length > 64) return null;
+        foreach (var c in id)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
+        }
+        return "https://music.youtube.com/watch?v=" + id;
     }
 
     private static string Fit(string text)
@@ -103,7 +116,7 @@ public sealed class PresenceDecider(TimeSpan? seekTolerance = null)
     private bool Differs(ListeningActivity a, ListeningActivity b)
     {
         if (a.TrackKey != b.TrackKey || a.Title != b.Title || a.Artist != b.Artist) return true;
-        if (a.ArtworkUrl != b.ArtworkUrl || a.Paused != b.Paused) return true;
+        if (a.ArtworkUrl != b.ArtworkUrl || a.Paused != b.Paused || a.ListenUrl != b.ListenUrl) return true;
         if (a.Paused) return false; // no clock while paused
         if ((a.StartedAt - b.StartedAt).Duration() > _tolerance) return true;
         if (a.EndsAt is null || b.EndsAt is null) return a.EndsAt != b.EndsAt;
