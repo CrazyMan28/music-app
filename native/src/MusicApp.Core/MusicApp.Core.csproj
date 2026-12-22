@@ -10,6 +10,7 @@
     <PackageReference Include="LLamaSharp" Version="1.1.2" />
     <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <PackageReference Include="YoutubeExplode" Version="6.6.4" />

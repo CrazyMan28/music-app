@@ -143,7 +143,7 @@ class GoldenFixtureGenerator {
                     "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=My+PC&k=pc",
                     PairingLink("0b9f2a4e-7c1d-4e8a-9b3f-2d6c8e1a5f70", "x".repeat(43), "Zz9_-".repeat(5) + "abcdefg", listOf(HubAddress("laptop.tail1234.ts.net", 8443), HubAddress("100.101.102.103", 8443), HubAddress("192.168.178.20", 8443)), "Desktop Ünï", HubKind.PC).encode(),
                     "hello",
-                )) {
+                ) + (1..16).map { i -> PairingLink("hub-${"%04d".format(i * 37)}-${"x".repeat(i)}", ("Ab0_-".repeat(9)).take(43), "T".repeat(16 + i * 5), (1..(1 + i % 4)).map { HubAddress("192.168.${i}.${i * 7}", 8000 + i) }, "Device ${"é".repeat(i)}", if (i % 2 == 0) HubKind.PC else HubKind.RELAY).encode() }) {
                     val m = QrCode.encode(text)
                     add(buildJsonObject {
                         put("text", text); put("size", m.size)

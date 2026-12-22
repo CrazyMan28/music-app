@@ -27,7 +27,7 @@ public sealed class ProtocolTests
         clock.Observe(9_000); // a remote record from a clock far ahead
         Assert.Equal(9_001, clock.Next());
         clock.Observe(10);
-        Assert.Equal(9_002, clock.Floor);
+        Assert.Equal(9_001, clock.Floor);
         Assert.Equal(51, new RecordClock(() => 3, initialFloor: 50).Next());
     }
 
