@@ -1,3 +1,4 @@
+using MusicApp.Core.Library;
 using MusicApp.Core.Platform;
 using MusicApp.Core.Settings;
 using MusicApp.Core.Tests.Support;
@@ -75,5 +76,27 @@ public sealed class LikedPlaylistPreferenceTests : IDisposable
         var pref = new SettingsLikedPlaylist(settings, () => 17);
 
         Assert.Equal(5L, pref.LikedPlaylistId);
+    }
+
+    private sealed class UnsavableSettings : ISettingsStore
+    {
+        public event EventHandler<AppSettings>? Changed { add { } remove { } }
+        public AppSettings Current { get; } = new();
+        public void Update(Func<AppSettings, AppSettings> change) => throw new IOException("disk full");
+    }
+
+    [Fact]
+    public async Task Liking_a_song_works_even_when_the_settings_cannot_be_saved()
+    {
+        var pref = new SettingsLikedPlaylist(new UnsavableSettings(), () => 17);
+        using var store = SqliteLibraryStore.Open(_dir.File("music-app.db"), new LibraryStoreOptions { LikedPlaylist = pref });
+        var song = await store.AddSongAsync(new NewSong("T", "A", "abcdefghijk", _dir.File("abcdefghijk.m4a"), 1, null));
+
+        Assert.True(await store.ToggleLikeAsync(song.Id));
+
+        Assert.True(await store.IsLikedAsync(song.Id));
+        var liked = Assert.Single(await store.GetPlaylistsAsync());
+        Assert.Equal(liked.Id, pref.LikedPlaylistId); // kept for this session
+        Assert.NotNull(pref.Problem);
     }
 }

@@ -254,6 +254,22 @@ public sealed class SqliteLibraryStoreTests : IDisposable
         Assert.Empty(await _store.GetPlaylistsAsync());
     }
 
+    private sealed class UnsavableLiked : ILikedPlaylistPreference
+    {
+        public long? LikedPlaylistId { get => null; set => throw new IOException("disk full"); }
+    }
+
+    [Fact]
+    public async Task A_like_is_kept_even_when_the_liked_id_cannot_be_saved()
+    {
+        using var store = SqliteLibraryStore.Open(_dir.File("other.db"), new LibraryStoreOptions { LikedPlaylist = new UnsavableLiked() });
+        var song = await store.AddSongAsync(new NewSong("T", "A", "abcdefghijk", _dir.File("abcdefghijk.m4a"), 1, null));
+
+        Assert.True(await store.ToggleLikeAsync(song.Id));
+
+        Assert.True(await store.IsLikedAsync(song.Id));
+    }
+
     [Fact]
     public async Task Deleting_the_liked_playlist_forgets_it()
     {

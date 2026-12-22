@@ -124,4 +124,39 @@ public sealed class JsonSettingsStoreTests : IDisposable
         Assert.Equal(100, store.Current.LikedPlaylistId);
         Assert.Equal(100, new JsonSettingsStore(SettingsFile).Current.LikedPlaylistId);
     }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void A_file_that_cannot_be_read_gives_defaults_and_is_left_alone(Type error)
+    {
+        File.WriteAllText(SettingsFile, """{ "Theme": "Dark" }""");
+
+        var store = new JsonSettingsStore(SettingsFile, _ => throw (Exception)Activator.CreateInstance(error, "locked")!);
+
+        Assert.Equal(new AppSettings(), store.Current);
+        Assert.NotNull(store.Problem);
+        Assert.False(File.Exists(SettingsFile + ".bad"));
+
+        // Changes still work for this session, but never overwrite the file that could not be read.
+        store.Update(s => s with { Volume = 0.3 });
+        Assert.Equal(0.3, store.Current.Volume);
+        Assert.Equal(ThemeChoice.Dark, new JsonSettingsStore(SettingsFile).Current.Theme);
+    }
+
+    [Fact]
+    public void A_save_that_fails_keeps_the_change_for_this_session_and_reports_it()
+    {
+        var store = new JsonSettingsStore(SettingsFile);
+        Directory.CreateDirectory(SettingsFile + ".tmp"); // the temp file cannot be written
+        var seen = new List<AppSettings>();
+        store.Changed += (_, s) => seen.Add(s);
+
+        store.Update(s => s with { Volume = 0.3 });
+
+        Assert.Equal(0.3, store.Current.Volume);
+        Assert.Single(seen);
+        Assert.NotNull(store.Problem);
+        Assert.False(File.Exists(SettingsFile));
+    }
 }

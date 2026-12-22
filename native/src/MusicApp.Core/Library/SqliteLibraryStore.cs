@@ -306,7 +306,9 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     {
         if (!_likedIdPending) return;
         _likedIdPending = false;
-        _liked.LikedPlaylistId = _pendingLikedId;
+        // The library change has committed: a preference that cannot be saved must not fail it. The
+        // id is found again by name next time.
+        try { _liked.LikedPlaylistId = _pendingLikedId; } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     private void DropPendingLikedId() => _likedIdPending = false;
