@@ -50,7 +50,15 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
 $exe = Join-Path $publishDir 'MusicApp.exe'
 if (-not (Test-Path $exe)) { throw "Publish did not produce $exe" }
-foreach ($required in @('resources.pri', 'Microsoft.WinUI.dll', 'Microsoft.WindowsAppRuntime.dll', 'Assets\MusicApp.ico')) {
+# The compiled XAML/resources index. MRT Core loads resources.pri (or <exe>.pri) next to the exe;
+# without it the app can't load any page.
+$pri = @(Get-ChildItem -Path $publishDir -Filter '*.pri' -File | Select-Object -ExpandProperty Name)
+Write-Host "Resource indexes: $($pri -join ', ')"
+if (-not ($pri -contains 'resources.pri' -or $pri -contains 'MusicApp.pri')) {
+    Get-ChildItem $publishDir | Select-Object -First 60 | Format-Table Name, Length | Out-String | Write-Host
+    throw "Publish is missing resources.pri"
+}
+foreach ($required in @('Microsoft.WinUI.dll', 'Microsoft.WindowsAppRuntime.dll', 'Assets\MusicApp.ico')) {
     if (-not (Test-Path (Join-Path $publishDir $required))) { throw "Publish is missing $required" }
 }
 Write-Host "Published to $publishDir"
