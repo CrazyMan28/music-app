@@ -60,10 +60,10 @@ public sealed class ArtworkCache(string directory, HttpClient http)
         try
         {
             Directory.CreateDirectory(directory);
-            using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) return null;
-            var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            if (bytes.Length == 0 || bytes.Length > MaxBytes || !LooksLikeImage(bytes)) return null;
+            var bytes = await FetchAsync(uri, ct).ConfigureAwait(false);
+            if (bytes is not null && IsWebP(bytes) && JpegFallback(uri.OriginalString) is { } jpeg)
+                bytes = await FetchAsync(new Uri(jpeg), ct).ConfigureAwait(false) ?? bytes;
+            if (bytes is null) return null;
             await File.WriteAllBytesAsync(temp, bytes, ct).ConfigureAwait(false);
             File.Move(temp, file, overwrite: true);
             return file;
@@ -75,11 +75,34 @@ public sealed class ArtworkCache(string directory, HttpClient http)
         }
     }
 
+    /// <summary>
+    /// YouTube serves many thumbnails as WebP, which GTK reads only with an extra gdk-pixbuf loader (and some MPRIS
+    /// hosts not at all); <c>hqdefault.jpg</c> is always a JPEG. Null for anything else or when already that file.
+    /// </summary>
+    public static string? JpegFallback(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.Host.EndsWith("ytimg.com", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 3 || parts[0] is not ("vi" or "vi_webp")) return null;
+        var fallback = $"https://i.ytimg.com/vi/{parts[1]}/hqdefault.jpg";
+        return fallback == url ? null : fallback;
+    }
+
+    private async Task<byte[]?> FetchAsync(Uri uri, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return null;
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        return bytes.Length == 0 || bytes.Length > MaxBytes || !LooksLikeImage(bytes) ? null : bytes;
+    }
+
+    private static bool IsWebP(byte[] b) => b.Length > 12 && b[0] == (byte)'R' && b[1] == (byte)'I' && b[8] == (byte)'W' && b[9] == (byte)'E';
+
     /// <summary>JPEG, PNG, WebP or GIF by their first bytes (a captive portal's HTML is not a cover).</summary>
     private static bool LooksLikeImage(byte[] b) =>
         (b.Length > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF)
         || (b.Length > 8 && b[0] == 0x89 && b[1] == (byte)'P' && b[2] == (byte)'N' && b[3] == (byte)'G')
-        || (b.Length > 12 && b[0] == (byte)'R' && b[1] == (byte)'I' && b[8] == (byte)'W' && b[9] == (byte)'E')
+        || IsWebP(b)
         || (b.Length > 6 && b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F');
 
     private static string? LocalFile(string url) =>
