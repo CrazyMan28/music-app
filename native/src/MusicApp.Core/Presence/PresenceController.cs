@@ -31,6 +31,8 @@ public sealed class PresenceController : IAsyncDisposable
     private bool _updateQueued;
     private bool _wasConnected;
     private bool _lostSinceUpdate;
+    /// <summary>Like Spotify, nothing is shown until the user has played something since launch (a resumed session starts paused).</summary>
+    private volatile bool _hasPlayed;
     private DateTimeOffset _quietUntil = DateTimeOffset.MinValue;
     private ITimer? _timer;
 
@@ -69,7 +71,12 @@ public sealed class PresenceController : IAsyncDisposable
         lock (_gate) return _chain;
     }
 
-    private void OnPlayerChanged(object? sender, EventArgs e) => Signal();
+    private void OnPlayerChanged(object? sender, EventArgs e)
+    {
+        // Noted here too: a short play between two rate-limited updates still counts.
+        if (_player.Current is { IsPlaying: true }) _hasPlayed = true;
+        Signal();
+    }
 
     private void OnStatusChanged(object? sender, DiscordStatus status)
     {
@@ -161,7 +168,9 @@ public sealed class PresenceController : IAsyncDisposable
             Signal();
             return;
         }
-        var desired = share ? PresenceMapper.Map(_player.Current, now) : null;
+        var current = _player.Current;
+        if (current is { IsPlaying: true }) _hasPlayed = true;
+        var desired = share && _hasPlayed ? PresenceMapper.Map(current, now) : null;
         var action = _decider.Next(desired);
         if (action is PresenceAction.Nothing) return;
         lock (_gate) _quietUntil = now + _minInterval;

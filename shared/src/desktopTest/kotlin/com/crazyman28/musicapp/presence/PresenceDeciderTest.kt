@@ -21,6 +21,16 @@ class PresenceDeciderTest {
     }
 
     @Test
+    fun theListenButtonAppearingIsSent() {
+        // The queue (and with it the song's YouTube id) can arrive a moment after the song itself.
+        val d = PresenceDecider()
+        d.step(song())
+        val withButton = song().copy(buttonLabel = "Listen on YouTube Music", buttonUrl = "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        assertIs<PresenceAction.Show>(d.step(withButton))
+        assertEquals(PresenceAction.Nothing, d.step(withButton))
+    }
+
+    @Test
     fun seekResendsWithTheNewStart() {
         val d = PresenceDecider()
         d.step(song(start = 1_000L))

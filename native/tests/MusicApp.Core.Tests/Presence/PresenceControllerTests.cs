@@ -80,6 +80,32 @@ public sealed class PresenceControllerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ARestoredPausedSessionIsNotShownUntilTheFirstPlay()
+    {
+        _player.Current = At(One, 42, playing: false); // resumed paused at launch
+        Start();
+        await Settle();
+        _player.Current = At(One, 50, playing: false); // a seek while paused
+        await Settle();
+        Assert.Empty(_discord.Shown);
+
+        _player.Current = At(One, 50); // the user presses play
+        await Settle();
+        _player.Current = At(One, 60, playing: false); // from now on, paused is shown as paused
+        await Settle();
+        Assert.Equal(["connect", "clear", "set:Song One:playing", "set:Song One:paused"], _discord.Log);
+    }
+
+    [Fact]
+    public async Task ASongStartedAtLaunchIsShownAtOnce()
+    {
+        _player.Current = At(One, 0);
+        Start();
+        await Settle();
+        Assert.Equal("set:Song One:playing", _discord.Log[^1]);
+    }
+
+    [Fact]
     public async Task SendsNothingWhileTheSwitchIsOff()
     {
         Start(share: false);

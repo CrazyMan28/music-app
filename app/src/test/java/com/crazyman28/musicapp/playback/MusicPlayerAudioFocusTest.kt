@@ -86,6 +86,26 @@ class MusicPlayerAudioFocusTest {
         assertTrue(player.playWhenReady)
     }
 
+    @Test
+    fun pausesWhenHeadphonesAreUnpluggedOrBluetoothDisconnects() {
+        startPlaying()
+        assertTrue(player.playWhenReady)
+
+        context.sendBroadcast(android.content.Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        settle()
+
+        assertFalse("the music must not suddenly come out of the phone speaker", player.playWhenReady)
+    }
+
+    @Test
+    fun keepsPlayingQuieterUnderANotificationSound() {
+        startPlaying()
+
+        anotherAppTakesAudioFocus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+
+        assertTrue("a notification ducks the music, it doesn't pause it", player.playWhenReady)
+    }
+
     /** Starts playback of a track that stays buffering, like a stream that is still loading. */
     @OptIn(UnstableApi::class)
     private fun startPlaying() {

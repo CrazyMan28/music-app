@@ -7,6 +7,8 @@ import com.crazyman28.musicapp.data.repository.PlaylistRepository
 import com.crazyman28.musicapp.data.settings.AppPreferences
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackUiState
+import com.crazyman28.musicapp.playback.SleepTimer
+import com.crazyman28.musicapp.playback.SleepTimerState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -17,6 +19,7 @@ class PlayerViewModel(
     private val playbackManager: PlaybackManager,
     private val playlistRepository: PlaylistRepository,
     appPreferences: AppPreferences,
+    private val sleepTimer: SleepTimer,
 ) : ViewModel() {
 
     val state: StateFlow<PlaybackUiState> = playbackManager.state
@@ -26,6 +29,14 @@ class PlayerViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val artworkBackdrop: StateFlow<Boolean> = appPreferences.artworkBackdrop
+
+    val sleepTimerState: StateFlow<SleepTimerState> = sleepTimer.state
+
+    fun setSleepTimer(choice: SleepTimerChoice) = when (choice) {
+        is SleepTimerChoice.Minutes -> sleepTimer.start(choice.minutes)
+        SleepTimerChoice.EndOfSong -> sleepTimer.stopAtEndOfSong()
+        SleepTimerChoice.Off -> sleepTimer.cancel()
+    }
 
     /** The full entity for the current song (for the action sheet), if it's in the queue. */
     fun currentSong(): SongEntity? = state.value.let { s -> s.queue.firstOrNull { it.id == s.songId } }

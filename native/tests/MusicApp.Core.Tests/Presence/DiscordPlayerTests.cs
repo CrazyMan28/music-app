@@ -52,7 +52,16 @@ public sealed class DiscordPlayerTests : IAsyncDisposable
     [InlineData("  ")]
     [InlineData("a b")]
     [InlineData("x&list=evil")]
+    [InlineData("short")] // an imported file's made-up id: YouTube ids are 11 characters
+    [InlineData("dQw4w9WgXcQx")]
     public void AnIdThatIsNotAVideoIdGetsNoLink(string id) => Assert.Null(PresenceMapper.Map(Np(videoId: id), Now)!.ListenUrl);
+
+    [Fact]
+    public async Task TheButtonJsonMatchesTheKotlinDesktopTransport()
+    {
+        var a = await Sent(await Connected(), Np());
+        Assert.Equal("""[{"label":"Listen on YouTube Music","url":"https://music.youtube.com/watch?v=dQw4w9WgXcQ"}]""", a["buttons"]!.ToJsonString());
+    }
 
     [Fact]
     public async Task PlayingShowsCoverProgressStateAndTheButton()

@@ -30,6 +30,32 @@ public sealed record AppSettings
 
     /// <summary>Id of the "Liked Songs" playlist (the old app kept it in Java preferences as <c>liked_playlist_id</c>).</summary>
     public long? LikedPlaylistId { get; init; }
+
+    // ---- AI (device-specific; API keys are never here, they live in ISecretStore) ----
+
+    /// <summary>Cloud (a provider below) or a model on this computer, for Discover and "Name that song".</summary>
+    public Ai.AiEngine AiEngine { get; init; } = Ai.AiEngine.Cloud;
+
+    /// <summary>Which service the cloud engine (and library chat) talks to.</summary>
+    public Ai.AiProvider AiProvider { get; init; } = Ai.AiProvider.Mistral;
+
+    /// <summary>Mistral model id; blank means <c>mistral-small-latest</c>.</summary>
+    public string MistralModel { get; init; } = Ai.AiEndpoints.DefaultMistralModel;
+
+    /// <summary>OpenRouter model id (e.g. "meta-llama/llama-3.3-70b-instruct:free"); null until one is chosen.</summary>
+    public string? OpenRouterModel { get; init; }
+
+    /// <summary>Base URL of the local OpenAI-compatible server (Ollama by default).</summary>
+    public string LocalServerUrl { get; init; } = Ai.AiEndpoints.OllamaUrl;
+
+    /// <summary>Model id on the local server (e.g. "llama3.2:latest"); null until one is chosen.</summary>
+    public string? LocalServerModel { get; init; }
+
+    /// <summary>Id of the on-device model to use (a catalog id, or an imported model's file name).</summary>
+    public string? ActiveLocalModel { get; init; }
+
+    /// <summary>Set once the old PC app's AI settings and keys were brought over (or found absent).</summary>
+    public bool LegacyAiImported { get; init; }
 }
 
 public enum ThemeChoice { System, Light, Dark }

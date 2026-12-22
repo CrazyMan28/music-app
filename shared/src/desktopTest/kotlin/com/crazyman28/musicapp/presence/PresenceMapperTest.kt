@@ -1,5 +1,6 @@
 package com.crazyman28.musicapp.presence
 
+import com.crazyman28.musicapp.data.db.SongEntity
 import com.crazyman28.musicapp.playback.PlaybackUiState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,5 +77,38 @@ class PresenceMapperTest {
         )!!
         assertFalse(buffering.paused)
         assertEquals(49_000, buffering.startedAtMs)
+    }
+    private fun song(id: Long, videoId: String) = SongEntity(
+        id = id, title = "Song $id", artist = "Artist", sourceVideoId = videoId, localUri = "file:///s$id.m4a",
+        durationMs = 200_000L, addedAt = 0L, sourceFormat = "m4a",
+    )
+
+    @Test
+    fun aYouTubeSongGetsAListenOnYouTubeMusicButton() {
+        val state = playing.copy(queue = listOf(song(3, "aaaaaaaaaaa"), song(7, "dQw4w9WgXcQ")), currentIndex = 1)
+        val a = PresenceMapper.map(state, now)!!
+        assertEquals("Listen on YouTube Music", a.buttonLabel)
+        assertEquals("https://music.youtube.com/watch?v=dQw4w9WgXcQ", a.buttonUrl)
+    }
+
+    @Test
+    fun theButtonFollowsTheSongIdNotTheQueueIndex() {
+        // Shuffle or a queue edit can leave currentIndex pointing elsewhere for a moment.
+        val state = playing.copy(queue = listOf(song(7, "dQw4w9WgXcQ"), song(3, "aaaaaaaaaaa")), currentIndex = 1)
+        assertEquals("https://music.youtube.com/watch?v=dQw4w9WgXcQ", PresenceMapper.map(state, now)!!.buttonUrl)
+    }
+
+    @Test
+    fun aSongWithoutAYouTubeIdHasNoButton() {
+        val imported = playing.copy(queue = listOf(song(7, "local-abcdefghijklmnopqrstuvwxyz")))
+        assertNull(PresenceMapper.map(imported, now)!!.buttonUrl)
+        assertNull(PresenceMapper.map(imported, now)!!.buttonLabel)
+        assertNull(PresenceMapper.map(playing, now)!!.buttonUrl) // not in the queue
+    }
+
+    @Test
+    fun theButtonStaysWhilePaused() {
+        val state = playing.copy(isPlaying = false, queue = listOf(song(7, "dQw4w9WgXcQ")))
+        assertEquals("https://music.youtube.com/watch?v=dQw4w9WgXcQ", PresenceMapper.map(state, now)!!.buttonUrl)
     }
 }
