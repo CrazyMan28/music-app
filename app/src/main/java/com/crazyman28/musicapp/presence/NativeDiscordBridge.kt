@@ -55,17 +55,19 @@ internal class NativeDiscordBridge private constructor() : DiscordBridge {
     override fun currentUserName(): String? = nativeCurrentUserName()?.takeIf { it.isNotBlank() }
 
     override fun updateRichPresence(activity: ListeningActivity, done: (Result<Unit>) -> Unit) {
-        val art = activity.artworkUrl
+        val f = PresenceFields.of(activity)
         nativeUpdatePresence(
             register(unitCallback(done)),
-            activity.title,
-            activity.artist,
-            art ?: LOGO_ASSET,
-            activity.title,
-            if (art != null) LOGO_ASSET else null,
-            if (art != null) "MusicApp" else null,
-            activity.startedAtMs ?: 0L,
-            activity.endsAtMs ?: 0L,
+            f.details,
+            f.state,
+            f.largeImage,
+            f.largeText,
+            f.smallImage,
+            f.smallText,
+            f.startMs,
+            f.endMs,
+            f.buttonLabel,
+            f.buttonUrl,
         )
     }
 
@@ -135,15 +137,14 @@ internal class NativeDiscordBridge private constructor() : DiscordBridge {
         smallText: String?,
         startMs: Long,
         endMs: Long,
+        buttonLabel: String?,
+        buttonUrl: String?,
     )
     private external fun nativeClearPresence()
     private external fun nativeRelease()
 
     companion object {
         private const val TAG = "DiscordPresence"
-
-        /** The Rich Presence art asset uploaded in the Developer Portal (docs/discord-setup.md). */
-        const val LOGO_ASSET = "musicapp_logo"
 
         /** The bridge, or null when this build has no Discord SDK or its native code won't load on this phone. */
         fun loadOrNull(): DiscordBridge? {

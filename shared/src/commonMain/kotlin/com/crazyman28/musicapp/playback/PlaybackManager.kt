@@ -25,6 +25,12 @@ interface PlaybackManager {
     fun removeSongEverywhere(songId: Long)
     fun skipToQueueIndex(index: Int)
     fun togglePlayPause()
+
+    /** Pauses, and stays paused even while a song is still loading (the sleep timer). */
+    fun pause() {
+        if (state.value.isPlaying) togglePlayPause()
+    }
+
     fun seekTo(positionMs: Long)
     fun skipNext()
     fun skipPrevious()

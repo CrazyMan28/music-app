@@ -22,6 +22,43 @@ public static class LegacyJavaPreferences
         return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
     }
 
+    /// <summary>A string preference, or null when unset or unreadable.</summary>
+    public static string? ReadString(OsKind os, string home, string key) =>
+        os == OsKind.Windows ? ReadWindows(key) is { } stored ? DecodeWindowsValue(stored) : null : ReadLinux(home, key);
+
+    /// <summary>Undoes java.util.prefs.WindowsPreferences' value escaping ("/O/N_/D/E/V/I/C/E" is "ON_DEVICE").</summary>
+    public static string DecodeWindowsValue(string stored)
+    {
+        var sb = new System.Text.StringBuilder(stored.Length);
+        for (var i = 0; i < stored.Length; i++)
+        {
+            var c = stored[i];
+            if (c == '\\')
+            {
+                sb.Append('/');
+            }
+            else if (c == '/' && i + 1 < stored.Length)
+            {
+                var next = stored[++i];
+                if (next == 'u' && i + 4 < stored.Length
+                    && int.TryParse(stored.AsSpan(i + 1, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                {
+                    sb.Append((char)code);
+                    i += 4;
+                }
+                else
+                {
+                    sb.Append(next == '/' ? '\\' : next);
+                }
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.ToString();
+    }
+
     private static string? ReadLinux(string home, string key)
     {
         var file = Path.Combine(home, ".java", ".userPrefs", "com", "crazyman28", "musicapp", "prefs.xml");

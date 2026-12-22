@@ -15,5 +15,7 @@ Each is used under its license; the full texts are at the linked projects.
 | YoutubeExplode | LGPL-3.0 | https://github.com/Tyrrrz/YoutubeExplode |
 | TagLibSharp | LGPL-2.1 | https://github.com/mono/taglib-sharp |
 | System.Security.Cryptography.ProtectedData | MIT | https://github.com/dotnet/runtime |
+| LLamaSharp / LLamaSharp.Backend.Cpu (on-device AI) | MIT | https://github.com/SciSharp/LLamaSharp |
+| llama.cpp / ggml (native, via LLamaSharp.Backend.Cpu) | MIT | https://github.com/ggml-org/llama.cpp |
 
 Test-only (not shipped): xUnit, FlaUI, Xunit.SkippableFact, coverlet, Microsoft.NET.Test.Sdk.

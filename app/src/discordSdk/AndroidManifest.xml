@@ -4,8 +4,23 @@
     docs/discord-setup.md). Discord's sign-in opens the Discord app, or a browser, and returns here on
     discord-<APP_ID>:/authorize/callback - the exact redirect registered in the Developer Portal.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+        The SDK's own manifest asks for the microphone, Bluetooth and a microphone foreground service,
+        for Discord voice chat. MusicApp only shows Rich Presence, so none of that is merged: a music
+        player must not ask for the microphone (users and Google Play both object).
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
+
     <application>
+        <service android:name="com.discord.socialsdk.ForegroundService" tools:node="remove" />
+
         <activity
             android:name="com.discord.socialsdk.AuthenticationActivity"
             android:exported="true"
