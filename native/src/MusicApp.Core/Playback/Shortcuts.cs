@@ -24,11 +24,20 @@ public enum ShortcutKey
 /// <summary>A key with modifiers, written like menus show it: "Ctrl+Right", "Alt+Shift+B", "Space".</summary>
 public readonly record struct KeyChord(ShortcutKey Key, KeyModifiers Modifiers)
 {
+    /// <summary>Has Ctrl or Alt: not a key that types or that a focused button, switch or slider uses alone.</summary>
+    public bool HasCommandModifier => (Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != 0;
+
     /// <summary>
-    /// False for a key without Ctrl or Alt (Space, M, Shift+M): those type text, so the app must not take
-    /// them while a text box has focus.
+    /// Whether the app may take this chord while a text box has focus. Not a key without Ctrl or Alt (Space, M,
+    /// Shift+M type text), not an arrow with any modifier (Ctrl+Left/Right jump words, Ctrl+Shift+Down selects),
+    /// not Ctrl+A/C/V/X/Y/Z (select all, copy, paste, cut, redo, undo), and not Ctrl+Alt (AltGr, which types
+    /// characters on many keyboards). App chords such as Ctrl+F, Ctrl+K, Ctrl+M, Ctrl+, and Alt+Shift+… still work.
     /// </summary>
-    public bool WorksWhileTyping => (Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != 0;
+    public bool WorksWhileTyping =>
+        HasCommandModifier
+        && Key is not (ShortcutKey.Left or ShortcutKey.Right or ShortcutKey.Up or ShortcutKey.Down)
+        && (Modifiers & (KeyModifiers.Ctrl | KeyModifiers.Alt)) != (KeyModifiers.Ctrl | KeyModifiers.Alt)
+        && !(Modifiers.HasFlag(KeyModifiers.Ctrl) && Key is ShortcutKey.A or ShortcutKey.C or ShortcutKey.V or ShortcutKey.X or ShortcutKey.Y or ShortcutKey.Z);
 
     public override string ToString()
     {
