@@ -185,10 +185,16 @@ public sealed class MprisPlayerControlTests : IClassFixture<PrivateSessionBus>
     {
         public TimeSpan? SeekedTo;
         public bool NextCalled;
+        public Action<TimeSpan>? OnSeek;
         public bool Shuffle { get; set; }
         public RepeatMode Repeat { get; set; }
         public double Volume { get; set; } = 1;
-        public void Seek(TimeSpan position) => SeekedTo = position;
+        public void Seek(TimeSpan position)
+        {
+            SeekedTo = position;
+            OnSeek?.Invoke(position);
+        }
+
         public void Next() => NextCalled = true;
     }
 
@@ -282,6 +288,56 @@ public sealed class MprisPlayerControlTests : IClassFixture<PrivateSessionBus>
         await SetPositionAsync(client, "/io/github/crazyman28/MusicApp/track/7", 30_000_000);
 
         Assert.Equal(30_000_000L, await seeked.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task A_desktop_seek_is_signalled_once_even_though_the_player_reports_the_jump()
+    {
+        var (controls, client, player) = await StartAsync();
+        using var _c = controls;
+        using var __ = client;
+        // What the real player does: Seek raises Changed, and the app passes the new position on to MPRIS.
+        player.OnSeek = p => controls.Update(new NowPlaying(Song, true, p, TimeSpan.FromSeconds(180)));
+        var seeked = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        await client.AddMatchAsync(
+            new MatchRule { Type = MessageType.Signal, Interface = PlayerIface, Member = "Seeked", Path = Path },
+            (m, _) => m.GetBodyReader().ReadInt64(),
+            (Notification<long> n) => { if (n.HasValue) seeked.Enqueue(n.Value); },
+            emitOnCapturedContext: false, ObserverFlags.None, null);
+
+        await SetPositionAsync(client, "/io/github/crazyman28/MusicApp/track/7", 30_000_000);
+        await Task.Delay(500);
+
+        Assert.Equal([30_000_000L], seeked.ToArray());
+    }
+
+    [Fact]
+    public async Task CanSeek_changes_are_signalled()
+    {
+        Assert.True(_bus.Address is not null, "These tests need dbus-daemon (apt install dbus).");
+        using var controls = new MprisMediaControls(_bus.Address!, () => TimeSpan.Zero);
+        await controls.Ready.WaitAsync(TimeSpan.FromSeconds(10));
+        controls.ConnectPlayer(new FakePlayer());
+        using var client = new DBusConnection(_bus.Address!);
+        await client.ConnectAsync();
+        var canSeek = System.Threading.Channels.Channel.CreateUnbounded<bool>();
+        await client.AddMatchAsync(
+            new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.DBus.Properties", Member = "PropertiesChanged", Path = Path },
+            (m, _) =>
+            {
+                var r = m.GetBodyReader();
+                r.ReadString();
+                var props = r.ReadDictionaryOfStringToVariantValue();
+                return props.TryGetValue("CanSeek", out var v) ? (bool?)v.GetBool() : null;
+            },
+            (Notification<bool?> n) => { if (n.HasValue && n.Value is { } v) canSeek.Writer.TryWrite(v); },
+            emitOnCapturedContext: false, ObserverFlags.None, null);
+
+        controls.Update(new NowPlaying(Song, true, TimeSpan.Zero, TimeSpan.FromSeconds(180)));
+        // Awaited, not blocked on: the D-Bus client's continuations may need a test thread.
+        Assert.True(await canSeek.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        controls.Update(null);
+        Assert.False(await canSeek.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

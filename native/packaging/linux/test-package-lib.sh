@@ -63,4 +63,20 @@ check "tone has the asked length" "8044" "$(stat -c %s "$tmp/t.wav")"
 printf '2026-01-01 10:00:00.000 INFO fine\n2026-01-01 10:00:01.000 ERROR Unhandled exception\n2026-01-01 10:00:02.000 WARN meh\n' > "$tmp/app.log"
 check "log errors finds ERROR lines only" "1" "$(log_errors "$tmp/app.log" | wc -l)"
 check "a missing log has no errors" "" "$(log_errors "$tmp/none.log")"
+# Native runtimes: only the package's own platform ships.
+mkdir -p "$tmp/pub/runtimes/linux-x64/native/avx2" && touch "$tmp/pub/runtimes/linux-x64/native/avx2/libllama.so"
+check "only linux-x64 runtimes pass" "0" "$(other_runtimes "$tmp/pub" linux-x64 | wc -l)"
+mkdir -p "$tmp/pub/runtimes/osx-arm64/native" "$tmp/pub/runtimes/linux-musl-x64/native"
+check "other platforms' runtimes are listed" "linux-musl-x64 osx-arm64" "$(other_runtimes "$tmp/pub" linux-x64 | sort | xargs)"
+check "a .deb listing is checked the same way" "win-x64" \
+  "$(printf './opt/musicapp/runtimes/linux-x64/native/libllama.so\n./opt/musicapp/runtimes/win-x64/native/llama.dll\n' | other_runtimes - linux-x64)"
+
+# Output folder: refuses a folder with other files, replaces only its own old packages.
+mkdir -p "$tmp/out1" && touch "$tmp/out1/musicapp_0.1.0_amd64.deb" "$tmp/out1/musicapp-0.1.0-1.x86_64.rpm" "$tmp/out1/MusicApp-0.1.0-linux-x64.tar.gz"
+check "an output folder with only old packages is accepted" "0" "$(prepare_output_dir "$tmp/out1" 2>/dev/null; echo $?)"
+check "and the old packages are removed" "0" "$(ls -A "$tmp/out1" | wc -l)"
+mkdir -p "$tmp/out2/g" && touch "$tmp/out2/g.nupkg"
+check "an output folder with other files is refused" "1" "$(prepare_output_dir "$tmp/out2" 2>/dev/null; echo $?)"
+check "and they are left alone" "2" "$(ls -A "$tmp/out2" | wc -l)"
+check "a new output folder is created" "0" "$(prepare_output_dir "$tmp/out3/sub" 2>/dev/null; echo $?; )"
 exit $fail

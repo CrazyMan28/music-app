@@ -84,4 +84,18 @@ public sealed class UpcomingAndMetadataTests
         p.Seek(TimeSpan.FromSeconds(10));
         Assert.Single(audio.Preloaded);
     }
+
+    [Fact]
+    public void StoppingAfterThisSongDropsThePreloadSoItIsNotCutShortByACrossfade()
+    {
+        var audio = new FakePreloadingAudioOutput();
+        using var p = Player(audio);
+        p.PlayQueue(Songs, 0);
+
+        p.StopAfterCurrent = true; // the sleep timer's "end of song"
+        Assert.Null(audio.Preloaded.Last());
+
+        p.StopAfterCurrent = false;
+        Assert.Equal("/music/vid2.m4a", audio.Preloaded.Last());
+    }
 }

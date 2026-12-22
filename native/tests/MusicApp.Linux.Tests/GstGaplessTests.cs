@@ -119,6 +119,31 @@ public sealed class GstGaplessTests : IDisposable
     }
 
     [Fact]
+    public async Task Rewinding_a_while_after_a_gapless_change_goes_back_to_the_top()
+    {
+        using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
+        string a = Tone("a.wav", 0.4), b = Tone("b.wav", 6);
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        output.Ended += (_, _) =>
+        {
+            if (ended.Task.IsCompleted) return;
+            output.Open(b);
+            output.Play();
+            ended.TrySetResult();
+        };
+        output.Open(a);
+        output.Preload(b);
+        output.Play();
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(2000);
+
+        output.Seek(TimeSpan.Zero); // Previous after 3 s, scrubbing to 0, MPRIS SetPosition 0
+        await Task.Delay(200);
+
+        Assert.True(output.Position < TimeSpan.FromSeconds(1), $"at {output.Position}");
+    }
+
+    [Fact]
     public async Task Taking_over_while_paused_starts_the_next_song_from_its_beginning()
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");

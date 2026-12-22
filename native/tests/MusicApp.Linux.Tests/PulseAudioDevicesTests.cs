@@ -26,7 +26,7 @@ public sealed class PulseAudioDevicesTests
     [Fact]
     public void Reads_the_sinks_pactl_lists()
     {
-        var sinks = PulseAudioDevices.ParseSinks(Sinks);
+        var sinks = PulseAudioDevices.ParseSinks(Sinks)!;
         Assert.Equal(3, sinks.Count);
         Assert.Equal("analog-output-headphones", sinks[0].ActivePort);
         Assert.Equal("Headphones", sinks[0].ActivePortType);
@@ -37,7 +37,7 @@ public sealed class PulseAudioDevicesTests
     [Fact]
     public void Kind_comes_from_bus_then_port_then_form_factor()
     {
-        var sinks = PulseAudioDevices.ParseSinks(Sinks);
+        var sinks = PulseAudioDevices.ParseSinks(Sinks)!;
         Assert.Equal(AudioOutputKind.Headphones, PulseAudioDevices.KindOf(sinks[0]));
         Assert.Equal(AudioOutputKind.Bluetooth, PulseAudioDevices.KindOf(sinks[1]));
         Assert.Equal(AudioOutputKind.Other, PulseAudioDevices.KindOf(sinks[2]));
@@ -65,7 +65,20 @@ public sealed class PulseAudioDevicesTests
         Assert.Equal(AudioOutputKind.Bluetooth, PulseAudioDevices.KindOf(new PulseSink("bluez_output.11_22.1", null, null, null, new Dictionary<string, string>())));
 
     [Fact]
-    public void Bad_json_is_no_sinks() => Assert.Empty(PulseAudioDevices.ParseSinks("Connection failure: Connection refused"));
+    public void Bad_json_is_not_a_list_of_sinks()
+    {
+        Assert.Null(PulseAudioDevices.ParseSinks("Connection failure: Connection refused"));
+        Assert.Null(PulseAudioDevices.ParseSinks("{\"not\":\"a list\"}"));
+        Assert.NotNull(PulseAudioDevices.ParseSinks("[]"));
+    }
+
+    [Fact]
+    public void Bad_json_is_not_server_info()
+    {
+        Assert.False(PulseAudioDevices.TryParseDefaultSink("garbage", out _));
+        Assert.True(PulseAudioDevices.TryParseDefaultSink("""{"server_name":"pulseaudio"}""", out var none));
+        Assert.Null(none);
+    }
 
     [Fact]
     public void Reads_the_default_sink_from_pactl_info() =>

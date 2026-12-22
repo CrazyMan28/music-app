@@ -23,6 +23,50 @@ public sealed class ArtworkCache(string directory, HttpClient http)
         return Path.Combine(cache, "musicapp", "art");
     }
 
+    /// <summary>What <see cref="Trim"/> keeps at startup by default: plenty for a large library's covers.</summary>
+    public const long DefaultMaxBytes = 200L * 1024 * 1024;
+    public const int DefaultMaxFiles = 4000;
+
+    /// <summary>
+    /// Keeps the cache within <paramref name="maxBytes"/> and <paramref name="maxFiles"/>, dropping the covers
+    /// used least recently first (serving a cover marks it used), and leftovers of interrupted downloads.
+    /// </summary>
+    public static void Trim(string directory, long maxBytes, int maxFiles)
+    {
+        try
+        {
+            if (!Directory.Exists(directory)) return;
+            var dir = new DirectoryInfo(directory);
+            foreach (var part in dir.EnumerateFiles("*.part")) Delete(part);
+            long total = 0;
+            var kept = 0;
+            foreach (var file in dir.EnumerateFiles("*.img").OrderByDescending(f => f.LastWriteTimeUtc))
+            {
+                if (kept < maxFiles && total + file.Length <= maxBytes)
+                {
+                    kept++;
+                    total += file.Length;
+                }
+                else Delete(file);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            App.AppLog.Warn("Could not trim the cover cache", e);
+        }
+    }
+
+    private static void Delete(FileInfo file)
+    {
+        try
+        {
+            file.Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>The file for <paramref name="url"/> if it is already here, else null. Never downloads.</summary>
     public string? Cached(string url)
     {
@@ -34,12 +78,28 @@ public sealed class ArtworkCache(string directory, HttpClient http)
     /// <summary>The cover as a local file, downloading it the first time; null when it can't be had.</summary>
     public Task<string?> GetAsync(string url, CancellationToken ct = default)
     {
-        if (Cached(url) is { } cached) return Task.FromResult<string?>(cached);
+        if (Cached(url) is { } cached)
+        {
+            if (LocalFile(url) is null) Touch(cached);
+            return Task.FromResult<string?>(cached);
+        }
         if (LocalFile(url) is not null) return Task.FromResult<string?>(null);
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             return Task.FromResult<string?>(null);
         var lazy = _running.GetOrAdd(url, u => new Lazy<Task<string?>>(() => DownloadAsync(uri, FileFor(u), ct)));
         return Await(url, lazy);
+    }
+
+    /// <summary>Marks a cover as used, so <see cref="Trim"/> keeps it.</summary>
+    private static void Touch(string file)
+    {
+        try
+        {
+            if (File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddHours(-1)) File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private async Task<string?> Await(string url, Lazy<Task<string?>> lazy)
@@ -91,9 +151,20 @@ public sealed class ArtworkCache(string directory, HttpClient http)
     private async Task<byte[]?> FetchAsync(Uri uri, CancellationToken ct)
     {
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return null;
-        var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-        return bytes.Length == 0 || bytes.Length > MaxBytes || !LooksLikeImage(bytes) ? null : bytes;
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxBytes) return null;
+        // Read at most one byte past the limit: a server that never stops sending is cut off.
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        while (buffer.Length <= MaxBytes)
+        {
+            var n = await stream.ReadAsync(chunk.AsMemory(0, (int)Math.Min(chunk.Length, MaxBytes + 1 - buffer.Length)), ct).ConfigureAwait(false);
+            if (n == 0) break;
+            buffer.Write(chunk, 0, n);
+        }
+        if (buffer.Length == 0 || buffer.Length > MaxBytes) return null;
+        var bytes = buffer.ToArray();
+        return LooksLikeImage(bytes) ? bytes : null;
     }
 
     private static bool IsWebP(byte[] b) => b.Length > 12 && b[0] == (byte)'R' && b[1] == (byte)'I' && b[8] == (byte)'W' && b[9] == (byte)'E';

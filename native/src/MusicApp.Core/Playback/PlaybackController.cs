@@ -690,7 +690,8 @@ public sealed class PlaybackController : IPlaybackController
     {
         if (_audio is not IPreloadingAudioOutput preloading) return;
         string? path;
-        lock (_gate) path = UpcomingEntry()?.Song.LocalPath;
+        // Stopping after this song: nothing follows it, so a crossfade does not cut its end short.
+        lock (_gate) path = _stopAfterCurrent ? null : UpcomingEntry()?.Song.LocalPath;
         lock (_preloadGate)
         {
             if (path == _preloadedPath) return;

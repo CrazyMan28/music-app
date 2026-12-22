@@ -40,4 +40,18 @@
     <InternalsVisibleTo Include="MusicApp.Linux.Tests" />
   </ItemGroup>
 
+  <!-- llama.cpp for the on-device AI: LLamaSharp.Backend.Cpu reaches this app through MusicApp.Core, which has no
+       RuntimeIdentifier, so its props fall back to all seven platforms (about 130 MB more). Only linux-x64's
+       natives ship; libmtmd (images and audio for multimodal models) is not used. FullPath is matched, not
+       RelativePath, which can carry a doubled separator. -->
+  <Target Name="KeepOnlyLinuxLlamaRuntimes" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_OtherLlamaRuntime Include="@(ResolvedFileToPublish)"
+                          Condition="$([System.String]::Copy('%(FullPath)').Replace('\', '/').Contains('/LLamaSharpRuntimes/'))
+                                     And (!$([System.String]::Copy('%(FullPath)').Replace('\', '/').Contains('/LLamaSharpRuntimes/linux-x64/'))
+                                          Or '%(Filename)' == 'libmtmd')" />
+      <ResolvedFileToPublish Remove="@(_OtherLlamaRuntime)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

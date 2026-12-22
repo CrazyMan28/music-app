@@ -65,6 +65,14 @@ if (-not ($pri -contains 'resources.pri' -or $pri -contains 'MusicApp.pri')) {
 foreach ($required in @('Microsoft.WinUI.dll', 'Microsoft.WindowsAppRuntime.dll', 'Assets\MusicApp.ico')) {
     if (-not (Test-Path (Join-Path $publishDir $required))) { throw "Publish is missing $required" }
 }
+# llama.cpp (on-device AI): only win-x64's natives ship (MusicApp.Windows.csproj, KeepOnlyWindowsLlamaRuntimes).
+$runtimesDir = Join-Path $publishDir 'runtimes'
+if (Test-Path $runtimesDir) {
+    $otherLlama = @(Get-ChildItem -Path $runtimesDir -Directory | Where-Object { $_.Name -ne 'win-x64' } |
+        Where-Object { @(Get-ChildItem -Path $_.FullName -Recurse -File -Include 'llama*', 'ggml*', 'mtmd*', 'libllama*', 'libggml*', 'libmtmd*').Count -gt 0 } |
+        Select-Object -ExpandProperty Name)
+    if ($otherLlama.Count -gt 0) { throw "Publish holds llama.cpp runtimes for other platforms: $($otherLlama -join ', ')" }
+}
 $files = @(Get-ChildItem -Path $publishDir -Recurse -File)
 Write-Host ("Published to {0}: {1} files, {2:N1} MB" -f $publishDir, $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB))
 

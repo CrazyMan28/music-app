@@ -63,6 +63,7 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
     private string? _takeOver;     // started (gapless or crossfading); the next Open of it keeps the stream
     private long _switchedAt;
     private bool _justSwitched;    // Repeat One's rewind right after the change is a no-op
+    private const long RewindWindowMs = 1500;
     private int _gaplessChanges;
     private bool _closed;
     private bool _willCrossfade;   // the current song is long enough to crossfade into the next
@@ -180,6 +181,8 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
             lock (_gate)
             {
                 _crossfade = value < TimeSpan.Zero ? TimeSpan.Zero : value;
+                // Off: the current song changes gaplessly again (about-to-finish no longer leaves it to the timer).
+                if (_crossfade == TimeSpan.Zero) lock (_nextGate) _willCrossfade = false;
                 UpdateFadeTimer();
             }
         }
@@ -229,9 +232,11 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
         lock (_gate)
         {
             if (pipeline != _main) return;
+            var current = CurrentUri(pipeline);
             lock (_nextGate)
             {
-                if (_switchingTo is null) return;
+                // Only the start of the file handed over in about-to-finish is the change.
+                if (_switchingTo is null || (current is not null && current != _switchingTo)) return;
                 _takeOver = _switchingTo;
                 _switchingTo = null;
                 _switchedAt = Environment.TickCount64;
@@ -242,6 +247,13 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
             source = _source;
         }
         Ended?.Invoke(this, new AudioSourceEventArgs(source));
+    }
+
+    private static string? CurrentUri(Pipeline pipeline)
+    {
+        using var value = new GObject.Value(GObject.Type.String);
+        pipeline.Playbin.GetProperty("current-uri", value);
+        return value.GetString();
     }
 
     /// <summary>True when <paramref name="uri"/> is already playing after a gapless change or crossfade. Call under _gate.</summary>
@@ -273,7 +285,11 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
                 return ++_source;
             }
             StopFade();
-            lock (_nextGate) _willCrossfade = false;
+            lock (_nextGate)
+            {
+                _willCrossfade = false;
+                _justSwitched = false;
+            }
             // Going to NULL also flushes the bus, so messages about the previous file are dropped.
             _main.Playbin.SetState(Gst.State.Null);
             _main.Playbin.SetProperty("uri", new GObject.Value(uri));
@@ -317,9 +333,11 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
         {
             if (!_hasFile) return;
             if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+            var nearTop = position == TimeSpan.Zero && (_main.QueryPosition() ?? TimeSpan.Zero) < TimeSpan.FromMilliseconds(RewindWindowMs);
             lock (_nextGate)
             {
-                var rewindAfterChange = _justSwitched && position == TimeSpan.Zero;
+                // Only right after the change (Repeat One's rewind on Ended); later a rewind is a real seek.
+                var rewindAfterChange = _justSwitched && nearTop && Environment.TickCount64 - _switchedAt < RewindWindowMs;
                 _justSwitched = false;
                 _takeOver = null;
                 if (rewindAfterChange) return; // Repeat One after a gapless restart: already at the top
@@ -389,7 +407,14 @@ public sealed partial class GstAudioOutput : ICrossfadeAudioOutput
             }
             if (!StartOverlap(out endedSource)) return;
         }
-        Ended?.Invoke(this, new AudioSourceEventArgs(endedSource));
+        // This runs on a timer thread; Ended is raised on the main loop like every other event of this class.
+        GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
+        {
+            bool disposed;
+            lock (_gate) disposed = _disposed;
+            if (!disposed) Ended?.Invoke(this, new AudioSourceEventArgs(endedSource));
+            return false;
+        });
     }
 
     /// <summary>Call under _gate.</summary>

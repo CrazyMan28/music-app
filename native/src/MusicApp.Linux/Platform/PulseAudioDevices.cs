@@ -42,13 +42,13 @@ public sealed record AudioSnapshot(string? DefaultSink, IReadOnlyList<PulseSink>
 /// <summary>Reads <c>pactl</c>'s JSON and works out what kind of output a sink is.</summary>
 public static class PulseAudioDevices
 {
-    /// <summary>The sinks in <c>pactl -f json list sinks</c>; none when the text is not that (pactl failed).</summary>
-    public static IReadOnlyList<PulseSink> ParseSinks(string json)
+    /// <summary>The sinks in <c>pactl -f json list sinks</c>; null when the text is not that (pactl failed), which says nothing about the outputs.</summary>
+    public static IReadOnlyList<PulseSink>? ParseSinks(string json)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
             var sinks = new List<PulseSink>();
             foreach (var s in doc.RootElement.EnumerateArray())
             {
@@ -72,7 +72,24 @@ public static class PulseAudioDevices
         }
         catch (JsonException)
         {
-            return [];
+            return null;
+        }
+    }
+
+    /// <summary>The default sink in <c>pactl -f json info</c> (null: none); false when the text is not that.</summary>
+    public static bool TryParseDefaultSink(string json, out string? defaultSink)
+    {
+        defaultSink = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            defaultSink = Str(doc.RootElement, "default_sink_name");
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 
