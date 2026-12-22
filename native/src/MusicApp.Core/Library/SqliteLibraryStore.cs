@@ -247,7 +247,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         Write(ct, () =>
         {
             Execute(_db, "DELETE FROM playlists WHERE id = $id", ("$id", playlistId));
-            if (_liked.LikedPlaylistId == playlistId) _liked.LikedPlaylistId = null;
+            if (RememberedLikedId == playlistId) RememberLikedId(null);
             return true;
         });
 
@@ -281,12 +281,35 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     /// </summary>
     private long? LikedIdOrNull()
     {
-        var remembered = _liked.LikedPlaylistId;
+        var remembered = RememberedLikedId;
         if (remembered is { } id && PlaylistName(id) == Playlist.LikedName) return id;
         var byName = FindPlaylistByName(Playlist.LikedName);
-        if (byName != remembered && !IsReadOnly) _liked.LikedPlaylistId = byName;
+        if (byName != remembered && !IsReadOnly) RememberLikedId(byName);
         return byName;
     }
+
+    // The id is saved outside the database, so it is only handed to the preference once the
+    // transaction that made it true has committed: a rolled-back insert would otherwise leave an id
+    // behind that SQLite hands out again to the next playlist.
+    private bool _likedIdPending;
+    private long? _pendingLikedId;
+
+    private long? RememberedLikedId => _likedIdPending ? _pendingLikedId : _liked.LikedPlaylistId;
+
+    private void RememberLikedId(long? id)
+    {
+        _likedIdPending = true;
+        _pendingLikedId = id;
+    }
+
+    private void SavePendingLikedId()
+    {
+        if (!_likedIdPending) return;
+        _likedIdPending = false;
+        _liked.LikedPlaylistId = _pendingLikedId;
+    }
+
+    private void DropPendingLikedId() => _likedIdPending = false;
 
     private void ForgetLikedId()
     {
@@ -297,7 +320,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
     {
         if (LikedIdOrNull() is { } id) return id;
         var created = InsertPlaylist(Playlist.LikedName, createdAt).Id;
-        _liked.LikedPlaylistId = created;
+        RememberLikedId(created);
         return created;
     }
 
@@ -387,10 +410,13 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return work();
+            var result = work();
+            SavePendingLikedId();
+            return result;
         }
         finally
         {
+            DropPendingLikedId();
             _gate.Release();
         }
     }
@@ -408,9 +434,11 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             using var tx = _db.BeginTransaction();
             result = work();
             tx.Commit();
+            SavePendingLikedId();
         }
         finally
         {
+            DropPendingLikedId();
             _gate.Release();
         }
         if (raiseChanged) RaiseChanged();

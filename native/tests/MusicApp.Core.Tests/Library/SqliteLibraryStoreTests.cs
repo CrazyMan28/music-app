@@ -246,6 +246,15 @@ public sealed class SqliteLibraryStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_like_that_fails_and_rolls_back_does_not_remember_the_liked_playlist_id()
+    {
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => _store.ToggleLikeAsync(999)); // no such song
+
+        Assert.Null(_liked.LikedPlaylistId);
+        Assert.Empty(await _store.GetPlaylistsAsync());
+    }
+
+    [Fact]
     public async Task Deleting_the_liked_playlist_forgets_it()
     {
         var song = await Add("vid000000a");
