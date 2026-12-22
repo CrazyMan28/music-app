@@ -17,6 +17,8 @@ import pyatspi
 DISCORD_SWITCH = "Share what I'm listening to on Discord"
 PLAYBACK_ROWS = ["Resume where I left off", "Normalize volume", "Pause when headphones are unplugged"]
 MINI_PLAYER = "MusicApp mini player"
+AI_ROW = "AI and models"
+AI_SETUP = "Open AI settings"
 SWITCH_ROLES = {"switch", "toggle button", "check box"}
 
 
@@ -181,6 +183,8 @@ def main():
         screenshot(a.shots, "failed-mini-player.png")
         raise
     screenshot(a.shots, "mini-player.png")
+    keys("ctrl+m")
+    wait_for("the mini player to close", lambda: not window_titled(app, MINI_PLAYER), 10)
 
     if not [acc for acc in find_named(app, "Settings") if role(acc) == "label"]:
         dump(app)
@@ -203,6 +207,21 @@ def main():
         raise SystemExit(f"smoke: FAIL Settings has no {missing}")
     log(f"Settings has the playback rows: {', '.join(PLAYBACK_ROWS)}")
     screenshot(a.shots, "settings.png")
+
+    log("Settings lists AI and models")
+    wait_for("the AI and models row", lambda: find_named(app, AI_ROW), 10)
+
+    log("Ctrl+Shift+A opens Ask AI: without a key it says how to set the AI up")
+    keys("ctrl+shift+a")
+    try:
+        wait_for("Ask AI's views and the set-up message",
+                 lambda: find_named(app, "Name that song") and find_named(app, AI_SETUP), 10)
+    except SystemExit:
+        dump(app)
+        screenshot(a.shots, "failed-ask-ai.png")
+        raise
+    log(f"Ask AI shows '{AI_SETUP}'")
+    screenshot(a.shots, "ask-ai.png")
     log("PASS")
 
 

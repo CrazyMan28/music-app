@@ -29,6 +29,8 @@ Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       adwaita-icon-theme
+# OpenMP runtime for llama.cpp (the on-device AI)
+Requires:       libgomp
 # M4A/AAC downloads need libav; it is in Fedora (ffmpeg-free) and RPM Fusion, so it is a weak
 # dependency that dnf installs when it can. Opus/WebM plays with plugins-base alone.
 Recommends:     gstreamer1-plugin-libav

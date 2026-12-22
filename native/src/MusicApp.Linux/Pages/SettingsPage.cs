@@ -114,6 +114,18 @@ public sealed class SettingsPage
         discord.Add(_discordStatus);
         page.Add(discord);
 
+        // AI
+        var aiGroup = Adw.PreferencesGroup.New();
+        aiGroup.SetTitle("AI");
+        var ai = Adw.ActionRow.New();
+        ai.SetTitle("AI and models");
+        ai.SetSubtitle("Mistral, OpenRouter, a local server or a model on this computer");
+        ai.SetActivatable(true);
+        ai.AddSuffix(Gtk.Image.NewFromIconName("go-next-symbolic"));
+        ai.OnActivated += (_, _) => _ui.Navigate("ai-settings");
+        aiGroup.Add(ai);
+        page.Add(aiGroup);
+
         // Storage
         var storage = Adw.PreferencesGroup.New();
         storage.SetTitle("Storage");

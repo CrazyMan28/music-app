@@ -6,7 +6,7 @@ using MusicApp.Linux.Pages;
 namespace MusicApp.Linux.Ui;
 
 /// <summary>
-/// The main window: a sidebar (Library, Search, Playlists, Settings) next to the selected page, and the
+/// The main window: a sidebar (Library, Search, Ask AI, Playlists, Settings) next to the selected page, and the
 /// player bar along the bottom. Every page is built once and kept, so switching is instant.
 /// </summary>
 public sealed class MainWindow
@@ -15,6 +15,7 @@ public sealed class MainWindow
     [
         ("library", "Library", "folder-music-symbolic"),
         ("search", "Search", "system-search-symbolic"),
+        ("ask", "Ask AI", "chat-message-new-symbolic"),
         ("playlists", "Playlists", "view-list-symbolic"),
         ("settings", "Settings", "emblem-system-symbolic"),
     ];
@@ -88,7 +89,10 @@ public sealed class MainWindow
         _pages.AddNamed(_library.Widget, "library");
         _pages.AddNamed(_search.Widget, "search");
         _pages.AddNamed(new PlaylistsPage(ui).Widget, "playlists");
+        _pages.AddNamed(new AskAiPage(ui).Widget, "ask");
         _pages.AddNamed(new SettingsPage(ui, _paths, desktop).Widget, "settings");
+        // Not in the sidebar: opened from Settings and from Ask AI when the AI isn't set up.
+        _pages.AddNamed(new AiSettingsPage(ui).Widget, "ai-settings");
 
         _sidebar = Gtk.ListBox.New();
         _sidebar.AddCssClass("navigation-sidebar");
@@ -155,6 +159,7 @@ public sealed class MainWindow
         AddWindowAction("show-search", () => { Navigate("search"); _search.FocusEntry(); }, "<Control>l");
         AddWindowAction("shortcuts", () => KeyboardShortcuts.ShowHelp(_window, core.Shortcuts.Map), "<Control>question");
         AddWindowAction("mini-player", ToggleMiniPlayer, null);
+        AddWindowAction("ask-ai", () => Navigate("ask"), "<Control><Shift>a");
         AddWindowAction("about", () => SettingsPage.ShowAbout(_window), null);
         _window.OnCloseRequest += (_, _) => KeepPlayingInBackground();
 
@@ -217,6 +222,13 @@ public sealed class MainWindow
     {
         var index = Array.FindIndex(Sections, s => s.Name == name);
         if (index >= 0 && _sidebar is not null) _sidebar.SelectRow(_sidebar.GetRowAtIndex(index));
+        else if (name == "ai-settings" && _pages is not null)
+        {
+            _sidebar?.UnselectAll();
+            _pages.SetVisibleChildName(name);
+            _contentPage!.SetTitle("AI");
+            _split!.SetShowContent(true);
+        }
     }
 
     public void ShowStartupError(Exception error, string? logFile)

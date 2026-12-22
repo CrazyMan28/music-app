@@ -56,6 +56,7 @@ public static partial class KeyboardShortcuts
                 group.Add(Row(row.Title, row.Keys));
             if (!playback)
             {
+                group.Add(Row("Ask AI", ["Ctrl+Shift+A"]));
                 group.Add(Row("Keyboard shortcuts", ["Ctrl+?"]));
                 group.Add(Row("Quit", ["Ctrl+Q"]));
             }

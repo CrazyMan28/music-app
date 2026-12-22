@@ -16,6 +16,9 @@ public static class Styles
         .mini-player .cover-art { border-radius: 8px; }
         .mini-player .now-title { font-weight: 700; }
         popover.sleep-menu button { font-weight: normal; }
+        list.chat-messages { background: transparent; }
+        label.chat-user { background: alpha(@accent_bg_color, 0.15); border-radius: 12px; padding: 8px 12px; }
+        label.chat-assistant { background: alpha(@view_fg_color, 0.06); border-radius: 12px; padding: 8px 12px; }
         label.keycap { min-width: 20px; padding: 2px 6px; border-radius: 6px; font-size: smaller;
                        background-color: alpha(currentColor, 0.08); box-shadow: inset 0 -1px alpha(currentColor, 0.2); }
         """;
