@@ -207,6 +207,25 @@ public sealed class LegacyAndPreferencesTests : IDisposable
     }
 
     [Fact]
+    public void A_choice_already_made_in_this_app_is_not_replaced_by_the_old_apps_value()
+    {
+        var settings = new FakeSettingsStore(new AppSettings { Theme = ThemeChoice.Light });
+        var prefs = new NativeSyncedPreferences(settings, _temp.File("p.json"), Legacy(new() { ["theme_mode"] = "DARK", ["accent"] = "ROSE" }));
+        Assert.Equal(ThemeChoice.Light, settings.Current.Theme);
+        Assert.Equal("LIGHT", prefs.Read()["theme_mode"]);
+        Assert.Equal("ROSE", prefs.Read()["accent"]);
+    }
+
+    [Theory]
+    [InlineData("/P/U/R/P/L/E", "PURPLE")]
+    [InlineData("a/u001fb", "a\u001Fb")]
+    [InlineData("x\\y//z", "x/y\\z")]
+    [InlineData("caf/u00e9", "café")]
+    [InlineData("plain", "plain")]
+    public void Windows_registry_values_are_decoded_like_java_does(string stored, string expected) =>
+        Assert.Equal(expected, LegacyJavaPreferences.DecodeWindowsValue(stored));
+
+    [Fact]
     public void The_generic_java_preference_reader_reads_any_key_on_linux()
     {
         var home = _temp.File("home");
