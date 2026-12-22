@@ -30,11 +30,14 @@ public sealed class PlayerBar
     private bool _liked;
     private bool _updating;
     private bool _ticking;
+    private readonly SeekScrubber _scrubber;
 
     public PlayerBar(UiContext ui)
     {
         _ui = ui;
         _player = ui.Core.Player;
+        var player = _player;
+        _scrubber = new SeekScrubber(position => player.Seek(position));
         _root.AddCssClass("player-bar");
 
         // Now playing
@@ -97,7 +100,8 @@ public sealed class PlayerBar
         Accessibility.SetLabel(_seek, "Position");
         _seek.OnChangeValue += (_, args) =>
         {
-            _player.Seek(TimeSpan.FromSeconds(Math.Max(0, args.Value)));
+            // Seeks once the slider stops moving; meanwhile only the time label follows it.
+            _scrubber.Moved(args.Value);
             _position.SetText(Format.Duration(TimeSpan.FromSeconds(Math.Max(0, args.Value))));
             return false;
         };
@@ -196,10 +200,11 @@ public sealed class PlayerBar
     {
         var duration = now is null ? TimeSpan.Zero : now.Duration > TimeSpan.Zero ? now.Duration : TimeSpan.FromMilliseconds(now.Song.DurationMs);
         var position = now?.Position ?? TimeSpan.Zero;
+        _duration.SetText(Format.Duration(duration));
+        if (_scrubber.IsScrubbing) return; // the user is dragging the slider: don't pull it back
         _seek.SetRange(0, Math.Max(1, duration.TotalSeconds));
         _seek.SetValue(position.TotalSeconds);
         _position.SetText(Format.Duration(position));
-        _duration.SetText(Format.Duration(duration));
     }
 
     private void ShowVolumeIcon(double v) =>
