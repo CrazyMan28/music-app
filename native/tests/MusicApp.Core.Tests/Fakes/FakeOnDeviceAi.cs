@@ -19,10 +19,15 @@ public sealed class FakeOnDeviceAi : IOnDeviceAi, IActiveModelSource
         return Error is { } e ? Task.FromException<string>(e) : Task.FromResult(Answer(system, user));
     }
 
-    public Task ReleaseAsync(string filePath)
+    public Task<IDisposable> ReleaseAsync(string filePath, CancellationToken ct = default)
     {
         Released.Add(filePath);
-        return Task.CompletedTask;
+        return Task.FromResult<IDisposable>(new Hold());
+    }
+
+    private sealed class Hold : IDisposable
+    {
+        public void Dispose() { }
     }
 
     public void Unload() => Unloads++;

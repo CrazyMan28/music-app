@@ -29,7 +29,7 @@ public sealed record LocalModelStoreOptions
     /// Called with a model's path before it is deleted, so the engine lets go of it first (Windows can't delete a
     /// memory-mapped file). <see cref="CoreServices"/> wires this to the on-device engine.
     /// </summary>
-    public Func<string, Task>? ReleaseFile { get; init; }
+    public Func<string, CancellationToken, Task<IDisposable?>>? ReleaseFile { get; init; }
 }
 
 /// <summary>
@@ -61,7 +61,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     private readonly ISettingsStore _settings;
     private readonly ModelFileDownloader _downloader;
     private readonly Func<long> _freeSpace;
-    private readonly Func<string, Task> _release;
+    private readonly Func<string, CancellationToken, Task<IDisposable?>> _release;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Job> _jobs = new();
     private IReadOnlyDictionary<string, ModelDownload> _downloads = new Dictionary<string, ModelDownload>();
@@ -76,7 +76,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
         _downloader = downloader;
         Catalog = options?.Catalog ?? LocalModelCatalog.Gguf;
         _freeSpace = options?.FreeSpace ?? DriveFreeSpace;
-        _release = options?.ReleaseFile ?? (_ => Task.CompletedTask);
+        _release = options?.ReleaseFile ?? ((_, _) => Task.FromResult<IDisposable?>(null));
         _installed = Scan();
     }
 
@@ -263,8 +263,7 @@ public sealed class LocalModelStore : IActiveModelSource, IAsyncDisposable
     /// </summary>
     public async Task<bool> DeleteAsync(InstalledModel model, CancellationToken ct = default)
     {
-        await _release(model.FilePath).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        using var hold = await _release(model.FilePath, CancellationToken.None).ConfigureAwait(false);
         try
         {
             File.Delete(model.FilePath);

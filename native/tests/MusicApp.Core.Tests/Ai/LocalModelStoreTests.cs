@@ -23,7 +23,7 @@ public sealed class LocalModelStoreTests : IAsyncDisposable
         {
             Catalog = [Spec("tiny", "tiny.gguf", $"{Base}/tiny.gguf", _body.Length)],
             FreeSpace = () => _freeSpace,
-            ReleaseFile = path => { _released.Add(path); return Task.CompletedTask; },
+            ReleaseFile = (path, _) => { _released.Add(path); return Task.FromResult<IDisposable?>(null); },
         });
     }
 

@@ -41,7 +41,7 @@ public interface IOnDeviceAi
     Task<string> GenerateAsync(InstalledModel model, string system, string user, CancellationToken ct = default);
 
     /// <summary>Frees the model in <paramref name="filePath"/> if it is loaded, returning once it is freed: call before deleting the file.</summary>
-    Task ReleaseAsync(string filePath);
+    Task<IDisposable> ReleaseAsync(string filePath, CancellationToken ct = default);
 
     /// <summary>Frees the loaded model soon (another one was picked).</summary>
     void Unload();
@@ -195,9 +195,9 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
         }
     });
 
-    public async Task ReleaseAsync(string filePath)
+    public async Task<IDisposable> ReleaseAsync(string filePath, CancellationToken ct = default)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (_loadedPath == filePath) UnloadLocked();
@@ -206,6 +206,12 @@ public sealed class OnDeviceAiEngine : IOnDeviceAi, IDisposable
         {
             _gate.Release();
         }
+        return new NoHold();
+    }
+
+    private sealed class NoHold : IDisposable
+    {
+        public void Dispose() { }
     }
 
     private void UnloadLocked()

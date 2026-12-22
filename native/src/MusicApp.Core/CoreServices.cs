@@ -183,7 +183,7 @@ public sealed class CoreServices : IAsyncDisposable
             ? new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan }
             : new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(30) }) { Timeout = Timeout.InfiniteTimeSpan };
         var models = new LocalModelStore(LocalModelStore.ModelsDirectoryFor(paths), settings, new ModelFileDownloader(modelHttp),
-            new LocalModelStoreOptions { ReleaseFile = engine.ReleaseAsync });
+            new LocalModelStoreOptions { ReleaseFile = async (path, ct) => await engine.ReleaseAsync(path, ct).ConfigureAwait(false) });
         var assistant = new AiAssistant(settings, secrets, cloud, engine, models, search);
         return new AiParts(cloud, chats, chatAssistant, models, engine, assistant, modelHttp);
     }
