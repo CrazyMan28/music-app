@@ -22,6 +22,12 @@ public static class LegacyJavaPreferences
         return long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
     }
 
+    /// <summary>A string preference, or null when unset or unreadable.</summary>
+    public static string? ReadString(OsKind os, string home, string key) => throw new NotImplementedException();
+
+    /// <summary>Undoes java.util.prefs.WindowsPreferences' value escaping ("/O/N_/D/E/V/I/C/E" is "ON_DEVICE").</summary>
+    public static string DecodeWindowsValue(string stored) => throw new NotImplementedException();
+
     private static string? ReadLinux(string home, string key)
     {
         var file = Path.Combine(home, ".java", ".userPrefs", "com", "crazyman28", "musicapp", "prefs.xml");
