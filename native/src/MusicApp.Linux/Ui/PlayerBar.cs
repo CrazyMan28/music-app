@@ -198,6 +198,7 @@ public sealed class PlayerBar
         heading.SetMarginBottom(4);
         box.Append(heading);
         var popover = Gtk.Popover.New();
+        popover.AddCssClass("sleep-menu");
         Gtk.Button Item(string label, Action run)
         {
             var b = Gtk.Button.NewWithLabel(label);

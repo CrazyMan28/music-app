@@ -15,6 +15,7 @@ public static class Styles
         .cover-art { border-radius: 6px; background-color: alpha(currentColor, 0.08); }
         .mini-player .cover-art { border-radius: 8px; }
         .mini-player .now-title { font-weight: 700; }
+        popover.sleep-menu button { font-weight: normal; }
         label.keycap { min-width: 20px; padding: 2px 6px; border-radius: 6px; font-size: smaller;
                        background-color: alpha(currentColor, 0.08); box-shadow: inset 0 -1px alpha(currentColor, 0.2); }
         """;

@@ -10,7 +10,7 @@ The PC versions of MusicApp, rebuilt as real native apps. They replace the old C
 | `src/MusicApp.Presentation` | View models for the screens (Library, Search, Playlists, Settings, player bar); no UI toolkit | Windows + Linux |
 | `tests/MusicApp.Presentation.Tests` | xUnit tests for the view models, including "every change happens on the UI thread" | Windows + Linux |
 | `src/MusicApp.Windows` | WinUI 3 app (Windows App SDK, Mica, NavigationView, SMTC media keys) | Windows 10 1809+ / 11 |
-| `src/MusicApp.Linux` | GTK 4 + libadwaita app (Gir.Core), GStreamer audio, MPRIS media keys | Linux x64 |
+| `src/MusicApp.Linux` | GTK 4 + libadwaita app (Gir.Core), GStreamer audio (gapless, crossfade), MPRIS media keys, tray icon (StatusNotifierItem), mini player, keyboard shortcuts, headphone auto-pause (PulseAudio/PipeWire) | Linux x64 |
 | `tests/MusicApp.Windows.UiTests` | FlaUI tests of the published Windows app (not in the solution) | Windows |
 | `packaging/windows` | Inno Setup script + `build.ps1` for `MusicApp-Setup-<version>.exe` | |
 | `ci/windows-job.yml` | The Windows CI job, to paste into `.github/workflows/build-and-release.yml` | |
@@ -34,6 +34,14 @@ The PC versions of MusicApp, rebuilt as real native apps. They replace the old C
   delete, and moves the data folder aside (`MusicApp.keep-<stamp>`) around the uninstall; CI proves it
   with the real 0.2.0 MSI. See the top of `packaging/windows/MusicApp.iss`.
 - Windows UI tests: `build.ps1 -SkipInstaller`, then `dotnet test native/tests/MusicApp.Windows.UiTests`.
+
+## Linux desktop notes
+
+- **Tray**: StatusNotifierItem + dbusmenu. KDE, XFCE, Cinnamon, MATE and Budgie show it; GNOME only with
+  the AppIndicator extension. Without a tray, "Close button keeps playing in the background" is not offered.
+- **Mini player**: GTK 4 apps can't keep themselves on top on Wayland (GNOME: Super+Space → Always on Top);
+  on X11 the pin button asks the window manager (`_NET_WM_STATE_ABOVE`).
+- **Headphones**: `pactl` (pulseaudio-utils, also for PipeWire) is watched; without it the setting is greyed out.
 
 ## Stages
 

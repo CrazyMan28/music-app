@@ -33,6 +33,8 @@ Requires:       adwaita-icon-theme
 # dependency that dnf installs when it can. Opus/WebM plays with plugins-base alone.
 Recommends:     gstreamer1-plugin-libav
 Recommends:     xdg-utils
+# pactl: pause when headphones are unplugged (PulseAudio or PipeWire)
+Recommends:     pulseaudio-utils
 
 %description
 MusicApp turns a plain-text request into a song in your library: search, download the right match

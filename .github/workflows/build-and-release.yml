@@ -544,7 +544,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-1 libadwaita-1-0 adwaita-icon-theme \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav \
-            dbus dbus-daemon at-spi2-core python3-pyatspi libglib2.0-bin \
+            dbus dbus-daemon at-spi2-core python3-pyatspi libglib2.0-bin pulseaudio pulseaudio-utils \
             xvfb xdotool imagemagick sqlite3 rpm desktop-file-utils appstream
 
       - name: Test the packaging and smoke-test helpers
@@ -555,7 +555,8 @@ jobs:
       - name: Engine tests
         run: dotnet test native/tests/MusicApp.Core.Tests -c Release
 
-      # MPRIS over a private dbus-daemon, GStreamer playback of real WAV files into a fakesink.
+      # MPRIS and the tray over a private dbus-daemon, GStreamer playback (gapless, crossfade) of real WAV
+      # files into a fakesink, the headphone monitor against a private PulseAudio with null sinks.
       - name: Linux app tests
         run: dotnet test native/tests/MusicApp.Linux.Tests -c Release
 
