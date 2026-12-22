@@ -16,6 +16,7 @@ public sealed partial class PlayerViewModel : ObservableObject
     private readonly IUiDispatcher _ui;
     private long? _songId;
     private bool _syncing;
+    private double? _beforeMute;
 
     public PlayerViewModel(IPlaybackController player, ILibraryStore library, IUiDispatcher ui)
     {
@@ -29,15 +30,33 @@ public sealed partial class PlayerViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>Windows cuts notification-area tooltips at 127 characters.</summary>
+    public const int MaxTrayToolTip = 127;
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ToggleLikeCommand))]
+    [NotifyPropertyChangedFor(nameof(TrayToolTip))]
     public partial bool HasSong { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TrayToolTip))]
     public partial string Title { get; private set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TrayToolTip))]
     public partial string Artist { get; private set; } = "";
+
+    /// <summary>The notification-area icon's tooltip: "Title — Artist", or the app's name when nothing is loaded.</summary>
+    public string TrayToolTip
+    {
+        get
+        {
+            if (!HasSong) return "MusicApp";
+            var text = string.IsNullOrWhiteSpace(Artist) ? Title.Trim() : $"{Title.Trim()} — {Artist.Trim()}";
+            if (text.Length == 0) return "MusicApp";
+            return text.Length <= MaxTrayToolTip ? text : text[..(MaxTrayToolTip - 1)].TrimEnd() + "…";
+        }
+    }
 
     [ObservableProperty]
     public partial string? ArtworkUrl { get; private set; }
@@ -78,7 +97,12 @@ public sealed partial class PlayerViewModel : ObservableObject
 
     /// <summary>0..100.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMuted), nameof(MuteLabel))]
     public partial double Volume { get; set; }
+
+    public bool IsMuted => Volume <= 0;
+
+    public string MuteLabel => IsMuted ? "Unmute" : "Mute";
 
     [ObservableProperty]
     public partial bool IsLiked { get; private set; }
@@ -102,7 +126,7 @@ public sealed partial class PlayerViewModel : ObservableObject
             HasSong = now is not null;
             Title = now?.Song.Title ?? "";
             Artist = now?.Song.Artist ?? "";
-            ArtworkUrl = now?.Song.ThumbnailUrl;
+            ArtworkUrl = now?.ArtworkUrl;
             IsPlaying = now?.IsPlaying ?? false;
             // Position before duration: a seek slider whose maximum shrinks first would clamp (and seek) the new song.
             var duration = Math.Max(0, (now?.Duration ?? TimeSpan.Zero).TotalSeconds);
@@ -174,6 +198,22 @@ public sealed partial class PlayerViewModel : ObservableObject
             _ => RepeatMode.Off,
         };
         Repeat = _player.Repeat;
+    }
+
+    /// <summary>Mutes, remembering the volume; unmuting brings it back (or half, if it was dragged to zero).</summary>
+    [RelayCommand]
+    private void ToggleMute()
+    {
+        if (Volume > 0)
+        {
+            _beforeMute = Volume;
+            Volume = 0;
+        }
+        else
+        {
+            Volume = _beforeMute is > 0 ? _beforeMute.Value : 50;
+            _beforeMute = null;
+        }
     }
 
     [RelayCommand(CanExecute = nameof(HasSong))]
