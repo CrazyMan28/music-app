@@ -21,4 +21,10 @@ public enum DiscordState { Off, Connecting, Connected, DiscordNotRunning, Proble
 
 public sealed record DiscordStatus(DiscordState State, string? UserName = null, string? Message = null);
 
-public sealed record ListeningActivity(string Title, string Artist, string? ArtworkUrl, DateTimeOffset StartedAt, DateTimeOffset? EndsAt);
+/// <summary>What Discord shows: "Listening to <paramref name="Title"/>", <paramref name="Artist"/> underneath.</summary>
+/// <param name="ArtworkUrl">A public https image, or null for the uploaded MusicApp logo.</param>
+/// <param name="StartedAt">When the song (re)started, for the elapsed bar; ignored while <paramref name="Paused"/>.</param>
+/// <param name="EndsAt">When it will end, or null when the length is unknown or while paused.</param>
+/// <param name="Paused">Shows the song without a running clock.</param>
+/// <param name="TrackKey">Identifies the track (the song id), so a change of song is never mistaken for a seek.</param>
+public sealed record ListeningActivity(string Title, string Artist, string? ArtworkUrl, DateTimeOffset StartedAt, DateTimeOffset? EndsAt, bool Paused = false, long TrackKey = 0);
