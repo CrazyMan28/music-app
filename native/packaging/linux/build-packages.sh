@@ -32,7 +32,7 @@ dotnet publish "$native/src/MusicApp.Linux/MusicApp.Linux.csproj" -c Release -r 
 test -x "$work/publish/musicapp" || { echo "build-packages: publish produced no musicapp executable" >&2; exit 1; }
 # Only linux-x64's native libraries (llama.cpp ships seven platforms' worth otherwise).
 extra="$(other_runtimes "$work/publish" linux-x64)"
-[ -z "$extra" ] || { echo "build-packages: the publish holds other platforms' runtimes: $(echo $extra)" >&2; exit 1; }
+[ -z "$extra" ] || { echo "build-packages: the publish holds other platforms' runtimes: ${extra//$'\n'/ }" >&2; exit 1; }
 
 # 2. The installed layout: the app in /opt/musicapp, a launcher in /usr/bin, menu entry, icons, AppStream.
 root="$work/root"
@@ -55,7 +55,7 @@ deb="$out/musicapp_${version}_amd64.deb"
 # xz keeps the package installable on older dpkg releases (Ubuntu 24.04's default is zstd).
 dpkg-deb --root-owner-group -Zxz -b "$deb_root" "$deb" >/dev/null
 extra="$(dpkg-deb -c "$deb" | other_runtimes - linux-x64)"
-[ -z "$extra" ] || { echo "build-packages: the .deb holds other platforms' runtimes: $(echo $extra)" >&2; exit 1; }
+[ -z "$extra" ] || { echo "build-packages: the .deb holds other platforms' runtimes: ${extra//$'\n'/ }" >&2; exit 1; }
 
 # 4. .rpm
 top="$work/rpmbuild"

@@ -74,9 +74,9 @@ check "a .deb listing is checked the same way" "win-x64" \
 # Output folder: refuses a folder with other files, replaces only its own old packages.
 mkdir -p "$tmp/out1" && touch "$tmp/out1/musicapp_0.1.0_amd64.deb" "$tmp/out1/musicapp-0.1.0-1.x86_64.rpm" "$tmp/out1/MusicApp-0.1.0-linux-x64.tar.gz"
 check "an output folder with only old packages is accepted" "0" "$(prepare_output_dir "$tmp/out1" 2>/dev/null; echo $?)"
-check "and the old packages are removed" "0" "$(ls -A "$tmp/out1" | wc -l)"
+check "and the old packages are removed" "0" "$(find "$tmp/out1" -mindepth 1 -maxdepth 1 | wc -l)"
 mkdir -p "$tmp/out2/g" && touch "$tmp/out2/g.nupkg"
 check "an output folder with other files is refused" "1" "$(prepare_output_dir "$tmp/out2" 2>/dev/null; echo $?)"
-check "and they are left alone" "2" "$(ls -A "$tmp/out2" | wc -l)"
+check "and they are left alone" "2" "$(find "$tmp/out2" -mindepth 1 -maxdepth 1 | wc -l)"
 check "a new output folder is created" "0" "$(prepare_output_dir "$tmp/out3/sub" 2>/dev/null; echo $?; )"
 exit $fail
