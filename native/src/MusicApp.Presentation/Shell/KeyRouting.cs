@@ -50,12 +50,21 @@ public static class KeyRouting
         (alt ? KeyModifiers.Alt : KeyModifiers.None);
 
     /// <summary>Runs the shortcut for <paramref name="chord"/> unless the focused control should have the key.</summary>
+    /// <param name="isRepeat">The key is held down (auto-repeat): only seeking and volume repeat; the rest are swallowed.</param>
     /// <returns>True when the key was used: mark the key event handled.</returns>
-    public static bool Handle(PlayerShortcuts shortcuts, KeyChord chord, FocusedControl focus)
+    public static bool Handle(PlayerShortcuts shortcuts, KeyChord chord, FocusedControl focus, bool isRepeat = false)
     {
         if (!chord.WorksWhileTyping && UsesPlainKeys(focus)) return false;
+        if (isRepeat)
+        {
+            if (shortcuts.Map.Find(chord) is not { } action) return false;
+            if (!Repeats(action)) return true;
+        }
         return shortcuts.Handle(chord, typing: focus == FocusedControl.TextInput);
     }
+
+    private static bool Repeats(ShortcutAction action) =>
+        action is ShortcutAction.SeekForward10 or ShortcutAction.SeekBack10 or ShortcutAction.VolumeUp or ShortcutAction.VolumeDown;
 
     private static bool UsesPlainKeys(FocusedControl focus) =>
         focus is FocusedControl.TextInput or FocusedControl.Button or FocusedControl.Toggle or FocusedControl.Selector or FocusedControl.Slider;
