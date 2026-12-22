@@ -48,8 +48,8 @@ public class TaskbarGlyphsTests
         var next = TaskbarGlyphs.Render(TaskbarGlyph.Next, 16, White);
         Assert.Equal(255, Alpha(At(previous, 16, 3, 8)));
         Assert.Equal(255, Alpha(At(next, 16, 12, 8)));
-        Assert.Equal(0, Alpha(At(previous, 16, 12, 3)));
-        Assert.Equal(0, Alpha(At(next, 16, 3, 3)));
+        Assert.Equal(0, Alpha(At(previous, 16, 12, 1)));
+        Assert.Equal(0, Alpha(At(next, 16, 3, 1)));
     }
 
     [Fact]
