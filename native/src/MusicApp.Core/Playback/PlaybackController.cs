@@ -1,0 +1,415 @@
+using MusicApp.Core.Library;
+using MusicApp.Core.Settings;
+
+namespace MusicApp.Core.Playback;
+
+/// <summary>
+/// The player: a queue over one <see cref="IAudioOutput"/>. Rules from the old PC player
+/// (shared/src/desktopMain/.../playback/DesktopPlaybackManager.kt): Next and Previous wrap around, a song
+/// ending moves on per <see cref="Repeat"/> (Off stops after the last song, All wraps, One replays). Native
+/// additions: Previous restarts the song after <see cref="RestartThreshold"/>, shuffle keeps the current
+/// song and shuffles the rest (off restores the order), a song that fails is skipped and reported, and
+/// volume, shuffle and repeat are saved in settings.
+/// </summary>
+/// <remarks>
+/// Thread-safe: every member may be called from any thread, and audio events may arrive on any thread.
+/// <see cref="IPlaybackController.Changed"/> and <see cref="IPlaybackController.Error"/> are raised outside
+/// the lock. The audio output and media controls belong to the caller; <see cref="Dispose"/> only detaches.
+/// </remarks>
+public sealed class PlaybackController : IPlaybackController
+{
+    /// <summary>Previous restarts the current song when it is further in than this.</summary>
+    public static readonly TimeSpan RestartThreshold = TimeSpan.FromSeconds(3);
+
+    /// <summary>One place in the queue; the same song can be queued twice.</summary>
+    private sealed class Entry(Song song)
+    {
+        public Song Song { get; } = song;
+    }
+
+    private readonly IAudioOutput _audio;
+    private readonly ISystemMediaControls _media;
+    private readonly ISettingsStore _settings;
+    private readonly Random _random;
+    private readonly Lock _gate = new();
+
+    private List<Entry> _original = [];
+    private List<Entry> _queue = [];
+    private int _index = -1;
+    private bool _playing;
+    private bool _shuffle;
+    private RepeatMode _repeat;
+    private double _volume;
+    private string? _lastError;
+    private int _failuresInARow;
+    private volatile bool _disposed;
+
+    /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
+    public PlaybackController(IAudioOutput audio, ISystemMediaControls mediaControls, ISettingsStore settings, Random? random = null)
+    {
+        _audio = audio;
+        _media = mediaControls;
+        _settings = settings;
+        _random = random ?? new Random();
+
+        var saved = settings.Current;
+        _shuffle = saved.Shuffle;
+        _repeat = saved.Repeat;
+        _volume = Math.Clamp(saved.Volume, 0, 1);
+        _audio.Volume = _volume;
+
+        _audio.Ended += OnEnded;
+        _audio.Failed += OnFailed;
+        _media.ButtonPressed += OnButton;
+    }
+
+    public event EventHandler? Changed;
+    public event EventHandler<string>? Error;
+
+    public string? LastError { get { lock (_gate) return _lastError; } }
+
+    public NowPlaying? Current
+    {
+        get
+        {
+            lock (_gate) return _index < 0 ? null : new NowPlaying(_queue[_index].Song, _playing, _audio.Position, _audio.Duration);
+        }
+    }
+
+    public IReadOnlyList<Song> Queue { get { lock (_gate) return _queue.Select(e => e.Song).ToList(); } }
+
+    public int QueueIndex { get { lock (_gate) return _index; } }
+
+    public bool Shuffle
+    {
+        get { lock (_gate) return _shuffle; }
+        set
+        {
+            lock (_gate)
+            {
+                if (_shuffle == value) return;
+                _shuffle = value;
+                if (_index >= 0)
+                {
+                    var current = _queue[_index];
+                    if (value)
+                    {
+                        _queue = [current, .. Shuffled(_original.Where(e => e != current))];
+                        _index = 0;
+                    }
+                    else
+                    {
+                        _queue = _original.ToList();
+                        _index = _queue.IndexOf(current);
+                    }
+                }
+            }
+            _settings.Update(s => s with { Shuffle = value });
+            Notify();
+        }
+    }
+
+    public RepeatMode Repeat
+    {
+        get { lock (_gate) return _repeat; }
+        set
+        {
+            lock (_gate)
+            {
+                if (_repeat == value) return;
+                _repeat = value;
+            }
+            _settings.Update(s => s with { Repeat = value });
+            Notify();
+        }
+    }
+
+    public double Volume
+    {
+        get { lock (_gate) return _volume; }
+        set
+        {
+            var volume = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
+            lock (_gate)
+            {
+                _volume = volume;
+                _audio.Volume = volume;
+            }
+            _settings.Update(s => s with { Volume = volume });
+            Notify();
+        }
+    }
+
+    public void PlayQueue(IReadOnlyList<Song> songs, int startIndex)
+    {
+        if (songs.Count == 0) return;
+        List<string> errors;
+        lock (_gate)
+        {
+            var start = Math.Clamp(startIndex, 0, songs.Count - 1);
+            _original = songs.Select(s => new Entry(s)).ToList();
+            var first = _original[start];
+            _queue = _shuffle ? [first, .. Shuffled(_original.Where(e => e != first))] : _original.ToList();
+            errors = PlayFrom(_queue.IndexOf(first), userAction: true);
+        }
+        Raise(errors);
+    }
+
+    public void PlayAt(int queueIndex)
+    {
+        List<string> errors;
+        lock (_gate)
+        {
+            if (queueIndex < 0 || queueIndex >= _queue.Count) return;
+            errors = PlayFrom(queueIndex, userAction: true);
+        }
+        Raise(errors);
+    }
+
+    public void PlayNext(Song song) => Insert(song, next: true);
+
+    public void AddToQueue(Song song) => Insert(song, next: false);
+
+    private void Insert(Song song, bool next)
+    {
+        bool nothingLoaded;
+        lock (_gate)
+        {
+            nothingLoaded = _index < 0;
+            if (!nothingLoaded)
+            {
+                var entry = new Entry(song);
+                if (next)
+                {
+                    var current = _queue[_index];
+                    _queue.Insert(_index + 1, entry);
+                    _original.Insert(_original.IndexOf(current) + 1, entry);
+                }
+                else
+                {
+                    _queue.Add(entry);
+                    _original.Add(entry);
+                }
+            }
+        }
+        if (nothingLoaded) PlayQueue([song], 0);
+        else Notify();
+    }
+
+    public void TogglePlayPause()
+    {
+        bool playing;
+        lock (_gate) playing = _playing;
+        if (playing) Pause();
+        else Play();
+    }
+
+    public void Play()
+    {
+        lock (_gate)
+        {
+            if (_index < 0) return;
+            _audio.Play();
+            _playing = true;
+        }
+        Notify();
+    }
+
+    public void Pause()
+    {
+        lock (_gate)
+        {
+            if (_index < 0) return;
+            _audio.Pause();
+            _playing = false;
+        }
+        Notify();
+    }
+
+    public void Previous()
+    {
+        List<string> errors;
+        lock (_gate)
+        {
+            if (_index < 0) return;
+            if (_audio.Position > RestartThreshold)
+            {
+                _audio.Seek(TimeSpan.Zero);
+                errors = [];
+            }
+            else
+            {
+                errors = PlayFrom((_index - 1 + _queue.Count) % _queue.Count, userAction: true);
+            }
+        }
+        Raise(errors);
+    }
+
+    public void Next()
+    {
+        List<string> errors;
+        lock (_gate)
+        {
+            if (_index < 0) return;
+            errors = PlayFrom((_index + 1) % _queue.Count, userAction: true);
+        }
+        Raise(errors);
+    }
+
+    public void Seek(TimeSpan position)
+    {
+        lock (_gate)
+        {
+            if (_index < 0) return;
+            _audio.Seek(position < TimeSpan.Zero ? TimeSpan.Zero : position);
+        }
+        Notify();
+    }
+
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            if (_index >= 0) _audio.Pause();
+            _original = [];
+            _queue = [];
+            _index = -1;
+            _playing = false;
+        }
+        Notify();
+    }
+
+    private void OnEnded(object? sender, EventArgs e)
+    {
+        List<string> errors = [];
+        lock (_gate)
+        {
+            if (_disposed || _index < 0) return;
+            _failuresInARow = 0;
+            switch (_repeat)
+            {
+                case RepeatMode.One:
+                    _audio.Seek(TimeSpan.Zero);
+                    _audio.Play();
+                    _playing = true;
+                    break;
+                case RepeatMode.All:
+                    errors = PlayFrom((_index + 1) % _queue.Count, userAction: false);
+                    break;
+                default:
+                    if (_index < _queue.Count - 1)
+                    {
+                        errors = PlayFrom(_index + 1, userAction: false);
+                    }
+                    else
+                    {
+                        _playing = false;
+                        _audio.Seek(TimeSpan.Zero);
+                    }
+                    break;
+            }
+        }
+        Raise(errors);
+    }
+
+    private void OnFailed(object? sender, string message)
+    {
+        List<string> errors = [];
+        lock (_gate)
+        {
+            if (_disposed || _index < 0) return;
+            if (SkipAfterFailure(message, errors)) errors.AddRange(PlayFrom(_index, userAction: false));
+        }
+        Raise(errors);
+    }
+
+    private void OnButton(object? sender, MediaButton button)
+    {
+        if (_disposed) return;
+        switch (button)
+        {
+            case MediaButton.Play: Play(); break;
+            case MediaButton.Pause: Pause(); break;
+            case MediaButton.PlayPause: TogglePlayPause(); break;
+            case MediaButton.Next: Next(); break;
+            case MediaButton.Previous: Previous(); break;
+            case MediaButton.Stop: Stop(); break;
+        }
+    }
+
+    /// <summary>Opens and plays the entry at <paramref name="index"/>, skipping songs that fail. Call under the lock.</summary>
+    private List<string> PlayFrom(int index, bool userAction)
+    {
+        var errors = new List<string>();
+        if (userAction)
+        {
+            _failuresInARow = 0;
+            _lastError = null;
+        }
+        _index = index;
+        while (true)
+        {
+            var song = _queue[_index].Song;
+            try
+            {
+                _audio.Open(song.LocalPath);
+                _audio.Play();
+                _playing = true;
+                return errors;
+            }
+            catch (Exception e)
+            {
+                if (!SkipAfterFailure($"Couldn't play \"{song.Title}\": {e.Message}", errors)) return errors;
+            }
+        }
+    }
+
+    /// <summary>Records a failure; true when there is a next song to try. Call under the lock.</summary>
+    private bool SkipAfterFailure(string message, List<string> errors)
+    {
+        _lastError = message;
+        errors.Add(message);
+        _playing = false;
+        _failuresInARow++;
+        if (_failuresInARow >= _queue.Count) return false; // every song failed: stop rather than loop
+        if (_index == _queue.Count - 1 && _repeat != RepeatMode.All) return false;
+        _index = (_index + 1) % _queue.Count;
+        return true;
+    }
+
+    private List<Entry> Shuffled(IEnumerable<Entry> entries)
+    {
+        var list = entries.ToList();
+        for (var i = list.Count - 1; i > 0; i--)
+        {
+            var j = _random.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+        return list;
+    }
+
+    private void Raise(List<string> errors)
+    {
+        if (!_disposed)
+        {
+            foreach (var error in errors) Error?.Invoke(this, error);
+        }
+        Notify();
+    }
+
+    private void Notify()
+    {
+        if (_disposed) return;
+        _media.Update(Current);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _audio.Ended -= OnEnded;
+        _audio.Failed -= OnFailed;
+        _media.ButtonPressed -= OnButton;
+    }
+}

@@ -10,8 +10,16 @@ public interface IPlaybackController : IDisposable
 {
     event EventHandler? Changed;
 
+    /// <summary>A song could not be played (it is skipped); the message is for the user.</summary>
+    event EventHandler<string>? Error;
+
+    /// <summary>The last playback problem, or null; cleared when the user starts something new.</summary>
+    string? LastError { get; }
+
     NowPlaying? Current { get; }
+    /// <summary>The queue in play order (shuffled order while <see cref="Shuffle"/> is on).</summary>
     IReadOnlyList<Song> Queue { get; }
+    /// <summary>Position of the current song in <see cref="Queue"/>, or -1 when nothing is loaded.</summary>
     int QueueIndex { get; }
     bool Shuffle { get; set; }
     RepeatMode Repeat { get; set; }
@@ -20,6 +28,8 @@ public interface IPlaybackController : IDisposable
 
     /// <summary>Replaces the queue with <paramref name="songs"/> and plays the one at <paramref name="startIndex"/>.</summary>
     void PlayQueue(IReadOnlyList<Song> songs, int startIndex);
+    /// <summary>Plays the song at <paramref name="queueIndex"/> of <see cref="Queue"/>.</summary>
+    void PlayAt(int queueIndex);
     void PlayNext(Song song);
     void AddToQueue(Song song);
     void TogglePlayPause();

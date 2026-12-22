@@ -1,0 +1,338 @@
+using Microsoft.Data.Sqlite;
+using MusicApp.Core.Library;
+using MusicApp.Core.Platform;
+using MusicApp.Core.Tests.Support;
+using static MusicApp.Core.Tests.Support.RoomSchemas;
+
+namespace MusicApp.Core.Tests.Library;
+
+/// <summary>Startup: back the library up, then rebuild songs that are in the music folder but not in the database.</summary>
+public sealed class LibraryBootstrapTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+    private readonly AppPaths _paths;
+    private readonly FakeTags _tags = new();
+    private DateTimeOffset _now = new(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
+
+    public LibraryBootstrapTests() => _paths = new AppPaths(Path.Combine(_dir.Path, "data"));
+
+    public void Dispose() => _dir.Dispose();
+
+    private sealed class FakeTags : IAudioTagReader
+    {
+        public Dictionary<string, AudioTags> ByName { get; } = new();
+        public AudioTags? Read(string file) => ByName.GetValueOrDefault(Path.GetFileName(file));
+    }
+
+    private LibraryBootstrapOptions Options(ILikedPlaylistPreference? liked = null) =>
+        new() { Clock = () => _now, Tags = _tags, LikedPlaylist = liked ?? new InMemoryLikedPlaylist() };
+
+    private async Task<(SqliteLibraryStore Store, LibraryStartupReport Report)> Boot(ILikedPlaylistPreference? liked = null)
+    {
+        var result = await LibraryBootstrap.OpenAsync(_paths, Options(liked));
+        _now = _now.AddMinutes(1);
+        return result;
+    }
+
+    private string MusicFile(string name, string content = "audio")
+    {
+        Directory.CreateDirectory(_paths.MusicDirectory);
+        var f = Path.Combine(_paths.MusicDirectory, name);
+        File.WriteAllText(f, content);
+        return f;
+    }
+
+    private static void InsertSong(SqliteConnection c, long id, string videoId, string title, string localUri = "file:/old/place.m4a", long addedAt = 1_600_000_000_000) =>
+        Exec(c, "INSERT INTO songs (id,title,artist,sourceVideoId,localUri,durationMs,addedAt,thumbnailUrl,sourceFormat) VALUES ($id,$t,'The Artist',$v,$u,215000,$a,'https://i.ytimg.com/x.jpg','m4a')",
+            ("$id", id), ("$t", title), ("$v", videoId), ("$u", localUri), ("$a", addedAt));
+
+    private string[] Backups() =>
+        Directory.Exists(_paths.BackupsDirectory) ? Directory.GetFiles(_paths.BackupsDirectory).Select(f => Path.GetFileName(f)).Order().ToArray() : [];
+
+    [Fact]
+    public async Task A_first_start_creates_an_empty_library_without_a_backup()
+    {
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(new LibraryStartupReport(null, 0, 0, null), report);
+            Assert.True(File.Exists(_paths.DatabaseFile));
+            Assert.Empty(Backups());
+        }
+    }
+
+    [Fact]
+    public async Task The_database_is_backed_up_before_opening_including_changes_still_in_the_wal()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3);
+        using var holder = Open(_paths.DatabaseFile);
+        Exec(holder, "PRAGMA wal_autocheckpoint = 0");
+        InsertSong(holder, 1, "vid0000001", "Only in the WAL");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.NotNull(report.BackupFile);
+            Assert.Equal(_paths.BackupsDirectory, Path.GetDirectoryName(report.BackupFile));
+            Assert.Equal(1, report.SongCount);
+            using var backup = Open(report.BackupFile!, SqliteOpenMode.ReadOnly);
+            Assert.Equal("Only in the WAL", Scalar<string>(backup, "SELECT title FROM songs"));
+            Assert.Equal("delete", Scalar<string>(backup, "PRAGMA journal_mode"));
+        }
+        Assert.All(Backups(), name => Assert.EndsWith(".db", name, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Only_the_newest_five_backups_are_kept()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => InsertSong(c, 1, "vid0000001", "Song"));
+
+        var made = new List<string>();
+        for (var i = 0; i < 7; i++)
+        {
+            var (store, report) = await Boot();
+            store.Dispose();
+            made.Add(Path.GetFileName(report.BackupFile!));
+        }
+
+        Assert.Equal(made.TakeLast(5).Order(), Backups());
+    }
+
+    [Fact]
+    public async Task The_newest_backup_that_still_has_songs_is_never_rotated_away()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => InsertSong(c, 1, "vid0000001", "Song"));
+        var (first, firstReport) = await Boot();
+        await first.DeleteSongAsync(1, deleteFile: false); // the library is now empty
+        first.Dispose();
+
+        var later = new List<string>();
+        for (var i = 0; i < 6; i++)
+        {
+            var (store, report) = await Boot();
+            store.Dispose();
+            later.Add(Path.GetFileName(report.BackupFile!));
+        }
+
+        Assert.Equal(later.TakeLast(5).Append(Path.GetFileName(firstReport.BackupFile!)).Order(), Backups());
+    }
+
+    [Fact]
+    public async Task Songs_missing_from_the_database_are_restored_from_the_newest_backup_with_their_playlists()
+    {
+        Directory.CreateDirectory(_paths.BackupsDirectory);
+        var older = Path.Combine(_paths.BackupsDirectory, "music-app-20260101-000000000.db");
+        CreateFixture(older, 3, c => InsertSong(c, 1, "abcdefghijk", "Stale title"));
+        var newer = Path.Combine(_paths.BackupsDirectory, "music-app-20261201-000000000.db");
+        CreateFixture(newer, 3, c =>
+        {
+            InsertSong(c, 1, "zzzzzzzzzzz", "Not on disk");
+            InsertSong(c, 2, "abcdefghijk", "Real title", addedAt: 1_700_000_000_000);
+            InsertSong(c, 3, "lmnopqrstuv", "Second");
+            Exec(c, "INSERT INTO playlists (id,name,createdAt) VALUES (10,'Road trip',1650000000000), (11,'Liked Songs',1640000000000)");
+            Exec(c, "INSERT INTO playlist_song_cross_ref VALUES (10,1,0,1),(10,3,1,1),(10,2,2,1),(11,2,0,1)");
+        });
+        CreateFixture(_paths.DatabaseFile, 3); // the library came back empty
+        var file = MusicFile("abcdefghijk.m4a");
+        MusicFile("lmnopqrstuv.webm");
+        var liked = new InMemoryLikedPlaylist();
+
+        var (store, report) = await Boot(liked);
+        using (store)
+        {
+            Assert.Equal(2, report.RecoveredSongs);
+            Assert.Equal(2, report.SongCount);
+            Assert.Null(report.Problem);
+
+            var song = (await store.FindByVideoIdAsync("abcdefghijk"))!;
+            Assert.Equal(("Real title", "The Artist", 215000L, "https://i.ytimg.com/x.jpg"), (song.Title, song.Artist, song.DurationMs, song.ThumbnailUrl));
+            Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000), song.AddedAt);
+            Assert.Equal(file, song.LocalPath);
+
+            var playlists = await store.GetPlaylistsAsync();
+            var road = playlists.Single(p => p.Name == "Road trip");
+            Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_650_000_000_000), road.CreatedAt);
+            Assert.Equal(["lmnopqrstuv", "abcdefghijk"], (await store.GetPlaylistSongsAsync(road.Id)).Select(s => s.SourceVideoId));
+            Assert.True(await store.IsLikedAsync(song.Id));
+            Assert.Equal(playlists.Single(p => p.IsLiked).Id, liked.LikedPlaylistId);
+            Assert.Equal(2, playlists.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Recovery_adds_to_existing_playlists_with_the_same_name()
+    {
+        Directory.CreateDirectory(_paths.BackupsDirectory);
+        CreateFixture(Path.Combine(_paths.BackupsDirectory, "music-app-20261201-000000000.db"), 3, c =>
+        {
+            InsertSong(c, 1, "abcdefghijk", "Lost");
+            Exec(c, "INSERT INTO playlists (id,name,createdAt) VALUES (10,'Mix',1)");
+            Exec(c, "INSERT INTO playlist_song_cross_ref VALUES (10,1,0,1)");
+        });
+        CreateFixture(_paths.DatabaseFile, 3, c =>
+        {
+            InsertSong(c, 5, "keptkeptkep", "Kept", localUri: "file:/elsewhere/keptkeptkep.m4a");
+            Exec(c, "INSERT INTO playlists (id,name,createdAt) VALUES (1,'Mix',2)");
+            Exec(c, "INSERT INTO playlist_song_cross_ref VALUES (1,5,0,1)");
+        });
+        MusicFile("abcdefghijk.m4a");
+        MusicFile("keptkeptkep.m4a"); // already in the library: not added twice
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(1, report.RecoveredSongs);
+            Assert.Equal(2, report.SongCount);
+            var mix = Assert.Single(await store.GetPlaylistsAsync());
+            Assert.Equal(["keptkeptkep", "abcdefghijk"], (await store.GetPlaylistSongsAsync(mix.Id)).Select(s => s.SourceVideoId));
+        }
+    }
+
+    [Fact]
+    public async Task The_old_apps_bak_v_file_is_used_when_no_backup_has_the_song()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile + ".bak-v4", 3, c =>
+        {
+            InsertSong(c, 1, "abcdefghijk", "From the newer app");
+            Exec(c, "PRAGMA user_version = 4");
+        });
+        MusicFile("abcdefghijk.opus");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(1, report.RecoveredSongs);
+            Assert.Equal("From the newer app", (await store.FindByVideoIdAsync("abcdefghijk"))!.Title);
+        }
+        Assert.True(File.Exists(_paths.DatabaseFile + ".bak-v4"));
+    }
+
+    [Fact]
+    public async Task Without_a_backup_tags_are_read_and_the_video_id_is_the_last_resort()
+    {
+        var tagged = MusicFile("abcdefghijk.mp3");
+        MusicFile("local-0123456789abcdef0123456789.flac");
+        _tags.ByName["abcdefghijk.mp3"] = new AudioTags("Tagged", "Tag Artist", 181000);
+        var mtime = new DateTime(2025, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(tagged, mtime);
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(2, report.RecoveredSongs);
+            var a = (await store.FindByVideoIdAsync("abcdefghijk"))!;
+            Assert.Equal(("Tagged", "Tag Artist", 181000L), (a.Title, a.Artist, a.DurationMs));
+            Assert.Equal(new DateTimeOffset(mtime), a.AddedAt);
+            var b = (await store.FindByVideoIdAsync("local-0123456789abcdef0123456789"))!;
+            Assert.Equal(("local-0123456789abcdef0123456789", "", 0L), (b.Title, b.Artist, b.DurationMs));
+        }
+    }
+
+    [Fact]
+    public async Task Files_that_are_not_downloaded_songs_are_ignored_and_no_file_is_ever_deleted()
+    {
+        MusicFile("notes.txt");
+        MusicFile("short.m4a");
+        MusicFile(".abcdefghijk.m4a.import-part");
+        MusicFile("abcdefghijk.part");
+        MusicFile("Abc Def Ghi.mp3");
+        Directory.CreateDirectory(Path.Combine(_paths.MusicDirectory, "abcdefghijk.m4a"));
+        var before = Directory.GetFileSystemEntries(_paths.MusicDirectory).Order().ToArray();
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(0, report.RecoveredSongs);
+            Assert.Equal(0, report.SongCount);
+        }
+        Assert.Equal(before, Directory.GetFileSystemEntries(_paths.MusicDirectory).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task A_second_start_recovers_nothing()
+    {
+        MusicFile("abcdefghijk.m4a");
+        var (first, r1) = await Boot();
+        first.Dispose();
+
+        var (second, r2) = await Boot();
+        using (second)
+        {
+            Assert.Equal(1, r1.RecoveredSongs);
+            Assert.Equal(0, r2.RecoveredSongs);
+            Assert.Equal(1, r2.SongCount);
+        }
+    }
+
+    [Fact]
+    public async Task A_database_from_a_newer_app_is_left_alone_and_reported()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => { InsertSong(c, 1, "vid0000001", "Future"); Exec(c, "PRAGMA user_version = 4"); });
+        MusicFile("abcdefghijk.m4a");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.True(store.IsReadOnly);
+            Assert.NotNull(report.Problem);
+            Assert.NotNull(report.BackupFile);
+            Assert.Equal(0, report.RecoveredSongs);
+            Assert.Equal(1, report.SongCount);
+        }
+    }
+
+    [Fact]
+    public async Task A_damaged_database_is_kept_aside_and_the_library_is_rebuilt()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        await File.WriteAllTextAsync(_paths.DatabaseFile, "this is not a database, just some bytes that are long enough to look like a header....");
+        MusicFile("abcdefghijk.m4a");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.False(store.IsReadOnly);
+            Assert.Contains("damaged", report.Problem, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, report.RecoveredSongs);
+            Assert.Equal(1, report.SongCount);
+        }
+        var aside = Assert.Single(Directory.GetFiles(_paths.DataDirectory, "music-app.db.damaged-*"));
+        Assert.StartsWith("this is not a database", await File.ReadAllTextAsync(aside), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_taglib_reader_reads_title_artist_and_duration_and_never_throws()
+    {
+        var wav = _dir.File("abcdefghijk.wav");
+        WriteSilentWav(wav, seconds: 2);
+        using (var f = TagLib.File.Create(wav))
+        {
+            f.Tag.Title = "Wave";
+            f.Tag.Performers = ["Waver"];
+            f.Save();
+        }
+        var junk = _dir.File("junk.m4a");
+        File.WriteAllText(junk, "not audio");
+
+        var reader = new TagLibAudioTagReader();
+
+        Assert.Equal(new AudioTags("Wave", "Waver", 2000), reader.Read(wav));
+        Assert.Null(reader.Read(junk));
+        Assert.Null(reader.Read(_dir.File("missing.mp3")));
+    }
+
+    private static void WriteSilentWav(string file, int seconds)
+    {
+        const int rate = 8000;
+        var data = rate * seconds;
+        using var w = new BinaryWriter(File.Create(file));
+        w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate); w.Write((short)1); w.Write((short)8);
+        w.Write("data"u8); w.Write(data); w.Write(new byte[data]);
+    }
+}
