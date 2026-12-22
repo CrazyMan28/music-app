@@ -12,6 +12,9 @@ public sealed class FakeCloudAi : ICloudAi
     public Func<string, AiResult<AiRecommendations>> Recommend { get; set; } = _ => AiResult<AiRecommendations>.Failure("not scripted");
     /// <summary>When set, the chat request with this 1-based number (and later ones) never answers; only cancellation ends it.</summary>
     public int? HangFromCall { get; set; }
+    /// <summary>When set, the chat request with this 1-based number throws <see cref="ThrowWith"/> instead of answering.</summary>
+    public int? ThrowOnCall { get; set; }
+    public Exception ThrowWith { get; set; } = new InvalidOperationException("boom");
 
     public Task<AiResult<SongQuery>> ResolveSongQueryAsync(string userText, CancellationToken ct = default) => Task.FromResult(SongQuery(userText));
     public Task<AiResult<AiRecommendations>> RecommendSongsAsync(string userText, CancellationToken ct = default) => Task.FromResult(Recommend(userText));
@@ -21,6 +24,7 @@ public sealed class FakeCloudAi : ICloudAi
         ChatRequests.Add(messages.ToList());
         ChatTools.Add(tools);
         if (ChatRequests.Count >= HangFromCall) await Task.Delay(Timeout.Infinite, ct);
+        if (ChatRequests.Count == ThrowOnCall) throw ThrowWith;
         return ChatReplies.Count > 0 ? ChatReplies.Dequeue() : AiResult<ChatMessage>.Failure("no reply scripted");
     }
 
