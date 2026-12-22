@@ -20,6 +20,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="Sync\Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Sync\Interop\*.java" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Sync\Fixtures\legacy-secrets\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\MusicApp.Core\MusicApp.Core.csproj" />
   </ItemGroup>
 

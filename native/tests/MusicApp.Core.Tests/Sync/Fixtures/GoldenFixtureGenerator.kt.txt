@@ -1,0 +1,161 @@
+// Generates kotlin-golden.json, the vectors the C# sync protocol tests compare against.
+// Not compiled by Gradle. To regenerate: copy this file to
+//   syncprotocol/src/test/kotlin/com/crazyman28/musicapp/sync/protocol/GoldenFixtureGenerator.kt
+// then run
+//   GOLDEN_OUT=$PWD/native/tests/MusicApp.Core.Tests/Sync/Fixtures/kotlin-golden.json ./gradlew :syncprotocol:test --tests '*GoldenFixtureGenerator*'
+// and delete the copy again (the Kotlin modules are not changed by the native port).
+package com.crazyman28.musicapp.sync.protocol
+
+import java.io.File
+import java.security.MessageDigest
+import kotlin.test.Test
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+class GoldenFixtureGenerator {
+    private fun fingerprint(fields: JsonObject): String =
+        MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+    private val tricky = listOf(
+        "plain", "", "quote \" and backslash \\", "slash / and tab \t newline \n cr \r", "bell \u0007 nul \u0000 unit \u001F del \u007F",
+        "é ü ñ 日本語", "emoji 🎵🎸", "\u2028 line sep \u2029", "<script>&amp;</script>", "\b\u000C",
+    )
+
+    @Test
+    fun generate() {
+        val out = System.getenv("GOLDEN_OUT") ?: return
+        val root = buildJsonObject {
+            // 1. Fingerprints: SHA-256 of JsonObject.toString(), first 16 bytes in hex (RecordMapper.fingerprintOf).
+            put("fingerprints", buildJsonArray {
+                val samples = buildList {
+                    for (s in tricky) add(buildJsonObject { put("title", s); put("artist", "A"); put("durationMs", 123456L); put("addedAt", 1700000000000L) })
+                    add(buildJsonObject { put("name", "Liked Songs"); put("createdAt", 0L) })
+                    add(buildJsonObject {
+                        put("title", "Song"); put("artist", "Artist"); put("thumbnailUrl", "https://i.ytimg.com/vi/x/hq.jpg?a=1&b=2")
+                        put("durationMs", 0L); put("addedAt", -1L)
+                        put("audio", buildJsonObject { put("ext", "m4a"); put("bytes", 4096L) })
+                    })
+                    add(buildJsonObject { put("position", 3); put("addedAt", 5L) })
+                    add(buildJsonObject { put("value", "DARK") })
+                    add(buildJsonObject { put("value", "a\u001Fb\u001Fc") })
+                    add(JsonObject(emptyMap()))
+                    add(buildJsonObject { put("n", JsonNull); put("b", true); put("d", 1.5); put("arr", buildJsonArray { add(JsonPrimitive(1)); add(JsonPrimitive("x")) }) })
+                }
+                for (fields in samples) add(buildJsonObject { put("fields", fields); put("toString", fields.toString()); put("fingerprint", fingerprint(fields)) })
+            })
+
+            // 2. Wire JSON of the protocol messages.
+            val rec1 = SyncRecord("song", "dQw4w9WgXcQ", 1700000000123, "dev-1", fields = buildJsonObject { put("title", "Never \"Gonna\""); put("audio", buildJsonObject { put("ext", "m4a"); put("bytes", 10L); put("sha256", "ab".repeat(32)) }) })
+            val rec2 = SyncRecord("playlist_item", RecordKeys.join("system:liked", "dQw4w9WgXcQ"), 5, "dev-2", deleted = true, seq = 42)
+            put("records", buildJsonArray {
+                for (r in listOf(rec1, rec2)) add(JsonPrimitive(SyncJson.encodeToString(r)))
+            })
+            put("messages", buildJsonObject {
+                put("hubInfo", SyncJson.encodeToString(HubInfo("hub-1234-5678", HubKind.PC, "My PC", Protocol.VERSION, 1700000000000)))
+                put("pairRequest", SyncJson.encodeToString(PairRequest("tok_abcdefghijklmnop", "Laptop", "linux")))
+                put("pairResponse", SyncJson.encodeToString(PairResponse("dev-id", "dev-token", "hub-id", "Hub")))
+                put("changes", SyncJson.encodeToString(ChangesResponse(listOf(rec1, rec2), 42, hasMore = true)))
+                put("push", SyncJson.encodeToString(PushRequest(listOf(rec1))))
+                put("pushResponse", SyncJson.encodeToString(PushResponse(listOf(PushResult("song", "k", PushStatus.ACCEPTED), PushResult("song", "k2", PushStatus.SUPERSEDED, rec2)), listOf("dQw4w9WgXcQ.m4a"))))
+                put("pushResponseNoBlobs", SyncJson.encodeToString(PushResponse(listOf(PushResult("pref", "accent", PushStatus.ACCEPTED)))))
+                put("apiError", SyncJson.encodeToString(ApiError("invalid_code", "That pairing code is not valid.")))
+                put("songAudio", SyncJson.encodeToString(SongAudio("webm", 99, "cd".repeat(32))))
+            })
+
+            // 3. Pairing links.
+            val fp = "A".repeat(43)
+            put("links", buildJsonArray {
+                for (name in listOf("My PC", "Ünïcødé & = + ? # % / name", "a".repeat(80), "  spaced  ", "emoji 🎵")) {
+                    val link = PairingLink(
+                        "hub-1234-5678", fp, "tok_ABCDEFGHIJKLMNOP-_", listOf(HubAddress("192.168.1.10", 8443), HubAddress("fd7a:115c::1", 8443), HubAddress("laptop.tail1234.ts.net", 443)),
+                        name, HubKind.PC,
+                    )
+                    add(buildJsonObject { put("name", name); put("encoded", link.encode()) })
+                }
+            })
+            put("parse", buildJsonArray {
+                val inputs = listOf(
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=My+PC&k=relay",
+                    "  MUSICAPP://PAIR?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&a=%5Bfd00%3A%3A1%5D%3A9&n=%E2%9C%93+x&k=pc  ",
+                    "https://example.com",
+                    "musicapp://pair?v=2&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc",
+                    "musicapp://pair?v=0&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=short&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=nope&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=%ZZ&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=+++&k=pc",
+                    "musicapp://pair?v=1&&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc&",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=1.1.1.1%3A1&a=1.1.1.2%3A1&a=1.1.1.3%3A1&a=1.1.1.4%3A1&a=1.1.1.5%3A1&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc&=oops",
+                    "musicapp://pair?v=x&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=x&k=pc",
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=${"b".repeat(100)}&k=pc&extra=ignored",
+                )
+                for (input in inputs) {
+                    add(buildJsonObject {
+                        put("input", input)
+                        try {
+                            val link = PairingLink.parse(input)
+                            put("ok", true)
+                            put("hubId", link.hubId); put("fingerprint", link.fingerprint); put("token", link.token)
+                            put("addresses", buildJsonArray { link.addresses.forEach { add(JsonPrimitive(it.toString())) } })
+                            put("name", link.name); put("kind", link.kind); put("reencoded", link.encode())
+                        } catch (e: PairingLink.InvalidLinkException) {
+                            put("ok", false); put("error", e.message)
+                        }
+                    })
+                }
+            })
+
+            // 4. Addresses.
+            put("addresses", buildJsonArray {
+                for (input in listOf("192.168.1.2:8443", " host.example:1 ", "[fd7a:115c::1]:443", "[::1]:8443", "fd7a::1:443", "a:0", "a:65536", "a:65535", ":80", "host:", "-bad-:1", "bad-:1", "[1.2.3.4]:5", "[::1]8443", "[::1", "h_o:1", "x:+1", "x:01", "1.2.3.4:-1", "[]:1", "例え.jp:1")) {
+                    add(buildJsonObject {
+                        put("input", input)
+                        val a = HubAddress.parseOrNull(input)
+                        if (a == null) put("ok", false) else { put("ok", true); put("host", a.host); put("port", a.port); put("text", a.toString()); put("baseUrl", a.baseUrl) }
+                    })
+                }
+            })
+
+            // 5. Version ordering (String.compareTo is UTF-16 ordinal).
+            put("versions", buildJsonArray {
+                val pairs = listOf(Triple(1L, "a", 2L to "a"), Triple(5L, "b", 5L to "a"), Triple(5L, "B", 5L to "a"), Triple(5L, "é", 5L to "z"), Triple(5L, "x", 5L to "x"), Triple(5L, "🎵", 5L to "\uFFFF"))
+                for ((m1, d1, other) in pairs) add(buildJsonObject {
+                    put("a", buildJsonObject { put("modifiedAt", m1); put("deviceId", d1) })
+                    put("b", buildJsonObject { put("modifiedAt", other.first); put("deviceId", other.second) })
+                    put("compare", RecordVersion(m1, d1).compareTo(RecordVersion(other.first, other.second)).coerceIn(-1, 1))
+                })
+            })
+
+            // 6. QR codes (zxing, ECC M, UTF-8, no margin), as rows of 0/1.
+            put("qr", buildJsonArray {
+                for (text in listOf(
+                    "musicapp://pair?v=1&hub=hub-1234-5678&fp=$fp&t=tok_ABCDEFGHIJKLMNOP&a=10.0.0.1%3A8443&n=My+PC&k=pc",
+                    PairingLink("0b9f2a4e-7c1d-4e8a-9b3f-2d6c8e1a5f70", "x".repeat(43), "Zz9_-".repeat(5) + "abcdefg", listOf(HubAddress("laptop.tail1234.ts.net", 8443), HubAddress("100.101.102.103", 8443), HubAddress("192.168.178.20", 8443)), "Desktop Ünï", HubKind.PC).encode(),
+                    "hello",
+                ) + (1..16).map { i -> PairingLink("hub-${"%04d".format(i * 37)}-${"x".repeat(i)}", ("Ab0_-".repeat(9)).take(43), "T".repeat(16 + i * 5), (1..(1 + i % 4)).map { HubAddress("192.168.${i}.${i * 7}", 8000 + i) }, "Device ${"é".repeat(i)}", if (i % 2 == 0) HubKind.PC else HubKind.RELAY).encode() }) {
+                    val m = QrCode.encode(text)
+                    add(buildJsonObject {
+                        put("text", text); put("size", m.size)
+                        put("rows", buildJsonArray { for (y in 0 until m.size) add(JsonPrimitive((0 until m.size).joinToString("") { if (m[it, y]) "1" else "0" })) })
+                    })
+                }
+            })
+
+            put("hashes", buildJsonArray {
+                for (s in listOf("tok", "", "日本")) add(buildJsonObject { put("text", s); put("sha256Hex", MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }) })
+            })
+        }
+        File(out).writeText(SyncJson.encodeToString(JsonObject.serializer(), root))
+    }
+}

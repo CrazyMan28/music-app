@@ -12,6 +12,7 @@ public sealed class SmartPlayerWiringTests
         Discord = new FakeDiscordPresence(),
         YouTube = new FakeYouTubeClient(),
         LegacyLikedPlaylistId = () => null,
+        LegacySyncPreferences = _ => null,
         AudioDevices = devices,
     };
 

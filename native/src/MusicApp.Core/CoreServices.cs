@@ -5,6 +5,7 @@ using MusicApp.Core.Playback;
 using MusicApp.Core.Platform;
 using MusicApp.Core.Presence;
 using MusicApp.Core.Settings;
+using MusicApp.Core.Sync;
 
 namespace MusicApp.Core;
 
@@ -51,6 +52,9 @@ public sealed class CoreServices : IAsyncDisposable
     /// <summary>The on-device engine (llama.cpp). Rarely needed directly: <see cref="Ai"/> routes to it.</summary>
     public IOnDeviceAi OnDeviceAi { get; init; } = null!;
 
+    /// <summary>Sync with the user's phone and other computers, and "Host sync on this computer".</summary>
+    public ISyncService Sync { get; init; } = null!;
+
     /// <summary>What happened to the library at startup (backup made, songs recovered), for a one-time notice.</summary>
     public required LibraryStartupReport StartupReport { get; init; }
 
@@ -70,6 +74,7 @@ public sealed class CoreServices : IAsyncDisposable
     private CloudAiClient? _cloudAi;
     private SqliteChatStore? _chats;
     private HttpClient? _modelHttp;
+    private SyncService? _sync;
     private int _disposed;
 
     /// <summary>Opens the library (backup first, recovery if needed) and wires every service.</summary>
@@ -108,6 +113,16 @@ public sealed class CoreServices : IAsyncDisposable
         var secrets = options.Secrets ?? FileSecretStore.ForThisMachine(paths);
         var search = new YouTubeMusicSearch(youTube);
         var ai = CreateAi(paths, settings, secrets, library, search, downloads, options);
+        var sync = SyncService.Create(library, paths, settings, secrets, new SyncServiceOptions
+        {
+            DeviceName = options.SyncDeviceName,
+            LegacyPreferences = options.LegacySyncPreferences,
+            Time = options.SyncTime,
+            Host = options.SyncHost,
+            Engine = options.SyncEngine,
+        });
+        // Chats and labels are written through their own connection: their changes are worth a sync too.
+        ai.Chats.Changed += (_, _) => sync.NotifyLocalChange();
 
         return new CoreServices
         {
@@ -143,6 +158,8 @@ public sealed class CoreServices : IAsyncDisposable
             _cloudAi = ai.Cloud,
             _chats = ai.Chats,
             _modelHttp = ai.ModelHttp,
+            Sync = sync,
+            _sync = sync,
         };
     }
 
@@ -187,6 +204,8 @@ public sealed class CoreServices : IAsyncDisposable
 
     private async Task DisposeServicesAsync()
     {
+        // Sync first: a pass reads and writes the library and the music folder until it has stopped.
+        if (_sync is not null) await _sync.DisposeAsync().ConfigureAwait(false);
         if (_presence is not null) await _presence.DisposeAsync().ConfigureAwait(false);
         await Discord.DisposeAsync().ConfigureAwait(false);
         SleepTimer?.Dispose();
@@ -229,6 +248,16 @@ public sealed record CoreServicesOptions
     public ILlamaBackend? LlamaBackend { get; init; }
     /// <summary>Reads the old PC app's AI keys and choices; defaults to its secrets file and Java preferences.</summary>
     public Func<LegacyAiValues?>? LegacyAi { get; init; }
+    /// <summary>This computer's name on the hub's device list; defaults to its host name.</summary>
+    public Func<string>? SyncDeviceName { get; init; }
+    /// <summary>Reads one of the old PC app's Java preferences (sync and synced settings); defaults to the real ones.</summary>
+    public Func<string, string?>? LegacySyncPreferences { get; init; }
+    /// <summary>The clock of the sync scheduler (debounce, timer, back-off).</summary>
+    public TimeProvider? SyncTime { get; init; }
+    /// <summary>How "Host sync on this computer" opens its hub (port, bind address, address detection).</summary>
+    public SyncHostOptions? SyncHost { get; init; }
+    /// <summary>The sync engine's clock and hub client.</summary>
+    public Sync.Engine.SyncEngineOptions? SyncEngine { get; init; }
 }
 
 /// <summary>Startup outcome. <see cref="RecoveredSongs"/> &gt; 0 when songs were rebuilt from the music folder.</summary>
