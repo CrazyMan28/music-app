@@ -181,6 +181,9 @@ public sealed class PlaybackController : IPlaybackController
     /// <summary>The current song's loudness correction (1 = none), from its ReplayGain tags while "Normalize volume" is on.</summary>
     public double SongGain { get { lock (_gate) return _songGain; } }
 
+    /// <summary>When the current song ends, stop (paused, the next song ready) instead of playing on. Clears itself.</summary>
+    public bool StopAfterCurrent { get; set; }
+
     /// <summary>Sets the output to volume × song gain × fade, at most full volume. Call under the lock.</summary>
     private void ApplyVolume() => _audio.Volume = Math.Clamp(_volume * _songGain * _fadeGain, 0, 1);
 
