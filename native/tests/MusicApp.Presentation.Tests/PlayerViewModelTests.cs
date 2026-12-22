@@ -177,4 +177,80 @@ public class PlayerViewModelTests
         var vm = Create();
         Assert.False(vm.ToggleLikeCommand.CanExecute(null));
     }
+
+    [Fact]
+    public void Mute_remembers_the_volume_and_unmute_brings_it_back()
+    {
+        _player.Volume = 0.8;
+        var vm = Create();
+        Assert.False(vm.IsMuted);
+        Assert.Equal("Mute", vm.MuteLabel);
+
+        vm.ToggleMuteCommand.Execute(null);
+        Assert.Equal(0, _player.Volume);
+        Assert.True(vm.IsMuted);
+        Assert.Equal("Unmute", vm.MuteLabel);
+
+        vm.ToggleMuteCommand.Execute(null);
+        Assert.Equal(0.8, _player.Volume, 3);
+        Assert.False(vm.IsMuted);
+    }
+
+    [Fact]
+    public void Unmute_from_a_volume_dragged_to_zero_goes_to_half()
+    {
+        _player.Volume = 0;
+        var vm = Create();
+        Assert.True(vm.IsMuted);
+        vm.ToggleMuteCommand.Execute(null);
+        Assert.Equal(0.5, _player.Volume, 3);
+    }
+
+    [Fact]
+    public void Volume_changed_elsewhere_updates_mute()
+    {
+        var vm = Create();
+        _player.Volume = 0;
+        _player.Raise();
+        Assert.True(vm.IsMuted);
+    }
+
+    [Fact]
+    public void Tray_tooltip_is_title_and_artist()
+    {
+        var vm = Create();
+        Assert.Equal("MusicApp", vm.TrayToolTip);
+
+        Playing();
+        _player.Raise();
+        Assert.Equal("Title — Artist", vm.TrayToolTip);
+
+        _player.Current = _player.Current! with { Song = _player.Current.Song with { Artist = " " } };
+        _player.Raise();
+        Assert.Equal("Title", vm.TrayToolTip);
+    }
+
+    [Fact]
+    public void Tray_tooltip_fits_the_notification_area_limit()
+    {
+        var song = _library.Add(new string('a', 200), new string('b', 50));
+        _player.Current = new NowPlaying(song, true, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+        var vm = Create();
+        _player.Raise();
+        Assert.True(vm.TrayToolTip.Length <= PlayerViewModel.MaxTrayToolTip, vm.TrayToolTip.Length.ToString());
+        Assert.EndsWith("…", vm.TrayToolTip);
+    }
+
+    [Fact]
+    public void Artwork_comes_from_the_now_playing_cover()
+    {
+        var song = _library.Add("T", "A") with { ThumbnailUrl = "  https://i.ytimg.com/vi/y/hq.jpg " };
+        _player.Current = new NowPlaying(song, true, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+        var vm = Create();
+        Assert.Equal("https://i.ytimg.com/vi/y/hq.jpg", vm.ArtworkUrl);
+
+        _player.Current = _player.Current with { Song = song with { ThumbnailUrl = "   " } };
+        _player.Raise();
+        Assert.Null(vm.ArtworkUrl);
+    }
 }
