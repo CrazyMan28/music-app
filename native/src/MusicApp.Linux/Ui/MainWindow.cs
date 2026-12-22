@@ -163,7 +163,13 @@ public sealed class MainWindow
         AddWindowAction("mini-player", ToggleMiniPlayer, null);
         AddWindowAction("ask-ai", () => Navigate("ask"), "<Control><Shift>a");
         AddWindowAction("about", () => SettingsPage.ShowAbout(_window), null);
-        _window.OnCloseRequest += (_, _) => KeepPlayingInBackground();
+        _window.OnCloseRequest += (_, _) =>
+        {
+            if (KeepPlayingInBackground()) return true;
+            // The (hidden) mini player is an app window too: closing this one still quits.
+            _window.GetApplication()?.Quit();
+            return false;
+        };
 
         _sidebar.SelectRow(_sidebar.GetRowAtIndex(0));
         foreach (var message in Notices.Startup(core.StartupReport)) Toast(message);

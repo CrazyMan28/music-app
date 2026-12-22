@@ -38,6 +38,9 @@ public sealed class MiniPlayer
         _like = new LikeButton(ui);
 
         _window = Adw.Window.New();
+        // One of the app's windows: the app's shortcuts (Ctrl+Q) work in it. Not transient for the main window,
+        // which it stands in for: it is shown while that one is minimised or hidden in the tray.
+        if (ui.Window.GetApplication() is { } app) _window.SetApplication(app);
         _window.SetTitle("MusicApp mini player");
         var (w, h) = sizes.Size("mini-player", DefaultWidth, DefaultHeight);
         _window.SetDefaultSize(w, h);
