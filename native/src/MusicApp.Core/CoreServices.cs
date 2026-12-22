@@ -31,7 +31,8 @@ public sealed class CoreServices : IAsyncDisposable
     private IAudioOutput? _audio;
     private ISystemMediaControls? _mediaControls;
     private PresenceController? _presence;
-    private IDisposable[] _owned = [];
+    private DownloadService? _downloads;
+    private IDisposable? _library;
     private int _disposed;
 
     /// <summary>Opens the library (backup first, recovery if needed) and wires every service.</summary>
@@ -69,7 +70,8 @@ public sealed class CoreServices : IAsyncDisposable
             _audio = audio,
             _mediaControls = mediaControls,
             _presence = presence,
-            _owned = [downloads, library],
+            _downloads = downloads,
+            _library = library,
         };
     }
 
@@ -94,7 +96,9 @@ public sealed class CoreServices : IAsyncDisposable
         Player.Dispose();
         _audio?.Dispose();
         _mediaControls?.Dispose();
-        foreach (var owned in _owned) owned.Dispose();
+        // Downloads first: a running one still writes to the library until it has stopped.
+        if (_downloads is not null) await _downloads.DisposeAsync().ConfigureAwait(false);
+        _library?.Dispose();
     }
 }
 

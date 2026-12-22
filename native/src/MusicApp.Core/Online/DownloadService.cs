@@ -12,11 +12,13 @@ namespace MusicApp.Core.Online;
 /// once. The file is written as <c>.part</c> and renamed when complete, so a crash or cancel never leaves a
 /// half song behind. Large streams are fetched in Range chunks (YouTube throttles one long request).
 /// </summary>
-public sealed class DownloadService : IDownloadService, IDisposable
+public sealed class DownloadService : IDownloadService, IAsyncDisposable
 {
     /// <summary>Just under 10 MB, the chunk YouTube serves at full speed.</summary>
     public const long DefaultChunkSize = 9_898_989;
     public const int DefaultMaxConcurrent = 3;
+    /// <summary>How long <see cref="DisposeAsync"/> waits for cancelled downloads to stop.</summary>
+    public static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(3);
 
     private readonly AppPaths _paths;
     private readonly IAudioStreamResolver _resolver;
@@ -27,6 +29,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Job> _jobs = [];
     private readonly HashSet<string> _liveParts = [];
+    private bool _disposed;
 
     private sealed class Job(string videoId, CancellationTokenSource cts, DownloadProgress progress)
     {
@@ -68,6 +71,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
         bool joined;
         lock (_gate)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             // A cancelled job may still be winding down: start a new one instead of joining its cancellation.
             joined = _jobs.TryGetValue(result.VideoId, out job!) && !job.Cts.IsCancellationRequested;
             if (!joined)
@@ -286,14 +290,34 @@ public sealed class DownloadService : IDownloadService, IDisposable
         try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    /// <summary>Cancels every running download.</summary>
-    public void Dispose()
+    /// <summary>
+    /// Cancels every running download and waits (at most <see cref="DisposeWait"/>) for each to delete its
+    /// part file and stop, so nothing touches the library after the app closes it.
+    /// </summary>
+    public async ValueTask DisposeAsync()
     {
         List<Job> jobs;
-        lock (_gate) jobs = _jobs.Values.ToList();
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            jobs = _jobs.Values.ToList();
+        }
         foreach (var job in jobs)
         {
-            try { job.Cts.Cancel(); } catch (ObjectDisposedException) { }
+            try { job.Cts.Cancel(); } catch (ObjectDisposedException) { /* finished meanwhile */ }
+        }
+        try
+        {
+            await Task.WhenAll(jobs.Select(j => j.Task)).WaitAsync(DisposeWait).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // A download stuck in the network: give up on it rather than hold up the exit.
+        }
+        catch (Exception)
+        {
+            // Cancelled or failed, as expected: each job has cleaned up.
         }
         _http.Dispose();
     }
