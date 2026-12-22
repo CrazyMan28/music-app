@@ -16,7 +16,7 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MinWidth="200" />
             <ColumnDefinition Width="2*" MaxWidth="720" />
-            <ColumnDefinition Width="*" MinWidth="160" />
+            <ColumnDefinition Width="*" MinWidth="240" />
         </Grid.ColumnDefinitions>
 
         <!-- Now playing -->
@@ -156,14 +156,56 @@
             </Grid>
         </StackPanel>
 
-        <!-- Volume -->
+        <!-- Sleep timer, mini player, volume -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
-            <FontIcon FontSize="16" Glyph="{x:Bind helpers:Bind.VolumeGlyph(ViewModel.Volume), Mode=OneWay}" />
+            <Button
+                x:Name="SleepTimerButton"
+                Style="{StaticResource IconButtonStyle}"
+                Width="Auto"
+                MinWidth="40"
+                Padding="10,0"
+                ToolTipService.ToolTip="{x:Bind SleepTimer.ButtonLabel, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind SleepTimer.ButtonLabel, Mode=OneWay}"
+                AutomationProperties.AutomationId="SleepTimerButton">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Grid>
+                        <FontIcon FontSize="16" Glyph="&#xE708;" Visibility="{x:Bind helpers:Bind.Collapsed(SleepTimer.IsActive), Mode=OneWay}" />
+                        <FontIcon FontSize="16" Glyph="&#xE708;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Visibility="{x:Bind helpers:Bind.Visible(SleepTimer.IsActive), Mode=OneWay}" />
+                    </Grid>
+                    <TextBlock
+                        Text="{x:Bind SleepTimer.IndicatorText, Mode=OneWay}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        Visibility="{x:Bind helpers:Bind.Visible(SleepTimer.IsActive), Mode=OneWay}"
+                        AutomationProperties.AutomationId="SleepTimerIndicator" />
+                </StackPanel>
+                <Button.Flyout>
+                    <MenuFlyout x:Name="SleepTimerMenu" Placement="Top" Opening="OnSleepTimerMenuOpening" />
+                </Button.Flyout>
+            </Button>
+            <Button
+                Style="{StaticResource IconButtonStyle}"
+                Click="OnMiniPlayerClick"
+                ToolTipService.ToolTip="Mini player (Ctrl+M)"
+                AutomationProperties.Name="Mini player"
+                AutomationProperties.AutomationId="MiniPlayerButton">
+                <FontIcon FontSize="16" Glyph="&#xE73F;" />
+            </Button>
+            <Button
+                Style="{StaticResource IconButtonStyle}"
+                Command="{x:Bind ViewModel.ToggleMuteCommand}"
+                ToolTipService.ToolTip="{x:Bind ViewModel.MuteLabel, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind ViewModel.MuteLabel, Mode=OneWay}"
+                AutomationProperties.AutomationId="MuteButton">
+                <FontIcon FontSize="16" Glyph="{x:Bind helpers:Bind.VolumeGlyph(ViewModel.Volume), Mode=OneWay}" />
+            </Button>
             <Slider
-                Width="120"
+                Width="100"
                 Minimum="0"
                 Maximum="100"
                 StepFrequency="1"
+                VerticalAlignment="Center"
                 Value="{x:Bind ViewModel.Volume, Mode=TwoWay}"
                 AutomationProperties.Name="Volume"
                 AutomationProperties.AutomationId="VolumeSlider" />

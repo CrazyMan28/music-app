@@ -2,8 +2,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using MusicApp.Core.Ai;
 using MusicApp.Core.Playback;
 using MusicApp.Presentation;
+using MusicApp.Presentation.Shell;
 
 namespace MusicApp.WinUI.Helpers;
 
@@ -33,13 +35,54 @@ public static class Bind
 
     public static string NoticeMessage(Notice? notice) => notice?.Message ?? "";
 
-    /// <summary>A web or file image, or nothing (Image shows its placeholder background).</summary>
+    /// <summary>Covers already decoded, shared by the player bar, the mini player and the lists (UI thread only).</summary>
+    private static readonly LruCache<string, BitmapImage> Covers = new(128);
+
+    /// <summary>A web or file image, or nothing (Image shows its placeholder background). Cached by URL.</summary>
     public static ImageSource? Image(string? url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return null;
         // Decode at the size it is shown, not the full 480x360 YouTube thumbnail.
-        return new BitmapImage(uri) { DecodePixelWidth = 96, DecodePixelType = DecodePixelType.Logical };
+        return Covers.GetOrAdd(uri.AbsoluteUri, _ => new BitmapImage(uri) { DecodePixelWidth = 96, DecodePixelType = DecodePixelType.Logical });
     }
+
+    public static double ToDouble(int value) => value;
+
+    /// <summary>A keyboard shortcut row's accessible name: "Play or pause: Space".</summary>
+    public static string ShortcutName(string label, string keys) => $"{label}: {keys}";
+
+    /// <summary>The Discord preview's first line, or the hint to play something.</summary>
+    public static string PreviewHeading(bool hasPreview, string heading, string hint) => hasPreview ? heading : hint;
+
+    public static HorizontalAlignment ChatAlignment(VisibleChatKind kind) => kind == VisibleChatKind.User ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+
+    public static Brush? ChatBackground(VisibleChatKind kind) => kind switch
+    {
+        VisibleChatKind.User => Resource("SystemFillColorAttentionBackgroundBrush") ?? Resource("ControlFillColorSecondaryBrush"),
+        VisibleChatKind.Assistant => Resource("CardBackgroundFillColorDefaultBrush"),
+        _ => null,
+    };
+
+    public static Windows.UI.Text.FontStyle ChatFontStyle(VisibleChatKind kind) =>
+        kind == VisibleChatKind.ToolActivity ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal;
+
+    /// <summary>A chat bubble's accessible name: "You: …", "MusicApp AI: …".</summary>
+    public static string ChatName(VisibleChatKind kind, string text) => kind switch
+    {
+        VisibleChatKind.User => $"You: {text}",
+        VisibleChatKind.Assistant => $"MusicApp AI: {text}",
+        _ => text,
+    };
+
+    private static Brush? Resource(string key) =>
+        Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null;
+
+    public static InfoBarSeverity ProblemSeverity(bool hasProblem) => hasProblem ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+
+    public static string ProblemTitle(bool hasProblem) => hasProblem ? "AI isn't set up yet" : "AI is ready";
+
+    /// <summary>The mini player's first line.</summary>
+    public static string MiniTitle(bool hasSong, string title) => hasSong ? title : "Nothing playing";
 
     public static string HeartGlyph(bool liked) => liked ? Glyphs.HeartFilled : Glyphs.Heart;
 
@@ -92,4 +135,10 @@ public static class Glyphs
     public const string MusicNote = "\uE8D6";
     public const string Queue = "\uE90B";
     public const string PlayNext = "\uE7B2";
+    /// <summary>The moon (Segoe "QuietHours").</summary>
+    public const string Sleep = "\uE708";
+    /// <summary>"BackToWindow": shrink to the mini player.</summary>
+    public const string MiniPlayer = "\uE73F";
+    public const string OpenFull = "\uE8A7";
+    public const string Close = "\uE711";
 }

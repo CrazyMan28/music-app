@@ -1,0 +1,87 @@
+using System.Net;
+using MusicApp.Core.Sync;
+using MusicApp.Core.Sync.Hub;
+
+namespace MusicApp.Core.Tests.Sync;
+
+/// <summary>Ports of FailureRateLimiterTest.kt and NetworkAddressesTest.kt.</summary>
+public sealed class HubNetworkTests
+{
+    [Fact]
+    public void The_rate_limit_applies_per_address_after_the_maximum_and_lifts_as_failures_age()
+    {
+        long now = 0;
+        var limiter = new FailureRateLimiter(maxFailures: 3, windowMs: 1_000, now: () => now);
+        Assert.False(limiter.IsLimited("a"));
+        for (var i = 0; i < 3; i++) { limiter.RecordFailure("a"); now += 100; }
+        Assert.True(limiter.IsLimited("a"));
+        Assert.False(limiter.IsLimited("b"));
+        // failures at 0, 100, 200; now 300: the one at 0 ages out at 1000 -> (0 + 1000 - 300)/1000 + 1 = 1
+        Assert.Equal(1, limiter.RetryAfterSeconds("a"));
+        now = 1_000;
+        Assert.False(limiter.IsLimited("a"));
+        Assert.Equal(0, limiter.RetryAfterSeconds("a"));
+        now = 5_000;
+        Assert.False(limiter.IsLimited("a"));
+    }
+
+    private static NetInterface Nic(string name, params string[] ips) => new(name, true, false, ips.Select(IPAddress.Parse).ToList());
+
+    [Fact]
+    public void Tailscale_comes_first_then_the_lan_and_virtual_or_dead_interfaces_are_ignored()
+    {
+        var list = NetworkAddresses.Select(
+        [
+            Nic("eth0", "192.168.1.20", "fe80::1", "8.8.8.8"),
+            Nic("tailscale0", "100.101.102.103"),
+            Nic("docker0", "172.17.0.1"),
+            Nic("vethabc", "10.1.1.1"),
+            new NetInterface("lo", true, true, [IPAddress.Loopback]),
+            new NetInterface("wlan0", false, false, [IPAddress.Parse("10.0.0.5")]),
+            Nic("eth1", "169.254.3.4", "192.168.1.20"),
+        ], "laptop.tail1234.ts.net", 8443);
+        Assert.Equal(["laptop.tail1234.ts.net:8443", "100.101.102.103:8443", "192.168.1.20:8443"], list.Select(a => a.ToString()));
+    }
+
+    [Fact]
+    public void The_list_is_capped_at_four()
+    {
+        var list = NetworkAddresses.Select([Nic("eth0", "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5")], " ", 1);
+        Assert.Equal(4, list.Count);
+        Assert.Empty(NetworkAddresses.Select([], null, 1));
+    }
+
+    [Theory]
+    [InlineData("100.64.0.0", true, false)]
+    [InlineData("100.127.255.255", true, false)]
+    [InlineData("100.63.255.255", false, false)]
+    [InlineData("100.128.0.0", false, false)]
+    [InlineData("10.0.0.1", false, true)]
+    [InlineData("172.16.0.1", false, true)]
+    [InlineData("172.31.255.255", false, true)]
+    [InlineData("172.32.0.1", false, false)]
+    [InlineData("192.168.0.1", false, true)]
+    [InlineData("192.169.0.1", false, false)]
+    [InlineData("8.8.8.8", false, false)]
+    public void Ranges_are_recognised(string ip, bool tailscale, bool lan)
+    {
+        Assert.Equal(tailscale, NetworkAddresses.IsTailscale(ip));
+        Assert.Equal(lan, NetworkAddresses.IsPrivateLan(ip));
+    }
+
+    [Fact]
+    public void The_magic_dns_name_is_read_from_tailscale_status_json()
+    {
+        Assert.Equal("laptop.tail1234.ts.net", NetworkAddresses.ParseTailscaleDnsName("""{"Self":{"DNSName":"laptop.tail1234.ts.net.","HostName":"laptop"}}"""));
+        Assert.Null(NetworkAddresses.ParseTailscaleDnsName("""{"Self":{"DNSName":""}}"""));
+        Assert.Null(NetworkAddresses.ParseTailscaleDnsName("garbage"));
+        Assert.Null(NetworkAddresses.ParseTailscaleDnsName("""{"Self":5}"""));
+    }
+
+    [Fact]
+    public void Detecting_this_machine_never_throws()
+    {
+        var list = NetworkAddresses.Detect(8443, tailscale: () => null);
+        Assert.All(list, a => Assert.Equal(8443, a.Port));
+    }
+}

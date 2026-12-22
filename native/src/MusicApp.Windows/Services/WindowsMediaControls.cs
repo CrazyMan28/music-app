@@ -16,6 +16,8 @@ internal sealed class WindowsMediaControls : ISystemMediaControls
     private readonly object _gate = new();
     private long? _shownSongId;
     private DateTime _lastTimelineUpdate = DateTime.MinValue;
+    private TimeSpan _lastTimelinePosition;
+    private bool _lastTimelinePlaying;
     private int _disposed;
 
     public WindowsMediaControls(MediaPlayer player)
@@ -59,7 +61,7 @@ internal sealed class WindowsMediaControls : ISystemMediaControls
                     display.AppMediaId = "MusicApp";
                     display.MusicProperties.Title = nowPlaying.Song.Title;
                     display.MusicProperties.Artist = nowPlaying.Song.Artist;
-                    if (Uri.TryCreate(nowPlaying.Song.ThumbnailUrl, UriKind.Absolute, out var artwork)
+                    if (Uri.TryCreate(nowPlaying.ArtworkUrl, UriKind.Absolute, out var artwork)
                         && (artwork.Scheme == Uri.UriSchemeHttps || artwork.Scheme == Uri.UriSchemeHttp))
                     {
                         display.Thumbnail = RandomAccessStreamReference.CreateFromUri(artwork);
@@ -68,10 +70,16 @@ internal sealed class WindowsMediaControls : ISystemMediaControls
                     _lastTimelineUpdate = DateTime.MinValue;
                 }
 
-                // The flyout's progress bar; Windows doesn't need more than one update every few seconds.
-                if (DateTime.UtcNow - _lastTimelineUpdate > TimeSpan.FromSeconds(5) || !nowPlaying.IsPlaying)
+                // The flyout's progress bar: Windows moves it along by itself, so it needs an update every few
+                // seconds, and at once after a seek or a play/pause (the position is then not where it expects).
+                var now = DateTime.UtcNow;
+                var expected = _lastTimelinePosition + (_lastTimelinePlaying ? now - _lastTimelineUpdate : TimeSpan.Zero);
+                var jumped = (nowPlaying.Position - expected).Duration() > TimeSpan.FromSeconds(2);
+                if (now - _lastTimelineUpdate > TimeSpan.FromSeconds(5) || jumped || nowPlaying.IsPlaying != _lastTimelinePlaying)
                 {
-                    _lastTimelineUpdate = DateTime.UtcNow;
+                    _lastTimelineUpdate = now;
+                    _lastTimelinePosition = nowPlaying.Position;
+                    _lastTimelinePlaying = nowPlaying.IsPlaying;
                     var timeline = new SystemMediaTransportControlsTimelineProperties
                     {
                         StartTime = TimeSpan.Zero,

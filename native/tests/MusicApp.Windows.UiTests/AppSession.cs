@@ -209,6 +209,74 @@ public sealed class AppSession : IDisposable
     private static string Sanitize(string label) =>
         string.Concat(label.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
 
+    /// <summary>Polls until the element is in the UI Automation tree, on screen or scrolled out of view.</summary>
+    public AutomationElement WaitForInTree(string automationId, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            if (Find(Window, automationId) is { } element) return element;
+            if (clock.Elapsed > timeout)
+            {
+                throw new TimeoutException($"'{automationId}' is not in the UI Automation tree after {timeout.TotalMilliseconds:0} ms.{Environment.NewLine}" +
+                    SaveDiagnostics($"tree-{automationId}"));
+            }
+            Thread.Sleep(PollInterval);
+        }
+    }
+
+    /// <summary>Another top-level window of the app (the mini player), or null if none with that title shows within the timeout.</summary>
+    public Window? WaitForTopLevelWindow(string title, TimeSpan timeout)
+    {
+        if (_app is null || _automation is null) return null;
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            try
+            {
+                var window = _app.GetAllTopLevelWindows(_automation).FirstOrDefault(w => w.Title == title && !IsOffscreen(w));
+                if (window is not null) return window;
+            }
+            catch (Exception)
+            {
+                // The window list changed while it was read: look again.
+            }
+            Thread.Sleep(100);
+        }
+        return null;
+    }
+
+    /// <summary>True once no visible top-level window has <paramref name="title"/>.</summary>
+    public bool WaitForTopLevelWindowGone(string title, TimeSpan timeout)
+    {
+        if (_app is null || _automation is null) return true;
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            try
+            {
+                if (!_app.GetAllTopLevelWindows(_automation).Any(w => w.Title == title && !IsOffscreen(w))) return true;
+            }
+            catch (Exception)
+            {
+            }
+            Thread.Sleep(100);
+        }
+        return false;
+    }
+
+    /// <summary>Waits for a line of the app's log containing <paramref name="text"/>, written after <paramref name="skipLines"/>.</summary>
+    public bool WaitForLog(string text, int skipLines, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            if (ReadAppLog().Skip(skipLines).Any(l => l.Contains(text, StringComparison.Ordinal))) return true;
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
     /// <summary>Selects a navigation pane entry the way a click would, without moving the mouse.</summary>
     public void Navigate(string navItemAutomationId)
     {

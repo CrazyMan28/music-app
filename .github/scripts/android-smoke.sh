@@ -23,7 +23,7 @@ center_of() {
 # alive() and the logcat check report that.
 dismiss_system_dialogs() {
   local screen xy
-  for _ in 1 2 3; do
+  for _ in $(seq 1 10); do
     screen=$(dump)
     printf '%s' "$screen" | grep -q "isn't responding" || return 0
     printf '%s' "$screen" | grep -q "MusicApp isn't responding" && return 0
