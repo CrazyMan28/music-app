@@ -8,7 +8,6 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
 {
     private sealed class FakeRunner : ISyncRunner
     {
-        private readonly SemaphoreSlim _ran = new(0);
         private int _runs;
         public bool IsConnected { get; set; } = true;
         public Queue<SyncOutcome> Outcomes { get; } = new();
@@ -21,14 +20,7 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
             Interlocked.Increment(ref _runs);
             SyncOutcome outcome;
             lock (Outcomes) outcome = Outcomes.Count > 0 ? Outcomes.Dequeue() : new SyncOutcome.Success(new SyncSummary());
-            _ran.Release();
             return outcome;
-        }
-
-        public async Task WaitForRunsAsync(int total)
-        {
-            while (Runs < total)
-                if (!await _ran.WaitAsync(TimeSpan.FromSeconds(10))) throw new TimeoutException($"expected {total} runs, saw {Runs}");
         }
     }
 
@@ -37,11 +29,30 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
     private bool _auto = true;
     private SyncCoordinator? _coordinator;
 
+    private readonly SemaphoreSlim _passed = new(0);
+    private int _passes;
+
     private SyncCoordinator Start()
     {
         _coordinator = new SyncCoordinator(_runner, () => _auto, _time);
+        _coordinator.PassCompleted += (_, _) =>
+        {
+            Interlocked.Increment(ref _passes);
+            _passed.Release();
+        };
         _coordinator.Start();
         return _coordinator;
+    }
+
+    /// <summary>
+    /// Waits until the coordinator has finished <paramref name="total"/> passes, including what it does
+    /// after one (arming the retry timer). Waiting on the runner alone races: the fake clock could be moved
+    /// on before the timer exists, and that timer would then never fire.
+    /// </summary>
+    private async Task WaitForPassesAsync(int total)
+    {
+        while (Volatile.Read(ref _passes) < total)
+            if (!await _passed.WaitAsync(TimeSpan.FromSeconds(10))) throw new TimeoutException($"expected {total} passes, saw {Volatile.Read(ref _passes)}");
     }
 
     public async ValueTask DisposeAsync()
@@ -62,11 +73,11 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
         Start();
         await AssertRunsStayAsync(0);
         _time.Advance(TimeSpan.FromSeconds(2));
-        await _runner.WaitForRunsAsync(1);
+        await WaitForPassesAsync(1);
         _time.Advance(TimeSpan.FromMinutes(4));
         await AssertRunsStayAsync(1);
         _time.Advance(TimeSpan.FromMinutes(1));
-        await _runner.WaitForRunsAsync(2);
+        await WaitForPassesAsync(2);
     }
 
     [Fact]
@@ -74,7 +85,7 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
     {
         Start();
         _time.Advance(TimeSpan.FromSeconds(2));
-        await _runner.WaitForRunsAsync(1);
+        await WaitForPassesAsync(1);
 
         _coordinator!.NotifyLocalChange();
         _time.Advance(TimeSpan.FromSeconds(1));
@@ -83,7 +94,7 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
         await AssertRunsStayAsync(1);
         _coordinator.NotifyLocalChange();
         _time.Advance(TimeSpan.FromSeconds(3));
-        await _runner.WaitForRunsAsync(2);
+        await WaitForPassesAsync(2);
         await AssertRunsStayAsync(2);
     }
 
@@ -98,11 +109,11 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
         await AssertRunsStayAsync(0);
 
         _coordinator.SyncNow();
-        await _runner.WaitForRunsAsync(1);
+        await WaitForPassesAsync(1);
 
         _auto = true;
         _coordinator.NotifyAutoSyncChanged();
-        await _runner.WaitForRunsAsync(2);
+        await WaitForPassesAsync(2);
     }
 
     [Fact]
@@ -123,21 +134,21 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
         _runner.Outcomes.Enqueue(new SyncOutcome.Failed("boom"));
         Start();
         _time.Advance(TimeSpan.FromSeconds(2));
-        await _runner.WaitForRunsAsync(1);
+        await WaitForPassesAsync(1);
 
         // Backing off: changes and the timer do not knock on a dead address.
         _coordinator!.NotifyLocalChange();
         _time.Advance(TimeSpan.FromSeconds(3));
         await AssertRunsStayAsync(1);
         _time.Advance(TimeSpan.FromSeconds(27));
-        await _runner.WaitForRunsAsync(2);
+        await WaitForPassesAsync(2);
         _time.Advance(TimeSpan.FromSeconds(59));
         await AssertRunsStayAsync(2);
         _coordinator.SyncNow();
-        await _runner.WaitForRunsAsync(3);
+        await WaitForPassesAsync(3);
         // The manual pass failed too, but its success would have reset; it starts over from 30 s... after 3 failures 2 min.
         _time.Advance(TimeSpan.FromMinutes(2));
-        await _runner.WaitForRunsAsync(4);
+        await WaitForPassesAsync(4);
     }
 
     [Fact]
@@ -175,7 +186,7 @@ public sealed class SyncCoordinatorTests : IAsyncDisposable
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         _coordinator.SyncNow(); // while the first is still running
         gate.SetResult();
-        await _runner.WaitForRunsAsync(2);
+        await WaitForPassesAsync(2);
         Assert.False(overlapped);
     }
 
