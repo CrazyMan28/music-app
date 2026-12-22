@@ -9,7 +9,8 @@ namespace MusicApp.Core.Sync;
 /// </summary>
 public sealed record SyncRecord(string Type, string Key, long ModifiedAt, string DeviceId, bool Deleted = false, JsonObject? FieldsOrNull = null, long Seq = 0)
 {
-    public JsonObject Fields { get; } = FieldsOrNull ?? [];
+    /// <summary>The record's data; empty for a tombstone. (Computed, so <c>with { FieldsOrNull = ... }</c> stays consistent.)</summary>
+    public JsonObject Fields => FieldsOrNull ?? [];
 
     public RecordVersion Version => new(ModifiedAt, DeviceId);
 
