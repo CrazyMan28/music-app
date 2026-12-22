@@ -17,6 +17,14 @@ public sealed record AppSettings
     /// <summary>On start, the last queue is loaded paused where it was.</summary>
     public bool ResumePlaybackOnStart { get; init; } = true;
 
+    /// <summary>Pause when headphones are unplugged, Bluetooth disconnects or the output in use goes away.</summary>
+    public bool PauseWhenHeadphonesUnplugged { get; init; }
+
+    /// <summary>Play on when the headphones come back within <see cref="ResumeWhenHeadphonesReconnectSeconds"/>, if unplugging paused it.</summary>
+    public bool ResumeWhenHeadphonesReconnect { get; init; }
+
+    public int ResumeWhenHeadphonesReconnectSeconds { get; init; }
+
     /// <summary>Id of the "Liked Songs" playlist (the old app kept it in Java preferences as <c>liked_playlist_id</c>).</summary>
     public long? LikedPlaylistId { get; init; }
 }
