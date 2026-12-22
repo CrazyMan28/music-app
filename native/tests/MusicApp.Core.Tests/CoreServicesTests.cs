@@ -100,6 +100,28 @@ public sealed class CoreServicesTests
     }
 
     [Fact]
+    public async Task Disposing_saves_the_final_position_before_closing_sync_and_Discord()
+    {
+        // The app gives shutdown 3 s: a slow sync or Discord must not cost the place in the song.
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+        Directory.CreateDirectory(paths.MusicDirectory);
+        TestAudio.WriteSilentWav(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.wav"));
+        var audio = new FakeAudioOutput();
+        var discord = new FakeDiscordPresence();
+        var core = await CoreServices.CreateAsync(paths, audio, new FakeMediaControls(), Offline(discord));
+        core.Player.PlayQueue(await core.Library.GetSongsAsync(), 0);
+        audio.Position = TimeSpan.FromSeconds(42);
+        var store = new global::MusicApp.Core.Playback.PlaybackSessionStore(paths.PlaybackSessionFile);
+        long? savedWhenDiscordClosed = null;
+        discord.Disposing = () => savedWhenDiscordClosed = store.Load()?.PositionMs;
+
+        await core.DisposeAsync();
+
+        Assert.Equal(42_000, savedWhenDiscordClosed);
+    }
+
+    [Fact]
     public async Task Disposing_releases_the_audio_output_and_Discord_and_can_run_twice()
     {
         using var temp = new TempDirectory();
