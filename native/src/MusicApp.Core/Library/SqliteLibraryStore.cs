@@ -28,7 +28,7 @@ public sealed record LibraryStoreOptions
 /// A database written by a newer app (user_version &gt; 3) is opened read-only.
 /// One connection, one operation at a time, so every member is thread-safe.
 /// </summary>
-public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
+public sealed partial class SqliteLibraryStore : ILibraryStore, IDisposable
 {
     private readonly SqliteConnection _db;
     private readonly SemaphoreSlim _gate = new(1, 1);

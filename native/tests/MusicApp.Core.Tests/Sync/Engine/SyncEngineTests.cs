@@ -101,11 +101,11 @@ public sealed class SyncEngineTests : IDisposable
         var addedAt = (await a.Store.GetSongsAsync())[0].AddedAt.ToUnixTimeMilliseconds();
         var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(audio));
         Assert.Equal(
-            $$"""{"title":"Title","artist":"Artist","thumbnailUrl":"https://i.ytimg.com/bbbbbbbbbbb","durationMs":5000,"addedAt":{{addedAt}},"audio":{"ext":"m4a","bytes":1234,"sha256":"{{sha}}"}}""",
+            $$$"""{"title":"Title","artist":"Artist","thumbnailUrl":"https://i.ytimg.com/bbbbbbbbbbb","durationMs":5000,"addedAt":{{{addedAt}}},"audio":{"ext":"m4a","bytes":1234,"sha256":"{{{sha}}}"}}""",
             SyncJson.Print(record.Fields));
         Assert.Equal(addedAt, record.ModifiedAt); // a never-synced row is stamped with its own creation time
         // What is remembered locally is the fingerprint of the row without the hash, as the Kotlin engine stores it.
-        var local = $$"""{"title":"Title","artist":"Artist","thumbnailUrl":"https://i.ytimg.com/bbbbbbbbbbb","durationMs":5000,"addedAt":{{addedAt}},"audio":{"ext":"m4a","bytes":1234}}""";
+        var local = $$$"""{"title":"Title","artist":"Artist","thumbnailUrl":"https://i.ytimg.com/bbbbbbbbbbb","durationMs":5000,"addedAt":{{{addedAt}}},"audio":{"ext":"m4a","bytes":1234}}""";
         Assert.Equal($"song|bbbbbbbbbbb|0|1|{SyncJson.Fingerprint(SyncJson.ParseObject(local))}",
             Assert.Single(a.Rows("SELECT recordType, recordKey, dirty, applied, fingerprint FROM sync_state WHERE recordType = 'song'")));
     }
