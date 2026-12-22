@@ -17,7 +17,20 @@ public static class Crossfade
 {
     public const int MaxSeconds = 12;
 
-    public static TimeSpan Length(int seconds) => TimeSpan.Zero;
+    /// <summary>The setting as a length, clamped to 0..<see cref="MaxSeconds"/>.</summary>
+    public static TimeSpan Length(int seconds) => TimeSpan.FromSeconds(Math.Clamp(seconds, 0, MaxSeconds));
 
-    public static (double Outgoing, double Incoming) Gains(TimeSpan remaining, TimeSpan length) => (0, 0);
+    /// <summary>
+    /// Equal-power gains while the outgoing song has <paramref name="remaining"/> left of a
+    /// <paramref name="length"/>-long overlap: (1, 0) before it, (0, 1) at its end, and
+    /// outgoing² + incoming² = 1 throughout, so the loudness holds steady.
+    /// </summary>
+    public static (double Outgoing, double Incoming) Gains(TimeSpan remaining, TimeSpan length)
+    {
+        if (length <= TimeSpan.Zero || remaining >= length) return (1, 0);
+        if (remaining <= TimeSpan.Zero) return (0, 1);
+        var progress = 1 - remaining / length; // 0 → 1 through the overlap
+        var angle = progress * Math.PI / 2;
+        return (Math.Cos(angle), Math.Sin(angle));
+    }
 }

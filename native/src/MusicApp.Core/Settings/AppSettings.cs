@@ -26,7 +26,7 @@ public sealed record AppSettings
     public int ResumeWhenHeadphonesReconnectSeconds { get; init; } = 30;
 
     /// <summary>Seconds the end of a song overlaps the next (0 = off, at most 12). Needs an output that can play two files at once.</summary>
-    public int CrossfadeSeconds { get; init; } = 1;
+    public int CrossfadeSeconds { get; init; }
 
     /// <summary>Id of the "Liked Songs" playlist (the old app kept it in Java preferences as <c>liked_playlist_id</c>).</summary>
     public long? LikedPlaylistId { get; init; }

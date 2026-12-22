@@ -60,6 +60,7 @@ public sealed class PlaybackController : IPlaybackController
     private double _songGain = 1;
     private double _fadeGain = 1;
     private bool _stopAfterCurrent;
+    private int _crossfade;
 
     /// <param name="random">Shuffle order source; tests pass a seeded one.</param>
     /// <param name="time">The clock for saving the volume (tests pass a fake one).</param>
@@ -78,6 +79,8 @@ public sealed class PlaybackController : IPlaybackController
         _normalize = saved.NormalizeVolume;
         _loudness = loudness;
         _audio.Volume = _volume;
+        _crossfade = saved.CrossfadeSeconds;
+        if (_audio is ICrossfadeAudioOutput crossfading) crossfading.Crossfade = Playback.Crossfade.Length(_crossfade);
         _settings.Changed += OnSettingsChanged;
 
         _audio.Ended += OnEnded;
@@ -226,7 +229,13 @@ public sealed class PlaybackController : IPlaybackController
     {
         lock (_gate)
         {
-            if (_disposed || settings.NormalizeVolume == _normalize) return;
+            if (_disposed) return;
+            if (settings.CrossfadeSeconds != _crossfade)
+            {
+                _crossfade = settings.CrossfadeSeconds;
+                if (_audio is ICrossfadeAudioOutput crossfading) crossfading.Crossfade = Playback.Crossfade.Length(_crossfade);
+            }
+            if (settings.NormalizeVolume == _normalize) return;
             _normalize = settings.NormalizeVolume;
             _songGain = _index < 0 ? 1 : GainFor(_queue[_index].Song.LocalPath);
             ApplyVolume();
