@@ -101,4 +101,27 @@ public sealed class ModelReleaseTests : IDisposable
     {
         public void Dispose() => action();
     }
+
+    [Fact]
+    public async Task Disposing_an_idle_engine_frees_its_model_before_returning_even_when_the_thread_pool_is_busy()
+    {
+        // The flaky CoreServices test: Dispose handed the unload to a pool thread and waited only half a second for
+        // it, so on a busy machine (a parallel test run) it returned with the model still loaded.
+        var engine = new OnDeviceAiEngine(_backend);
+        await engine.GenerateAsync(_qwen, "s", "a");
+        using var release = new ManualResetEventSlim();
+        var busy = Enumerable.Range(0, Environment.ProcessorCount * 8)
+            .Select(_ => Task.Factory.StartNew(() => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default))
+            .ToList();
+        try
+        {
+            engine.Dispose();
+            Assert.Equal(1, _backend.Closed);
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(busy);
+        }
+    }
 }
