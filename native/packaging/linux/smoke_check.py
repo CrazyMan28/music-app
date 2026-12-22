@@ -211,6 +211,11 @@ def main():
     log("Settings lists AI and models")
     wait_for("the AI and models row", lambda: find_named(app, AI_ROW), 10)
 
+    if not find_named(app, "Phone sync"):
+        dump(app)
+        raise SystemExit("smoke: FAIL the sidebar has no Phone sync")
+    log("the sidebar has Phone sync")
+
     log("Ctrl+Shift+A opens Ask AI: without a key it says how to set the AI up")
     keys("ctrl+shift+a")
     try:

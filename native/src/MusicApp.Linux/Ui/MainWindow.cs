@@ -6,7 +6,7 @@ using MusicApp.Linux.Pages;
 namespace MusicApp.Linux.Ui;
 
 /// <summary>
-/// The main window: a sidebar (Library, Search, Ask AI, Playlists, Settings) next to the selected page, and the
+/// The main window: a sidebar (Library, Search, Ask AI, Playlists, Phone sync, Settings) next to the selected page, and the
 /// player bar along the bottom. Every page is built once and kept, so switching is instant.
 /// </summary>
 public sealed class MainWindow
@@ -17,6 +17,7 @@ public sealed class MainWindow
         ("search", "Search", "system-search-symbolic"),
         ("ask", "Ask AI", "chat-message-new-symbolic"),
         ("playlists", "Playlists", "view-list-symbolic"),
+        ("sync", "Phone sync", "phone-symbolic"),
         ("settings", "Settings", "emblem-system-symbolic"),
     ];
 
@@ -90,6 +91,7 @@ public sealed class MainWindow
         _pages.AddNamed(_search.Widget, "search");
         _pages.AddNamed(new PlaylistsPage(ui).Widget, "playlists");
         _pages.AddNamed(new AskAiPage(ui).Widget, "ask");
+        _pages.AddNamed(new SyncPage(ui).Widget, "sync");
         _pages.AddNamed(new SettingsPage(ui, _paths, desktop).Widget, "settings");
         // Not in the sidebar: opened from Settings and from Ask AI when the AI isn't set up.
         _pages.AddNamed(new AiSettingsPage(ui).Widget, "ai-settings");
