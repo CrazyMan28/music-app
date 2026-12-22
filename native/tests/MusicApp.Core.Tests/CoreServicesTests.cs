@@ -1,0 +1,78 @@
+using MusicApp.Core.Presence;
+using MusicApp.Core.Tests.Fakes;
+
+namespace MusicApp.Core.Tests;
+
+public sealed class CoreServicesTests
+{
+    private static CoreServicesOptions Offline(FakeDiscordPresence discord) => new()
+    {
+        Discord = discord,
+        YouTube = new FakeYouTubeClient(),
+        LegacyLikedPlaylistId = () => null,
+    };
+
+    [Fact]
+    public async Task Creates_a_working_library_in_the_data_folder()
+    {
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+
+        await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(), Offline(new FakeDiscordPresence()));
+
+        Assert.True(File.Exists(paths.DatabaseFile));
+        Assert.Equal(0, core.StartupReport.SongCount);
+        Assert.Empty(await core.Library.GetSongsAsync());
+        Assert.Same(paths, core.Paths);
+    }
+
+    [Fact]
+    public async Task Songs_left_in_the_music_folder_are_recovered_at_startup()
+    {
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+        Directory.CreateDirectory(paths.MusicDirectory);
+        await File.WriteAllBytesAsync(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.m4a"), [0, 1, 2, 3]);
+
+        await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(), Offline(new FakeDiscordPresence()));
+
+        Assert.Equal(1, core.StartupReport.RecoveredSongs);
+        Assert.Equal("dQw4w9WgXcQ", Assert.Single(await core.Library.GetSongsAsync()).SourceVideoId);
+    }
+
+    [Fact]
+    public async Task Playing_a_song_is_shared_on_Discord_only_when_the_setting_is_on()
+    {
+        using var temp = new TempDirectory();
+        var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
+        Directory.CreateDirectory(paths.MusicDirectory);
+        await File.WriteAllBytesAsync(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.m4a"), [0]);
+        var discord = new FakeDiscordPresence();
+
+        await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(), Offline(discord));
+        var songs = await core.Library.GetSongsAsync();
+
+        core.Player.PlayQueue(songs, 0);
+        await core.WhenPresenceIdleAsync();
+        Assert.Empty(discord.Shown);
+
+        core.Settings.Update(s => s with { ShareOnDiscord = true });
+        await core.WhenPresenceIdleAsync();
+        Assert.Equal("dQw4w9WgXcQ", discord.Shown[^1].Title);
+    }
+
+    [Fact]
+    public async Task Disposing_releases_the_audio_output_and_Discord_and_can_run_twice()
+    {
+        using var temp = new TempDirectory();
+        var audio = new FakeAudioOutput();
+        var discord = new FakeDiscordPresence();
+        var core = await CoreServices.CreateAsync(new global::MusicApp.Core.Platform.AppPaths(temp.Path), audio, new FakeMediaControls(), Offline(discord));
+
+        await core.DisposeAsync();
+        await core.DisposeAsync();
+
+        Assert.True(audio.Disposed);
+        Assert.Contains("dispose", discord.Log);
+    }
+}
