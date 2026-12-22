@@ -43,7 +43,7 @@ public sealed class GstCrossfadeTests : IDisposable
         output.Crossfade = TimeSpan.FromSeconds(1);
         string a = Tone("a.wav", 3), b = Tone("b.wav", 3);
         var started = DateTime.UtcNow;
-        var ended = new TaskCompletionSource<(long Source, TimeSpan At)>();
+        var ended = new TaskCompletionSource<(long Source, TimeSpan At)>(TaskCreationOptions.RunContinuationsAsynchronously);
         long second = -1;
         output.Ended += (_, e) =>
         {
@@ -74,7 +74,7 @@ public sealed class GstCrossfadeTests : IDisposable
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         output.Crossfade = TimeSpan.FromSeconds(1.5);
         string a = Tone("a.wav", 3.5), b = Tone("b.wav", 3);
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) => { output.Open(b); output.Play(); ended.TrySetResult(); };
         output.Open(a);
         output.Preload(b);
@@ -94,7 +94,7 @@ public sealed class GstCrossfadeTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         output.Crossfade = TimeSpan.FromSeconds(2);
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) => ended.TrySetResult();
         string a = Tone("a.wav", 0.8), b = Tone("b.wav", 1);
         output.Open(a);
@@ -111,7 +111,7 @@ public sealed class GstCrossfadeTests : IDisposable
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         output.Crossfade = TimeSpan.FromSeconds(1.5);
         string a = Tone("a.wav", 3.5), b = Tone("b.wav", 4);
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) => { output.Open(b); output.Play(); ended.TrySetResult(); };
         output.Open(a);
         output.Preload(b);

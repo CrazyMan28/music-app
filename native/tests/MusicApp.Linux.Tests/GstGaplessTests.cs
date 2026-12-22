@@ -38,16 +38,16 @@ public sealed class GstGaplessTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         string a = Tone("a.wav", 0.5), b = Tone("b.wav", 1.2);
-        var firstEnded = new TaskCompletionSource<long>();
-        var secondEnded = new TaskCompletionSource<long>();
+        var firstEnded = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEnded = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
         long second = -1;
         output.Ended += (_, e) =>
         {
             if (!firstEnded.Task.IsCompleted)
             {
-                firstEnded.TrySetResult(e.Source);
                 second = output.Open(b); // what the controller does on Ended
                 output.Play();
+                firstEnded.TrySetResult(e.Source);
             }
             else if (e.Source == second) secondEnded.TrySetResult(e.Source);
         };
@@ -66,7 +66,7 @@ public sealed class GstGaplessTests : IDisposable
     public async Task Dropping_the_preload_ends_normally()
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) => ended.TrySetResult();
         output.Open(Tone("a.wav", 0.4));
         output.Preload(Tone("b.wav", 0.4));
@@ -82,7 +82,7 @@ public sealed class GstGaplessTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         string a = Tone("a.wav", 0.4), b = Tone("b.wav", 3), c = Tone("c.wav", 2);
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) => ended.TrySetResult();
         output.Open(a);
         output.Preload(b);
@@ -101,7 +101,7 @@ public sealed class GstGaplessTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         var a = Tone("a.wav", 0.6);
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) =>
         {
             // Repeat One: the controller rewinds and plays the same source.
@@ -123,7 +123,7 @@ public sealed class GstGaplessTests : IDisposable
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
         string a = Tone("a.wav", 0.4), b = Tone("b.wav", 2);
-        var ended = new TaskCompletionSource();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         output.Ended += (_, _) =>
         {
             // The sleep timer's "end of song": pause, then load the next song paused.
