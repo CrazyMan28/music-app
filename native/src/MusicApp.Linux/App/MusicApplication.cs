@@ -1,0 +1,103 @@
+using MusicApp.Core;
+using MusicApp.Core.Platform;
+using MusicApp.Core.Settings;
+using MusicApp.Linux.Platform;
+using MusicApp.Linux.Ui;
+
+namespace MusicApp.Linux.App;
+
+/// <summary>
+/// The GTK application. Its id makes it single-instance: starting MusicApp again just brings the
+/// existing window to the front. The window appears at once; the library opens in the background.
+/// </summary>
+public sealed class MusicApplication
+{
+    private readonly StartupOptions _options;
+    private readonly AppPaths _paths;
+    private readonly Adw.Application _app;
+    private MainWindow? _window;
+    private CoreServices? _core;
+    private GstAudioOutput? _audio;
+    private MprisMediaControls? _mpris;
+
+    public MusicApplication(StartupOptions options, AppPaths paths)
+    {
+        _options = options;
+        _paths = paths;
+        _app = Adw.Application.New(Program.AppId, Gio.ApplicationFlags.DefaultFlags);
+        _app.OnStartup += (_, _) => OnStartup();
+        _app.OnActivate += (_, _) => OnActivate();
+        _app.OnShutdown += (_, _) => OnShutdown();
+    }
+
+    public int Run(string[] gtkArgs) => _app.RunWithSynchronizationContext(gtkArgs);
+
+    private void OnStartup()
+    {
+        Gtk.Window.SetDefaultIconName(Program.AppId);
+        Styles.Load();
+        AddAction("quit", () => _app.Quit(), "<Control>q");
+    }
+
+    private void AddAction(string name, Action activate, params string[] accels)
+    {
+        var action = Gio.SimpleAction.New(name, null);
+        action.OnActivate += (_, _) => activate();
+        _app.AddAction(action);
+        if (accels.Length > 0) _app.SetAccelsForAction($"app.{name}", accels);
+    }
+
+    private void OnActivate()
+    {
+        if (_window is not null)
+        {
+            _window.Present();
+            return;
+        }
+        _window = new MainWindow(_app, _paths);
+        _window.Present();
+        UiThread.Run(OpenLibraryAsync, e => _window.ShowStartupError(e, AppLog.FilePath));
+    }
+
+    private async Task OpenLibraryAsync()
+    {
+        var started = DateTime.UtcNow;
+        _audio = new GstAudioOutput();
+        _mpris = new MprisMediaControls();
+        _ = _mpris.Ready.ContinueWith(t => AppLog.Warn("Media keys (MPRIS) are not available", t.Exception), TaskContinuationOptions.OnlyOnFaulted);
+        _mpris.RaiseRequested += (_, _) => UiThread.Post(() => _window?.Present());
+        _mpris.QuitRequested += (_, _) => UiThread.Post(() => _app.Quit());
+
+        var (paths, audio, mpris) = (_paths, _audio, _mpris);
+        _core = _options.Demo
+            ? Demo.DemoCore.Create(paths, audio, mpris)
+            : await Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris));
+        AppLog.Info($"Library open in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms: {_core.StartupReport}");
+
+        ApplyTheme(_core.Settings.Current);
+        _core.Settings.Changed += (_, s) => UiThread.Post(() => ApplyTheme(s));
+        _window!.Attach(_core);
+    }
+
+    private static void ApplyTheme(AppSettings settings) =>
+        Adw.StyleManager.GetDefault().SetColorScheme(ThemeMap.ToColorScheme(settings.Theme));
+
+    private void OnShutdown()
+    {
+        AppLog.Info("Shutting down");
+        try
+        {
+            if (_core is not null)
+            {
+                if (_options.Demo) Demo.DemoCore.Dispose(_core);
+                else _core.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+            }
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("Error while closing the library", e);
+        }
+        _mpris?.Dispose();
+        _audio?.Dispose();
+    }
+}
