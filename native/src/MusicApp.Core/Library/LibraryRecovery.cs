@@ -55,6 +55,9 @@ internal static partial class LibraryRecovery
         foreach (var (id, file) in orphans)
         {
             ct.ThrowIfCancellationRequested();
+            // The old app left empty and half-written files behind from failed or cancelled downloads
+            // (DesktopDownloadRepository never deleted them): only a file that plays comes back.
+            if (Playable(file, tags) is not { } t) continue;
             Song song;
             if (known.TryGetValue(id, out var k))
             {
@@ -64,8 +67,7 @@ internal static partial class LibraryRecovery
             }
             else
             {
-                var t = tags.Read(file);
-                song = await store.AddSongAtAsync(new NewSong(t?.Title ?? id, t?.Artist ?? "", id, file, t?.DurationMs ?? 0, null),
+                song = await store.AddSongAtAsync(new NewSong(t.Title ?? id, t.Artist ?? "", id, file, t.DurationMs, null),
                     new DateTimeOffset(File.GetLastWriteTimeUtc(file)), ct).ConfigureAwait(false);
             }
             recovered++;
@@ -79,6 +81,20 @@ internal static partial class LibraryRecovery
                 await store.AddToPlaylistAsync(playlistId, e.SongId, ct).ConfigureAwait(false);
         }
         return recovered;
+    }
+
+    /// <summary>The file's tags when it is a non-empty audio file with a duration, else null.</summary>
+    private static AudioTags? Playable(string file, IAudioTagReader tags)
+    {
+        try
+        {
+            if (new FileInfo(file).Length == 0) return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        return tags.Read(file) is { DurationMs: > 0 } t ? t : null;
     }
 
     /// <summary>What the newest donor database that has each id says about it.</summary>

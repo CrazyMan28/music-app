@@ -18,10 +18,12 @@ public sealed class LibraryBootstrapTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
+    /// <summary>Every file is playable audio of one second without tags, unless told otherwise.</summary>
     private sealed class FakeTags : IAudioTagReader
     {
-        public Dictionary<string, AudioTags> ByName { get; } = new();
-        public AudioTags? Read(string file) => ByName.GetValueOrDefault(Path.GetFileName(file));
+        public Dictionary<string, AudioTags?> ByName { get; } = new();
+        public AudioTags? Read(string file) =>
+            ByName.TryGetValue(Path.GetFileName(file), out var tags) ? tags : new AudioTags(null, null, 1000);
     }
 
     private LibraryBootstrapOptions Options(ILikedPlaylistPreference? liked = null) =>
@@ -228,7 +230,7 @@ public sealed class LibraryBootstrapTests : IDisposable
             Assert.Equal(("Tagged", "Tag Artist", 181000L), (a.Title, a.Artist, a.DurationMs));
             Assert.Equal(new DateTimeOffset(mtime), a.AddedAt);
             var b = (await store.FindByVideoIdAsync("local-0123456789abcdef0123456789"))!;
-            Assert.Equal(("local-0123456789abcdef0123456789", "", 0L), (b.Title, b.Artist, b.DurationMs));
+            Assert.Equal(("local-0123456789abcdef0123456789", "", 1000L), (b.Title, b.Artist, b.DurationMs));
         }
     }
 
@@ -250,6 +252,49 @@ public sealed class LibraryBootstrapTests : IDisposable
             Assert.Equal(0, report.SongCount);
         }
         Assert.Equal(before, Directory.GetFileSystemEntries(_paths.MusicDirectory).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task Empty_or_unplayable_files_are_never_recovered_even_when_a_backup_knows_them()
+    {
+        Directory.CreateDirectory(_paths.BackupsDirectory);
+        CreateFixture(Path.Combine(_paths.BackupsDirectory, "music-app-20261201-000000000.db"), 3, c =>
+        {
+            InsertSong(c, 1, "aaaaaaaaaaa", "Empty");
+            InsertSong(c, 2, "bbbbbbbbbbb", "Unreadable");
+            InsertSong(c, 3, "ccccccccccc", "No duration");
+            InsertSong(c, 4, "ddddddddddd", "Good");
+        });
+        CreateFixture(_paths.DatabaseFile, 3); // the library came back empty
+        MusicFile("aaaaaaaaaaa.m4a", content: ""); // a download that never got any bytes
+        MusicFile("bbbbbbbbbbb.m4a");
+        MusicFile("ccccccccccc.m4a");
+        MusicFile("eeeeeeeeeee.m4a", content: "");
+        MusicFile("ddddddddddd.m4a");
+        _tags.ByName["bbbbbbbbbbb.m4a"] = null; // a cancelled download TagLib cannot parse
+        _tags.ByName["ccccccccccc.m4a"] = new AudioTags("Half", "Way", 0);
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(1, report.RecoveredSongs);
+            Assert.Equal(["ddddddddddd"], (await store.GetSongsAsync()).Select(s => s.SourceVideoId));
+        }
+    }
+
+    [Fact]
+    public async Task A_stray_empty_file_next_to_an_existing_library_is_not_recovered()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => InsertSong(c, 1, "keptkeptkep", "Kept", localUri: "file:/elsewhere/keptkeptkep.m4a"));
+        MusicFile("abcdefghijk.m4a", content: "");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Equal(0, report.RecoveredSongs);
+            Assert.Equal(1, report.SongCount);
+        }
     }
 
     [Fact]
@@ -441,7 +486,7 @@ public sealed class LibraryBootstrapTests : IDisposable
     public void The_taglib_reader_reads_title_artist_and_duration_and_never_throws()
     {
         var wav = _dir.File("abcdefghijk.wav");
-        WriteSilentWav(wav, seconds: 2);
+        TestAudio.WriteSilentWav(wav, seconds: 2);
         using (var f = TagLib.File.Create(wav))
         {
             f.Tag.Title = "Wave";
@@ -456,15 +501,5 @@ public sealed class LibraryBootstrapTests : IDisposable
         Assert.Equal(new AudioTags("Wave", "Waver", 2000), reader.Read(wav));
         Assert.Null(reader.Read(junk));
         Assert.Null(reader.Read(_dir.File("missing.mp3")));
-    }
-
-    private static void WriteSilentWav(string file, int seconds)
-    {
-        const int rate = 8000;
-        var data = rate * seconds;
-        using var w = new BinaryWriter(File.Create(file));
-        w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
-        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate); w.Write((short)1); w.Write((short)8);
-        w.Write("data"u8); w.Write(data); w.Write(new byte[data]);
     }
 }

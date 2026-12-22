@@ -1,5 +1,6 @@
 using MusicApp.Core.Presence;
 using MusicApp.Core.Tests.Fakes;
+using MusicApp.Core.Tests.Support;
 
 namespace MusicApp.Core.Tests;
 
@@ -44,7 +45,7 @@ public sealed class CoreServicesTests
         using var temp = new TempDirectory();
         var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
         Directory.CreateDirectory(paths.MusicDirectory);
-        await File.WriteAllBytesAsync(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.m4a"), [0, 1, 2, 3]);
+        TestAudio.WriteSilentWav(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.wav"));
 
         await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(), Offline(new FakeDiscordPresence()));
 
@@ -58,7 +59,7 @@ public sealed class CoreServicesTests
         using var temp = new TempDirectory();
         var paths = new global::MusicApp.Core.Platform.AppPaths(temp.Path);
         Directory.CreateDirectory(paths.MusicDirectory);
-        await File.WriteAllBytesAsync(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.m4a"), [0]);
+        TestAudio.WriteSilentWav(Path.Combine(paths.MusicDirectory, "dQw4w9WgXcQ.wav"));
         var discord = new FakeDiscordPresence();
 
         await using var core = await CoreServices.CreateAsync(paths, new FakeAudioOutput(), new FakeMediaControls(), Offline(discord));
