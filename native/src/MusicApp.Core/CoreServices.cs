@@ -22,6 +22,10 @@ public sealed class CoreServices : IAsyncDisposable
     public required IPlaybackController Player { get; init; }
     public required IDiscordPresence Discord { get; init; }
 
+    public SleepTimer SleepTimer { get; init; } = null!;
+    public PlayerShortcuts Shortcuts { get; init; } = null!;
+    public HeadphoneAutoPause? HeadphoneGuard { get; init; }
+
     /// <summary>What happened to the library at startup (backup made, songs recovered), for a one-time notice.</summary>
     public required LibraryStartupReport StartupReport { get; init; }
 
@@ -108,6 +112,8 @@ public sealed record CoreServicesOptions
     public IDiscordPresence? Discord { get; init; }
     public IYouTubeClient? YouTube { get; init; }
     public ISecretStore? Secrets { get; init; }
+    /// <summary>The OS audio devices, for "pause when headphones are unplugged"; null when the app has none.</summary>
+    public IAudioDeviceMonitor? AudioDevices { get; init; }
     /// <summary>Reads the old app's "Liked Songs" playlist id; defaults to its Java preferences.</summary>
     public Func<long?>? LegacyLikedPlaylistId { get; init; }
 }
