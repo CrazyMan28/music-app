@@ -1,0 +1,47 @@
+using MusicApp.Core.Playback;
+
+namespace MusicApp.Core.Tests.Fakes;
+
+/// <summary>An audio engine that plays nothing and records what it was told.</summary>
+public sealed class FakeAudioOutput : IAudioOutput
+{
+    private readonly Lock _gate = new();
+    private readonly List<string> _calls = [];
+
+    public event EventHandler? Ended;
+    public event EventHandler<string>? Failed;
+
+    public string? OpenFile { get; private set; }
+    public bool Playing { get; private set; }
+    public TimeSpan Position { get; set; }
+    public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(3);
+    public double Volume { get; set; } = 1.0;
+    public bool Disposed { get; private set; }
+    /// <summary>Files whose Open throws, like a missing file.</summary>
+    public HashSet<string> Broken { get; } = [];
+
+    public IReadOnlyList<string> Calls { get { lock (_gate) return _calls.ToList(); } }
+    public IReadOnlyList<string> Opened { get { lock (_gate) return _calls.Where(c => c.StartsWith("open:")).Select(c => c[5..]).ToList(); } }
+    public void ClearCalls() { lock (_gate) _calls.Clear(); }
+
+    private void Record(string call) { lock (_gate) _calls.Add(call); }
+
+    public void Open(string filePath)
+    {
+        Record("open:" + filePath);
+        if (Broken.Contains(filePath)) throw new FileNotFoundException("Downloaded audio file is missing.", filePath);
+        OpenFile = filePath;
+        Position = TimeSpan.Zero;
+        Playing = false;
+    }
+
+    public void Play() { Record("play"); Playing = true; }
+    public void Pause() { Record("pause"); Playing = false; }
+    public void Seek(TimeSpan position) { Record("seek:" + position.TotalSeconds); Position = position; }
+
+    public void RaiseEnded() { Playing = false; Ended?.Invoke(this, EventArgs.Empty); }
+    public void RaiseFailed(string message) { Playing = false; Failed?.Invoke(this, message); }
+    public bool HasListeners => Ended is not null || Failed is not null;
+
+    public void Dispose() => Disposed = true;
+}
