@@ -46,7 +46,8 @@ public sealed class CloudAiClientTests
             ["temperature"] = 0.3,
             ["response_format"] = new JsonObject { ["type"] = "json_object" },
         };
-        Assert.Equal(expected.ToJsonString(), request.Body);
+        Assert.Equal(expected.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), request.Body);
+        Assert.Contains("""\"title\": your best-guess""", request.Body, StringComparison.Ordinal); // quotes as \", not \u0022
     }
 
     [Fact]
