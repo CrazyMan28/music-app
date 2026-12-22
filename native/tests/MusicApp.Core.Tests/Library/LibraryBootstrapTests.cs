@@ -336,6 +336,74 @@ public sealed class LibraryBootstrapTests : IDisposable
     }
 
     [Fact]
+    public async Task A_backup_that_cannot_be_written_is_reported_and_the_library_still_opens()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => InsertSong(c, 1, "vid0000001", "Song"));
+        await File.WriteAllTextAsync(_paths.BackupsDirectory, "a file where the backups folder should be");
+
+        var (store, report) = await Boot();
+        using (store)
+        {
+            Assert.Null(report.BackupFile);
+            Assert.Contains("backup", report.Problem, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, report.SongCount);
+        }
+    }
+
+    [Fact]
+    public async Task A_backup_that_fails_half_way_leaves_no_partial_file()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3, c => InsertSong(c, 1, "vid0000001", "Song"));
+
+        var (store, report) = await LibraryBootstrap.OpenAsync(_paths, Options() with { AfterBackupWritten = _ => throw new IOException("disk full") });
+        using (store)
+        {
+            Assert.Null(report.BackupFile);
+            Assert.Contains("disk full", report.Problem, StringComparison.Ordinal);
+            Assert.Equal(1, report.SongCount);
+        }
+        Assert.Empty(Backups());
+    }
+
+    [Fact]
+    public async Task A_database_busy_in_another_process_is_waited_for_and_backed_up_consistently()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        CreateFixture(_paths.DatabaseFile, 3);
+        var holder = Open(_paths.DatabaseFile);
+        Exec(holder, "PRAGMA journal_mode = WAL");
+        Exec(holder, "PRAGMA locking_mode = EXCLUSIVE");
+        InsertSong(holder, 1, "vid0000001", "Written while busy");
+        var release = Task.Run(async () => { await Task.Delay(400); holder.Dispose(); });
+
+        var (store, report) = await Boot();
+        await release;
+        using (store)
+        {
+            Assert.NotNull(report.BackupFile);
+            using var backup = Open(report.BackupFile!, SqliteOpenMode.ReadOnly);
+            Assert.Equal("delete", Scalar<string>(backup, "PRAGMA journal_mode"));
+            Assert.Equal("Written while busy", Scalar<string>(backup, "SELECT title FROM songs"));
+        }
+    }
+
+    [Fact]
+    public async Task A_damaged_database_is_backed_up_raw_together_with_its_wal()
+    {
+        Directory.CreateDirectory(_paths.DataDirectory);
+        await File.WriteAllTextAsync(_paths.DatabaseFile, "this is not a database, just some bytes that are long enough to look like a header....");
+        await File.WriteAllTextAsync(_paths.DatabaseFile + "-wal", "wal bytes");
+
+        var (store, report) = await Boot();
+        store.Dispose();
+
+        Assert.StartsWith("this is not a database", await File.ReadAllTextAsync(report.BackupFile!), StringComparison.Ordinal);
+        Assert.Equal("wal bytes", await File.ReadAllTextAsync(report.BackupFile + "-wal"));
+    }
+
+    [Fact]
     public void The_taglib_reader_reads_title_artist_and_duration_and_never_throws()
     {
         var wav = _dir.File("abcdefghijk.wav");

@@ -17,6 +17,9 @@ public sealed record LibraryBootstrapOptions
 
     /// <summary>How many backups to keep (the newest one that still has songs is kept as well).</summary>
     public int BackupsToKeep { get; init; } = 5;
+
+    /// <summary>Test hook: runs on the finished backup file before it is accepted.</summary>
+    internal Action<string>? AfterBackupWritten { get; init; }
 }
 
 /// <summary>
@@ -39,10 +42,11 @@ public static class LibraryBootstrap
         CreateOwnerOnlyDirectory(paths.DataDirectory);
 
         string? backup = null;
+        string? backupProblem = null;
         if (File.Exists(paths.DatabaseFile))
         {
-            backup = BackUp(paths, stamp);
-            Prune(paths.BackupsDirectory, Math.Max(1, options.BackupsToKeep));
+            (backup, backupProblem) = BackUp(paths, stamp, options.AfterBackupWritten);
+            if (backup != null) Prune(paths.BackupsDirectory, Math.Max(1, options.BackupsToKeep));
         }
 
         var storeOptions = new LibraryStoreOptions { LikedPlaylist = options.LikedPlaylist, Clock = options.Clock };
@@ -63,6 +67,7 @@ public static class LibraryBootstrap
         try
         {
             problem ??= store.Problem;
+            if (backupProblem != null) problem = problem == null ? backupProblem : $"{problem} {backupProblem}";
             var recovered = store.IsReadOnly
                 ? 0
                 : await LibraryRecovery.RecoverAsync(store, paths, options.Tags ?? new TagLibAudioTagReader(), ct).ConfigureAwait(false);
@@ -76,27 +81,75 @@ public static class LibraryBootstrap
         }
     }
 
-    /// <summary>A consistent copy (SQLite backup API, so changes still in the WAL are included) as a self-contained file.</summary>
-    private static string BackUp(AppPaths paths, string stamp)
+    /// <summary>
+    /// A consistent copy (SQLite backup API, so changes still in the WAL are included) as a
+    /// self-contained file; a damaged file is copied raw, with its WAL. Best effort: a backup that
+    /// cannot be made (full disk, no permission) leaves no partial file and is reported, but never
+    /// stops the library from opening.
+    /// </summary>
+    private static (string? File, string? Problem) BackUp(AppPaths paths, string stamp, Action<string>? afterWritten)
     {
-        Directory.CreateDirectory(paths.BackupsDirectory);
-        var dest = Path.Combine(paths.BackupsDirectory, $"{BackupPrefix}{stamp}.db");
-        for (var n = 2; File.Exists(dest); n++) dest = Path.Combine(paths.BackupsDirectory, $"{BackupPrefix}{stamp}-{n}.db");
+        string? dest = null;
         try
         {
-            using var src = Connect(paths.DatabaseFile, SqliteOpenMode.ReadOnly);
-            using var dst = Connect(dest, SqliteOpenMode.ReadWriteCreate);
-            src.BackupDatabase(dst);
-            using var cmd = dst.CreateCommand();
-            cmd.CommandText = "PRAGMA journal_mode = DELETE";
-            cmd.ExecuteNonQuery();
+            Directory.CreateDirectory(paths.BackupsDirectory);
+            dest = Path.Combine(paths.BackupsDirectory, $"{BackupPrefix}{stamp}.db");
+            for (var n = 2; File.Exists(dest); n++) dest = Path.Combine(paths.BackupsDirectory, $"{BackupPrefix}{stamp}-{n}.db");
+            try
+            {
+                CopyWithBackupApi(paths.DatabaseFile, dest);
+            }
+            catch (SqliteException e) when (e.SqliteErrorCode is SqliteCorrupt or SqliteNotADatabase)
+            {
+                // Not readable as a database: keep the raw bytes (and the WAL, which may hold the latest changes).
+                DeleteBackupFiles(dest);
+                File.Copy(paths.DatabaseFile, dest);
+                if (File.Exists(paths.DatabaseFile + "-wal")) File.Copy(paths.DatabaseFile + "-wal", dest + "-wal");
+            }
+            afterWritten?.Invoke(dest);
+            return (dest, null);
         }
-        catch (SqliteException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
         {
-            // Not readable as a database: keep the raw bytes instead.
-            File.Copy(paths.DatabaseFile, dest, overwrite: true);
+            if (dest != null) DeleteBackupFiles(dest);
+            return (null, $"MusicApp could not make its startup backup of the library ({e.Message}). The library was opened as usual.");
         }
-        return dest;
+    }
+
+    private const int SqliteBusy = 5;
+    private const int SqliteLocked = 6;
+    private static readonly TimeSpan BusyWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>The backup API, waiting (busy_timeout, then retries) while another connection holds a lock.</summary>
+    private static void CopyWithBackupApi(string db, string dest)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                using var src = Connect(db, SqliteOpenMode.ReadOnly);
+                using var dst = Connect(dest, SqliteOpenMode.ReadWriteCreate);
+                src.BackupDatabase(dst);
+                using var cmd = dst.CreateCommand();
+                cmd.CommandText = "PRAGMA journal_mode = DELETE";
+                cmd.ExecuteNonQuery();
+                return;
+            }
+            catch (SqliteException e) when (e.SqliteErrorCode is SqliteBusy or SqliteLocked && waited.Elapsed < BusyWait)
+            {
+                DeleteBackupFiles(dest);
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    private static void DeleteBackupFiles(string backup)
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+        {
+            try { File.Delete(backup + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>Keeps the newest <paramref name="keep"/> backups, plus the newest one that still has songs.</summary>
@@ -111,10 +164,7 @@ public static class LibraryBootstrap
             var lastGood = rest.FirstOrDefault(f => SongCount(f) > 0);
             if (lastGood != null) rest.Remove(lastGood);
         }
-        foreach (var f in rest)
-        {
-            try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
+        foreach (var f in rest) DeleteBackupFiles(f);
     }
 
     /// <summary>The backups in <paramref name="dir"/>, newest first (names carry a sortable UTC time).</summary>
@@ -146,8 +196,19 @@ public static class LibraryBootstrap
     private static SqliteConnection Connect(string file, SqliteOpenMode mode)
     {
         var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Mode = mode, Pooling = false }.ToString());
-        c.Open();
-        return c;
+        try
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $"PRAGMA busy_timeout = {(int)BusyWait.TotalMilliseconds}";
+            cmd.ExecuteNonQuery();
+            return c;
+        }
+        catch
+        {
+            c.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Like the old app's AppPaths.createDataDir: new directories are owner-only on Linux.</summary>
