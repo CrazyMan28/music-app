@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using MusicApp.Core.Sync;
 using MusicApp.Core.Sync.Engine;
 
@@ -17,6 +18,7 @@ public sealed partial class SyncViewModel : ObservableObject
     private readonly TimeProvider _time;
     private SyncStatus _status;
     private int _applyPending;
+    private bool _applying;
 
     public SyncViewModel(ISyncService sync, IUiDispatcher ui, TimeProvider? time = null)
     {
@@ -38,6 +40,8 @@ public sealed partial class SyncViewModel : ObservableObject
 
     /// <summary>Paired with a hub (this PC's own, when it hosts).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSyncNow))]
+    [NotifyCanExecuteChangedFor(nameof(SyncNowCommand))]
     public partial bool IsSetUp { get; private set; }
 
     /// <summary>Sync works here but no hub yet: offer hosting and pairing.</summary>
@@ -65,6 +69,7 @@ public sealed partial class SyncViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSyncNow), nameof(SyncNowLabel))]
+    [NotifyCanExecuteChangedFor(nameof(SyncNowCommand))]
     public partial bool IsRunning { get; private set; }
 
     public bool CanSyncNow => IsSetUp && !IsRunning;
@@ -77,6 +82,124 @@ public sealed partial class SyncViewModel : ObservableObject
     /// <summary>"Up to date", "Needs attention", or empty.</summary>
     [ObservableProperty]
     public partial string Badge { get; private set; } = "";
+
+    /// <summary>How the last pass went wrong (offline, removed from the hub, failed).</summary>
+    [ObservableProperty]
+    public partial bool HasProblem { get; private set; }
+
+    /// <summary>Removed from the hub or failed (an error); offline is only a warning.</summary>
+    [ObservableProperty]
+    public partial bool ProblemIsError { get; private set; }
+
+    [ObservableProperty]
+    public partial string ProblemTitle { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string ProblemMessage { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasWaitingForAudio { get; private set; }
+
+    [ObservableProperty]
+    public partial string WaitingForAudioText { get; private set; } = "";
+
+    /// <summary>This PC's clock is more than <see cref="ClockWarningMs"/> away from the hub's.</summary>
+    [ObservableProperty]
+    public partial bool ClockLooksWrong { get; private set; }
+
+    [ObservableProperty]
+    public partial string ClockText { get; private set; } = "";
+
+    public const long ClockWarningMs = 2 * 60 * 1000;
+
+    [ObservableProperty]
+    public partial bool AutoSync { get; set; }
+
+    partial void OnAutoSyncChanged(bool value)
+    {
+        if (!_applying) _sync.SetAutoSync(value);
+    }
+
+    /// <summary>Starts a pass soon; the status line follows it.</summary>
+    [RelayCommand(CanExecute = nameof(CanSyncNow))]
+    private void SyncNow() => _sync.SyncNow();
+
+    // Pair with a hub
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPair))]
+    public partial string PairLink { get; set; } = "";
+
+    partial void OnPairLinkChanged(string value) => PairError = null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPair))]
+    public partial bool IsPairing { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPairError))]
+    public partial string? PairError { get; private set; }
+
+    public bool HasPairError => PairError is not null;
+
+    public bool CanPair => !IsPairing && !string.IsNullOrWhiteSpace(PairLink);
+
+    /// <summary>Pairs with the hub in the pasted link; on success the box empties and the screen switches to the status.</summary>
+    public async Task PairAsync()
+    {
+        if (!CanPair) return;
+        var link = PairLink.Trim();
+        IsPairing = true;
+        PairError = null;
+        try
+        {
+            var result = await Task.Run(() => _sync.PairAsync(link)).ConfigureAwait(false);
+            await _ui.InvokeAsync(() =>
+            {
+                if (result is PairResult.Failure failure) PairError = failure.Message;
+                else PairLink = "";
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await _ui.InvokeAsync(() => PairError = $"Couldn't pair: {ex.Message}").ConfigureAwait(false);
+        }
+        finally
+        {
+            await _ui.InvokeAsync(() => IsPairing = false).ConfigureAwait(false);
+        }
+    }
+
+    // Unpair
+
+    public const string UnpairMessage =
+        "Your library stays on this PC: songs, playlists and likes. It just stops syncing, and you can pair again at any time.";
+
+    public string UnpairTitle => $"Unpair from {HubName}?";
+
+    partial void OnHubNameChanged(string value) => OnPropertyChanged(nameof(UnpairTitle));
+
+    /// <summary>Forgets the hub (the page asks first). The library is not touched.</summary>
+    public async Task UnpairAsync()
+    {
+        try
+        {
+            await Task.Run(() => _sync.UnpairAsync()).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await _ui.InvokeAsync(() => ActionError = $"Couldn't unpair: {ex.Message}").ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>An action that failed (unpair, hosting), shown until dismissed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActionError))]
+    public partial string? ActionError { get; private set; }
+
+    public bool HasActionError => ActionError is not null;
+
+    public void DismissActionError() => ActionError = null;
 
     // Host
 
@@ -141,8 +264,51 @@ public sealed partial class SyncViewModel : ObservableObject
         StatusLine = DescribeStatusLine(s);
         Badge = hub is null || s.Running ? "" : Problem(s.LastOutcome) ? "Needs attention" : s.LastSuccessAt is not null ? "Up to date" : "";
 
-        IsHosting = s.Host.Enabled;
+        var problem = DescribeProblem(s);
+        HasProblem = problem is not null;
+        ProblemIsError = problem?.IsError ?? false;
+        ProblemTitle = problem?.Title ?? "";
+        ProblemMessage = problem?.Message ?? "";
+
+        var waiting = hub is null ? 0 : s.WaitingForAudio;
+        HasWaitingForAudio = waiting > 0;
+        WaitingForAudioText = waiting switch
+        {
+            <= 0 => "",
+            1 => $"1 song is waiting to download. It comes over once {hub!.Name} is reachable.",
+            _ => $"{waiting} songs are waiting to download. They come over once {hub!.Name} is reachable.",
+        };
+
+        var skew = hub is null ? null : s.ClockSkewMs;
+        ClockLooksWrong = skew is { } ms && Math.Abs(ms) > ClockWarningMs;
+        ClockText = ClockLooksWrong
+            ? $"It is about {Math.Abs(skew!.Value) / 60_000} min {(skew > 0 ? "ahead of" : "behind")} {hub!.Name}. " +
+              "The latest edit wins, so edits made here can lose to older ones until Windows sets the time automatically."
+            : "";
+
+        _applying = true;
+        try
+        {
+            AutoSync = s.AutoSync;
+            IsHosting = s.Host.Enabled;
+        }
+        finally
+        {
+            _applying = false;
+        }
     }
+
+    private sealed record ProblemText(string Title, string Message, bool IsError);
+
+    private static ProblemText? DescribeProblem(SyncStatus s) => s.Hub is not { } hub ? null : s.LastOutcome switch
+    {
+        SyncOutcome.Offline offline => new ProblemText("Offline",
+            s.AutoSync ? $"{offline.Message.TrimEnd('.')}. It will keep trying on its own." : offline.Message, false),
+        SyncOutcome.Revoked => new ProblemText("This PC was removed",
+            $"{hub.Name} no longer recognises this PC. Unpair, then pair again with a new code.", true),
+        SyncOutcome.Failed failed => new ProblemText("Sync failed", failed.Message, true),
+        _ => null,
+    };
 
     private static bool Problem(SyncOutcome? outcome) => outcome is SyncOutcome.Offline or SyncOutcome.Revoked or SyncOutcome.Failed;
 

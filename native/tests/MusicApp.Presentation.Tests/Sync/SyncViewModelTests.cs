@@ -162,4 +162,163 @@ public class SyncViewModelTests
         Assert.Equal("C", vm.HubName);
         Assert.Equal(1, changes);
     }
+    [Fact]
+    public void Offline_says_it_keeps_trying_when_auto_sync_is_on()
+    {
+        var hub = FakeSync.Hub("Den PC");
+        _sync.SetQuietly(new SyncStatus { Hub = hub, AutoSync = true, LastOutcome = new SyncOutcome.Offline("Can't reach Den PC right now") });
+        var vm = Create();
+        Assert.True(vm.HasProblem);
+        Assert.False(vm.ProblemIsError);
+        Assert.Equal("Offline", vm.ProblemTitle);
+        Assert.Equal("Can't reach Den PC right now. It will keep trying on its own.", vm.ProblemMessage);
+
+        _sync.Status = new SyncStatus { Hub = hub, AutoSync = false, LastOutcome = new SyncOutcome.Offline("Can't reach Den PC right now") };
+        _ui.RunAll();
+        Assert.Equal("Can't reach Den PC right now", vm.ProblemMessage);
+    }
+
+    [Fact]
+    public void Revoked_and_failed_are_errors_that_say_what_to_do()
+    {
+        var hub = FakeSync.Hub("Den PC");
+        _sync.SetQuietly(new SyncStatus { Hub = hub, LastOutcome = new SyncOutcome.Revoked() });
+        var vm = Create();
+        Assert.True(vm.HasProblem);
+        Assert.True(vm.ProblemIsError);
+        Assert.Equal("This PC was removed", vm.ProblemTitle);
+        Assert.Equal("Den PC no longer recognises this PC. Unpair, then pair again with a new code.", vm.ProblemMessage);
+
+        _sync.Status = new SyncStatus { Hub = hub, LastOutcome = new SyncOutcome.Failed("The hub sent something unexpected.") };
+        _ui.RunAll();
+        Assert.True(vm.ProblemIsError);
+        Assert.Equal("Sync failed", vm.ProblemTitle);
+        Assert.Equal("The hub sent something unexpected.", vm.ProblemMessage);
+
+        _sync.Status = new SyncStatus { Hub = hub, LastOutcome = new SyncOutcome.Success(new SyncSummary()), LastSuccessAt = Now };
+        _ui.RunAll();
+        Assert.False(vm.HasProblem);
+    }
+
+    [Fact]
+    public void Songs_waiting_for_audio_and_a_wrong_clock_are_pointed_out()
+    {
+        var hub = FakeSync.Hub("Den PC");
+        _sync.SetQuietly(new SyncStatus { Hub = hub, WaitingForAudio = 1 });
+        var vm = Create();
+        Assert.True(vm.HasWaitingForAudio);
+        Assert.Equal("1 song is waiting to download. It comes over once Den PC is reachable.", vm.WaitingForAudioText);
+        Assert.False(vm.ClockLooksWrong);
+
+        _sync.Status = new SyncStatus { Hub = hub, WaitingForAudio = 3, ClockSkewMs = 5 * 60_000 };
+        _ui.RunAll();
+        Assert.Equal("3 songs are waiting to download. They come over once Den PC is reachable.", vm.WaitingForAudioText);
+        Assert.True(vm.ClockLooksWrong);
+        Assert.Equal("It is about 5 min ahead of Den PC. The latest edit wins, so edits made here can lose to older ones until Windows sets the time automatically.", vm.ClockText);
+
+        _sync.Status = new SyncStatus { Hub = hub, ClockSkewMs = -90_000 };
+        _ui.RunAll();
+        Assert.False(vm.HasWaitingForAudio);
+        Assert.False(vm.ClockLooksWrong);
+
+        _sync.Status = new SyncStatus { Hub = hub, ClockSkewMs = -3 * 60_000 };
+        _ui.RunAll();
+        Assert.StartsWith("It is about 3 min behind Den PC.", vm.ClockText);
+    }
+
+    [Fact]
+    public void Sync_now_starts_a_pass_unless_one_is_running()
+    {
+        _sync.SetQuietly(new SyncStatus { Hub = FakeSync.Hub() });
+        var vm = Create();
+        Assert.True(vm.SyncNowCommand.CanExecute(null));
+        vm.SyncNowCommand.Execute(null);
+        Assert.Equal(["SyncNow"], _sync.Calls);
+
+        _sync.Status = new SyncStatus { Hub = FakeSync.Hub(), Running = true };
+        _ui.RunAll();
+        Assert.False(vm.SyncNowCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Auto_sync_follows_the_service_and_the_switch_sets_it()
+    {
+        _sync.SetQuietly(new SyncStatus { AutoSync = true });
+        var vm = Create();
+        Assert.True(vm.AutoSync);
+
+        vm.AutoSync = false;
+        Assert.Equal(["SetAutoSync(False)"], _sync.Calls);
+
+        // The service's own change coming back is not sent again.
+        _sync.Status = new SyncStatus { AutoSync = true };
+        _ui.RunAll();
+        Assert.True(vm.AutoSync);
+        Assert.Single(_sync.Calls);
+    }
+
+    [Fact]
+    public async Task Pairing_sends_the_pasted_link_and_shows_why_it_failed()
+    {
+        _sync.Pair = _ => Task.FromResult<PairResult>(new PairResult.Failure(SyncService.BadLink));
+        var vm = Create();
+        Assert.False(vm.CanPair);
+        vm.PairLink = "  musicapp://pair?x  ";
+        Assert.True(vm.CanPair);
+
+        await vm.PairAsync().DrainingUi(_ui);
+
+        Assert.Equal(["Pair(musicapp://pair?x)"], _sync.Calls);
+        Assert.Equal(SyncService.BadLink, vm.PairError);
+        Assert.True(vm.HasPairError);
+        Assert.False(vm.IsPairing);
+        Assert.Equal("  musicapp://pair?x  ", vm.PairLink);
+
+        vm.PairLink = "musicapp://pair?y";
+        Assert.False(vm.HasPairError);
+    }
+
+    [Fact]
+    public async Task Pairing_that_works_clears_the_box_and_a_second_press_while_pairing_does_nothing()
+    {
+        var pending = new TaskCompletionSource<PairResult>();
+        _sync.Pair = _ => pending.Task;
+        var vm = Create();
+        vm.PairLink = "musicapp://pair?x";
+
+        var first = vm.PairAsync();
+        await _ui.Until(() => vm.IsPairing);
+        Assert.False(vm.CanPair);
+        await vm.PairAsync().DrainingUi(_ui);
+        pending.SetResult(new PairResult.Success(FakeSync.Connection()));
+        await first.DrainingUi(_ui);
+
+        Assert.Single(_sync.Calls);
+        Assert.Equal("", vm.PairLink);
+        Assert.False(vm.HasPairError);
+        Assert.False(vm.IsPairing);
+    }
+
+    [Fact]
+    public async Task Pairing_that_throws_shows_the_error()
+    {
+        _sync.Pair = _ => throw new InvalidOperationException("boom");
+        var vm = Create();
+        vm.PairLink = "musicapp://pair?x";
+        await vm.PairAsync().DrainingUi(_ui);
+        Assert.Equal("Couldn't pair: boom", vm.PairError);
+        Assert.False(vm.IsPairing);
+    }
+
+    [Fact]
+    public async Task Unpair_asks_with_the_hub_name_and_keeps_the_library()
+    {
+        _sync.SetQuietly(new SyncStatus { Hub = FakeSync.Hub("Den PC") });
+        var vm = Create();
+        Assert.Equal("Unpair from Den PC?", vm.UnpairTitle);
+        Assert.StartsWith("Your library stays on this PC", SyncViewModel.UnpairMessage);
+
+        await vm.UnpairAsync().DrainingUi(_ui);
+        Assert.Equal(["Unpair"], _sync.Calls);
+    }
 }
