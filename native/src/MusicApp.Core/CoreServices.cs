@@ -77,9 +77,18 @@ public sealed class CoreServices : IAsyncDisposable
     public Task WhenPresenceIdleAsync() => _presence?.WhenIdleAsync() ?? Task.CompletedTask;
 
     /// <summary>Stops sharing, closes Discord, the player, downloads and the library. Safe to call twice.</summary>
-    public async ValueTask DisposeAsync()
+    /// <remarks>
+    /// Runs on the thread pool, never on the caller's context: an app may block its UI thread on this during
+    /// shutdown, and a continuation posted to that thread would never run.
+    /// </remarks>
+    public ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return ValueTask.CompletedTask;
+        return new ValueTask(Task.Run(DisposeServicesAsync));
+    }
+
+    private async Task DisposeServicesAsync()
+    {
         if (_presence is not null) await _presence.DisposeAsync().ConfigureAwait(false);
         await Discord.DisposeAsync().ConfigureAwait(false);
         Player.Dispose();

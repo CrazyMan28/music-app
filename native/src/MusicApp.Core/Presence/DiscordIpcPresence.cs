@@ -59,10 +59,10 @@ public sealed class DiscordIpcPresence : IDiscordPresence
             return;
         }
         _wanted = true;
-        await _io.WaitAsync(ct);
+        await _io.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_wanted && _channel is null) await OpenAsync(ct);
+            if (_wanted && _channel is null) await OpenAsync(ct).ConfigureAwait(false);
         }
         finally
         {
@@ -92,13 +92,13 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         }
         if (keeper is not null)
         {
-            await keeper.CancelAsync();
+            await keeper.CancelAsync().ConfigureAwait(false);
             keeper.Dispose();
         }
-        await _io.WaitAsync();
+        await _io.WaitAsync().ConfigureAwait(false);
         try
         {
-            await DropAsync();
+            await DropAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -112,7 +112,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     {
         try
         {
-            await ClearActivityAsync().WaitAsync(ShutdownWait);
+            await ClearActivityAsync().WaitAsync(ShutdownWait).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -120,7 +120,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         }
         try
         {
-            await DisconnectAsync().WaitAsync(ShutdownWait);
+            await DisconnectAsync().WaitAsync(ShutdownWait).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -134,11 +134,11 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(_retryInterval, token);
-                await _io.WaitAsync(token);
+                await Task.Delay(_retryInterval, token).ConfigureAwait(false);
+                await _io.WaitAsync(token).ConfigureAwait(false);
                 try
                 {
-                    if (_wanted && _channel is null) await OpenAsync(token);
+                    if (_wanted && _channel is null) await OpenAsync(token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -161,7 +161,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         Stream? ch;
         try
         {
-            ch = await _connector.OpenAsync(ct);
+            ch = await _connector.OpenAsync(ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -176,13 +176,13 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         try
         {
             var hello = new JsonObject { ["v"] = 1, ["client_id"] = _appId };
-            await ch.WriteAsync(DiscordIpcFrames.Encode(DiscordIpcFrames.OpHandshake, hello.ToJsonString()), ct);
-            await ch.FlushAsync(ct);
-            var frame = await ReadGuardedAsync(ch, ct);
+            await ch.WriteAsync(DiscordIpcFrames.Encode(DiscordIpcFrames.OpHandshake, hello.ToJsonString()), ct).ConfigureAwait(false);
+            await ch.FlushAsync(ct).ConfigureAwait(false);
+            var frame = await ReadGuardedAsync(ch, ct).ConfigureAwait(false);
             var body = Parse(frame.Json);
             if (frame.Opcode == DiscordIpcFrames.OpClose)
             {
-                await ch.DisposeAsync();
+                await ch.DisposeAsync().ConfigureAwait(false);
                 var reason = Str(body, "message") ?? "unknown reason";
                 SetStatus(new DiscordStatus(DiscordState.Problem, Message: $"Discord refused the connection ({reason}). Check the Discord App ID."));
             }
@@ -193,13 +193,13 @@ public sealed class DiscordIpcPresence : IDiscordPresence
             }
             else
             {
-                await ch.DisposeAsync();
+                await ch.DisposeAsync().ConfigureAwait(false);
                 SetStatus(new DiscordStatus(DiscordState.Problem, Message: "Discord answered in a way this app doesn't understand."));
             }
         }
         catch (Exception e)
         {
-            await ch.DisposeAsync();
+            await ch.DisposeAsync().ConfigureAwait(false);
             if (e is OperationCanceledException) throw;
             SetStatus(new DiscordStatus(DiscordState.Problem, Message: "Couldn't talk to Discord. Retrying…"));
         }
@@ -208,7 +208,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
     /// <summary>Sends one command and waits for its answer. Not connected means there is nothing to update.</summary>
     private async Task RequestAsync(JsonObject payload, CancellationToken ct)
     {
-        await _io.WaitAsync(ct);
+        await _io.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var ch = _channel;
@@ -216,16 +216,16 @@ public sealed class DiscordIpcPresence : IDiscordPresence
             var nonce = Str(payload, "nonce");
             try
             {
-                await ch.WriteAsync(DiscordIpcFrames.Encode(DiscordIpcFrames.OpFrame, payload.ToJsonString()), ct);
-                await ch.FlushAsync(ct);
+                await ch.WriteAsync(DiscordIpcFrames.Encode(DiscordIpcFrames.OpFrame, payload.ToJsonString()), ct).ConfigureAwait(false);
+                await ch.FlushAsync(ct).ConfigureAwait(false);
                 for (var i = 0; i < MaxFramesPerReply; i++)
                 {
-                    var frame = await ReadGuardedAsync(ch, ct);
+                    var frame = await ReadGuardedAsync(ch, ct).ConfigureAwait(false);
                     switch (frame.Opcode)
                     {
                         case DiscordIpcFrames.OpPing:
-                            await ch.WriteAsync(DiscordIpcFrames.Encode(DiscordIpcFrames.OpPong, frame.Json), ct);
-                            await ch.FlushAsync(ct);
+                            await ch.WriteAsync(DiscordIpcFrames.Encode(DiscordIpcFrames.OpPong, frame.Json), ct).ConfigureAwait(false);
+                            await ch.FlushAsync(ct).ConfigureAwait(false);
                             break;
                         case DiscordIpcFrames.OpClose:
                             throw new IOException("Discord closed the connection");
@@ -236,7 +236,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or TimeoutException)
             {
-                await DropAsync();
+                await DropAsync().ConfigureAwait(false);
                 if (_wanted) SetStatus(new DiscordStatus(DiscordState.Problem, Message: "Lost the connection to Discord. Reconnecting…"));
             }
         }
@@ -253,7 +253,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         timeout.CancelAfter(_replyTimeout);
         try
         {
-            return await DiscordIpcFrames.ReadAsync(ch, timeout.Token);
+            return await DiscordIpcFrames.ReadAsync(ch, timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -267,7 +267,7 @@ public sealed class DiscordIpcPresence : IDiscordPresence
         _channel = null;
         if (ch is not null)
         {
-            try { await ch.DisposeAsync(); } catch (IOException) { }
+            try { await ch.DisposeAsync().ConfigureAwait(false); } catch (IOException) { }
         }
     }
 

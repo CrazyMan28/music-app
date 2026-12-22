@@ -91,11 +91,11 @@ public sealed class PresenceController : IAsyncDisposable
                 _decider.Forget();
                 try
                 {
-                    await _discord.ClearActivityAsync();
+                    await _discord.ClearActivityAsync().ConfigureAwait(false);
                 }
                 finally
                 {
-                    await _discord.DisconnectAsync();
+                    await _discord.DisconnectAsync().ConfigureAwait(false);
                 }
             });
         }
@@ -155,10 +155,10 @@ public sealed class PresenceController : IAsyncDisposable
         switch (action)
         {
             case PresenceAction.Show show:
-                await _discord.SetActivityAsync(show.Activity);
+                await _discord.SetActivityAsync(show.Activity).ConfigureAwait(false);
                 break;
             case PresenceAction.Clear:
-                await _discord.ClearActivityAsync();
+                await _discord.ClearActivityAsync().ConfigureAwait(false);
                 break;
         }
         _decider.Applied(action);
@@ -178,7 +178,7 @@ public sealed class PresenceController : IAsyncDisposable
     {
         try
         {
-            await step();
+            await step().ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -201,6 +201,6 @@ public sealed class PresenceController : IAsyncDisposable
         _player.Changed -= OnPlayerChanged;
         _settings.Changed -= OnSettingsChanged;
         _discord.StatusChanged -= OnStatusChanged;
-        await chain;
+        await chain.ConfigureAwait(false);
     }
 }

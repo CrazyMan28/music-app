@@ -18,13 +18,14 @@ public sealed class YouTubeMusicSearch(IYouTubeClient youTube) : IMusicSearch
         var collected = new List<YouTubeVideo>();
         var seen = new HashSet<string>();
         var pages = 0;
-        await using var pager = youTube.SearchVideoPagesAsync(query, ct).GetAsyncEnumerator(ct);
+        var pager = youTube.SearchVideoPagesAsync(query, ct).GetAsyncEnumerator(ct);
+        await using var _ = pager.ConfigureAwait(false);
         while (pages < MaxPages && collected.Count < EnoughSongs)
         {
             IReadOnlyList<YouTubeVideo> page;
             try
             {
-                if (!await pager.MoveNextAsync()) break;
+                if (!await pager.MoveNextAsync().ConfigureAwait(false)) break;
                 page = pager.Current;
             }
             catch (Exception) when (collected.Count > 0 && !ct.IsCancellationRequested)

@@ -87,7 +87,9 @@ public sealed class MusicApplication
         try
         {
             // Also stops the audio output and the media controls; disposing them again below is harmless.
-            _core?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+            // Off the GLib main thread: it is blocked here, so nothing posted back to it could run.
+            if (_core is { } core && !Task.Run(() => core.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(5)))
+                AppLog.Warn("Closing the library took longer than 5 s; quitting anyway");
         }
         catch (Exception e)
         {

@@ -48,7 +48,7 @@ public static class InMemoryDuplex
                     }
                     if (_closed) return 0;
                 }
-                await _signal.WaitAsync(ct);
+                await _signal.WaitAsync(ct).ConfigureAwait(false); // like a real socket: never resumes on the caller's context
             }
         }
     }

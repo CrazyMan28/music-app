@@ -35,12 +35,12 @@ public static class DiscordIpcFrames
     public static async Task<DiscordIpcFrame> ReadAsync(Stream stream, CancellationToken ct = default)
     {
         var header = new byte[8];
-        await stream.ReadExactlyAsync(header, ct);
+        await stream.ReadExactlyAsync(header, ct).ConfigureAwait(false);
         var opcode = BinaryPrimitives.ReadInt32LittleEndian(header);
         var length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
         if (length is < 0 or > MaxPayload) throw new IOException($"Bad Discord IPC frame length {length}");
         var payload = new byte[length];
-        await stream.ReadExactlyAsync(payload, ct);
+        await stream.ReadExactlyAsync(payload, ct).ConfigureAwait(false);
         return new DiscordIpcFrame(opcode, Encoding.UTF8.GetString(payload));
     }
 }
@@ -84,7 +84,7 @@ public sealed class SystemDiscordIpcConnector(OsKind os, Func<string, string?> e
         {
             ct.ThrowIfCancellationRequested();
             if (pipes is not null && !pipes.Contains(candidate[(candidate.LastIndexOf('\\') + 1)..])) continue; // don't wait out the timeout on a pipe that isn't there
-            var stream = os == OsKind.Windows ? await TryPipeAsync(candidate, ct) : await TrySocketAsync(candidate, ct);
+            var stream = os == OsKind.Windows ? await TryPipeAsync(candidate, ct).ConfigureAwait(false) : await TrySocketAsync(candidate, ct).ConfigureAwait(false);
             if (stream is not null) return stream;
         }
         return null;
@@ -108,12 +108,12 @@ public sealed class SystemDiscordIpcConnector(OsKind os, Func<string, string?> e
         var pipe = new NamedPipeClientStream(".", path[@"\\.\pipe\".Length..], PipeDirection.InOut, PipeOptions.Asynchronous);
         try
         {
-            await pipe.ConnectAsync(PipeConnectTimeout, ct);
+            await pipe.ConnectAsync(PipeConnectTimeout, ct).ConfigureAwait(false);
             return pipe;
         }
         catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
         {
-            await pipe.DisposeAsync();
+            await pipe.DisposeAsync().ConfigureAwait(false);
             return null;
         }
     }
@@ -124,7 +124,7 @@ public sealed class SystemDiscordIpcConnector(OsKind os, Func<string, string?> e
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
-            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), ct).ConfigureAwait(false);
             return new NetworkStream(socket, ownsSocket: true);
         }
         catch (Exception e) when (e is SocketException or IOException)

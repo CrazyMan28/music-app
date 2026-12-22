@@ -179,7 +179,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             cmd.Parameters.AddWithValue("$fmt", Path.GetExtension(fullPath).TrimStart('.').ToLowerInvariant());
             cmd.ExecuteNonQuery();
             return (FindByVideoId(song.SourceVideoId)!, true);
-        }, raiseChanged: false);
+        }, raiseChanged: false).ConfigureAwait(false);
         if (inserted) RaiseChanged();
         return result;
     }
@@ -193,7 +193,7 @@ public sealed class SqliteLibraryStore : ILibraryStore, IDisposable
             // Foreign keys cascade this out of playlist_song_cross_ref and song_labels.
             Execute(_db, "DELETE FROM songs WHERE id = $id", ("$id", songId));
             return song.LocalPath;
-        });
+        }).ConfigureAwait(false);
         if (deleteFile && path != null)
         {
             // Like PlaylistRepository.deleteSongAndFile: a file that cannot be deleted never fails the delete.

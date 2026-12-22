@@ -18,7 +18,7 @@ public sealed partial class YouTubeAudioResolver(IYouTubeClient youTube) : IAudi
         AudioStreamUnavailableException primaryProblem;
         try
         {
-            return await ResolveSingleAsync(videoId, ct);
+            return await ResolveSingleAsync(videoId, ct).ConfigureAwait(false);
         }
         catch (AudioStreamUnavailableException e) when (!string.IsNullOrWhiteSpace(fallbackTitle))
         {
@@ -29,7 +29,7 @@ public sealed partial class YouTubeAudioResolver(IYouTubeClient youTube) : IAudi
         var alternates = new List<string>();
         try
         {
-            await foreach (var page in youTube.SearchVideoPagesAsync(query, ct))
+            await foreach (var page in youTube.SearchVideoPagesAsync(query, ct).ConfigureAwait(false))
             {
                 alternates.AddRange(page.Where(v => v.Id != videoId && IsSameSong(fallbackTitle!, v.Title)).Select(v => v.Id));
                 break; // the first page is enough
@@ -44,7 +44,7 @@ public sealed partial class YouTubeAudioResolver(IYouTubeClient youTube) : IAudi
         {
             try
             {
-                return await ResolveSingleAsync(alternate, ct);
+                return await ResolveSingleAsync(alternate, ct).ConfigureAwait(false);
             }
             catch (AudioStreamUnavailableException)
             {
@@ -59,7 +59,7 @@ public sealed partial class YouTubeAudioResolver(IYouTubeClient youTube) : IAudi
         IReadOnlyList<YouTubeAudioStream> streams;
         try
         {
-            streams = await youTube.GetAudioStreamsAsync(videoId, ct);
+            streams = await youTube.GetAudioStreamsAsync(videoId, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

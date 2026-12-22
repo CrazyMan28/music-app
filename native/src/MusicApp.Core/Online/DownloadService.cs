@@ -77,8 +77,8 @@ public sealed class DownloadService : IDownloadService, IDisposable
         }
 
         // The starter's token is linked into the job, so it waits for the clean-up; a joiner only stops waiting.
-        var song = joined ? await job.Task.WaitAsync(ct) : await job.Task;
-        if (addToPlaylistId is { } playlistId) await _library.AddToPlaylistAsync(playlistId, song.Id, ct);
+        var song = joined ? await job.Task.WaitAsync(ct).ConfigureAwait(false) : await job.Task.ConfigureAwait(false);
+        if (addToPlaylistId is { } playlistId) await _library.AddToPlaylistAsync(playlistId, song.Id, ct).ConfigureAwait(false);
         return song;
     }
 
@@ -96,20 +96,20 @@ public sealed class DownloadService : IDownloadService, IDisposable
         try
         {
             Report(job, DownloadState.Queued, null);
-            var existing = await _library.FindByVideoIdAsync(result.VideoId, token);
+            var existing = await _library.FindByVideoIdAsync(result.VideoId, token).ConfigureAwait(false);
             if (existing is not null)
             {
                 Report(job, DownloadState.Done, 1.0);
                 return existing;
             }
 
-            await _slots.WaitAsync(token);
+            await _slots.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 ResolvedAudioStream stream;
                 try
                 {
-                    stream = await _resolver.ResolveAsync(result.VideoId, result.Title, result.Artist, token);
+                    stream = await _resolver.ResolveAsync(result.VideoId, result.Title, result.Artist, token).ConfigureAwait(false);
                 }
                 catch (AudioStreamUnavailableException e)
                 {
@@ -119,13 +119,13 @@ public sealed class DownloadService : IDownloadService, IDisposable
                 Directory.CreateDirectory(_paths.MusicDirectory);
                 var finalFile = Path.Combine(_paths.MusicDirectory, $"{result.VideoId}.{stream.FileExtension}");
                 partFile = finalFile + ".part";
-                await DownloadToFileAsync(job, stream, partFile, token);
+                await DownloadToFileAsync(job, stream, partFile, token).ConfigureAwait(false);
                 File.Move(partFile, finalFile, overwrite: true);
                 partFile = null;
 
                 var song = await _library.AddSongAsync(new NewSong(
                     result.Title, result.Artist, result.VideoId, finalFile,
-                    (long)(result.Duration?.TotalMilliseconds ?? 0), result.ThumbnailUrl), CancellationToken.None);
+                    (long)(result.Duration?.TotalMilliseconds ?? 0), result.ThumbnailUrl), CancellationToken.None).ConfigureAwait(false);
                 Report(job, DownloadState.Done, 1.0);
                 return song;
             }
@@ -165,7 +165,8 @@ public sealed class DownloadService : IDownloadService, IDisposable
 
     private async Task DownloadToFileAsync(Job job, ResolvedAudioStream stream, string partFile, CancellationToken ct)
     {
-        await using var file = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        var file = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        await using var _ = file.ConfigureAwait(false);
         var total = stream.Size is > 0 ? stream.Size : null;
         long written = 0;
         double? lastFraction = total is null ? null : 0.0;
@@ -182,27 +183,27 @@ public sealed class DownloadService : IDownloadService, IDisposable
 
         if (total is null)
         {
-            using var response = await SendAsync(stream.Url, null, ct);
+            using var response = await SendAsync(stream.Url, null, ct).ConfigureAwait(false);
             total = response.Content.Headers.ContentLength is > 0 and var length ? length : null;
-            await CopyAsync(response, file, n => { written += n; Progress(); }, ct);
+            await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
             return;
         }
 
         while (written < total)
         {
             var to = Math.Min(written + _chunkSize, total.Value) - 1;
-            using var response = await SendAsync(stream.Url, new RangeHeaderValue(written, to), ct);
+            using var response = await SendAsync(stream.Url, new RangeHeaderValue(written, to), ct).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.PartialContent)
             {
                 // The server ignored the range and sent the whole file.
                 if (written > 0) throw new DownloadFailedException("Download failed: the server restarted the audio stream.");
                 file.SetLength(0);
-                await CopyAsync(response, file, n => { written += n; Progress(); }, ct);
+                await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
                 if (written < total) throw new DownloadFailedException("Download failed: the audio stream ended early.");
                 return;
             }
             var before = written;
-            await CopyAsync(response, file, n => { written += n; Progress(); }, ct);
+            await CopyAsync(response, file, n => { written += n; Progress(); }, ct).ConfigureAwait(false);
             if (written == before) throw new DownloadFailedException("Download failed: the audio stream ended early.");
         }
     }
@@ -211,7 +212,7 @@ public sealed class DownloadService : IDownloadService, IDisposable
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Range = range;
-        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             var code = (int)response.StatusCode;
@@ -223,13 +224,14 @@ public sealed class DownloadService : IDownloadService, IDisposable
 
     private static async Task<long> CopyAsync(HttpResponseMessage response, Stream file, Action<int> onWritten, CancellationToken ct)
     {
-        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var _ = body.ConfigureAwait(false);
         var buffer = new byte[81920];
         long copied = 0;
         int read;
-        while ((read = await body.ReadAsync(buffer, ct)) > 0)
+        while ((read = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
-            await file.WriteAsync(buffer.AsMemory(0, read), ct);
+            await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             copied += read;
             onWritten(read);
         }

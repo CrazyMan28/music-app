@@ -16,7 +16,7 @@ public sealed class YoutubeExplodeClient : IYouTubeClient
 
     public async IAsyncEnumerable<IReadOnlyList<YouTubeVideo>> SearchVideoPagesAsync(string query, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        await foreach (var batch in _client.Search.GetResultBatchesAsync(query, SearchFilter.Video, ct))
+        await foreach (var batch in _client.Search.GetResultBatchesAsync(query, SearchFilter.Video, ct).ConfigureAwait(false))
         {
             yield return batch.Items.OfType<VideoSearchResult>()
                 .Select(v => new YouTubeVideo(
@@ -31,7 +31,7 @@ public sealed class YoutubeExplodeClient : IYouTubeClient
 
     public async Task<IReadOnlyList<YouTubeAudioStream>> GetAudioStreamsAsync(string videoId, CancellationToken ct = default)
     {
-        var manifest = await _client.Videos.Streams.GetManifestAsync(videoId, ct);
+        var manifest = await _client.Videos.Streams.GetManifestAsync(videoId, ct).ConfigureAwait(false);
         return manifest.GetAudioOnlyStreams()
             .Select(s => new YouTubeAudioStream(s.Url, s.Container.Name, s.Bitrate.BitsPerSecond, s.Size.Bytes))
             .ToList();
