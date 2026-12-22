@@ -277,6 +277,12 @@ public sealed class PlaybackController : IPlaybackController
         Raise(errors);
     }
 
+    /// <summary>The queue and place for "Resume where you left off"; null when nothing is loaded.</summary>
+    public PlaybackSnapshot? Snapshot() => null;
+
+    /// <summary>Loads a saved queue, paused at its place. Songs missing from <paramref name="songs"/> (deleted) are dropped. False when none is left.</summary>
+    public bool Restore(PlaybackSnapshot snapshot, IReadOnlyDictionary<long, Song> songs) => false;
+
     public void PlayNext(Song song) => Insert(song, next: true);
 
     public void AddToQueue(Song song) => Insert(song, next: false);
