@@ -11,8 +11,18 @@ public interface IDownloadService
     IReadOnlyList<DownloadProgress> Active { get; }
 
     /// <summary>Starts (or joins) the download; completes when the song is in the library.</summary>
+    /// <remarks>
+    /// Cancelling <paramref name="ct"/> of the caller that started the download cancels it; a caller that
+    /// joined only stops waiting. Throws <see cref="DownloadFailedException"/> when it fails and
+    /// <see cref="OperationCanceledException"/> when it was cancelled.
+    /// </remarks>
     Task<Library.Song> DownloadAsync(SearchResult result, long? addToPlaylistId = null, CancellationToken ct = default);
+
+    /// <summary>Cancels the running download of <paramref name="videoId"/>, if any (the Cancel button).</summary>
+    void Cancel(string videoId);
 }
+
+public sealed class DownloadFailedException(string message, Exception? inner = null) : Exception(message, inner);
 
 public enum DownloadState { Queued, Downloading, Done, Failed, Cancelled }
 
