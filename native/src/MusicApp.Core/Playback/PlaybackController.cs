@@ -219,10 +219,12 @@ public sealed class PlaybackController : IPlaybackController
             {
                 db = _loudness.TrackGainDb(path);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+#pragma warning disable CA1031 // any failure to read the tags (TagLib throws all sorts for damaged files) means no correction
+            catch (Exception)
             {
                 db = null;
             }
+#pragma warning restore CA1031
             // ReplayGain beyond ±24 dB is a broken tag, not a quiet song.
             gain = db is { } d && Math.Abs(d) <= 24 ? Math.Pow(10, d / 20) : 1;
             _gainCache[path] = gain;

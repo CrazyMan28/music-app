@@ -17,9 +17,11 @@ public sealed class ReplayGainTagReader : ILoudnessAnalyzer
             var gain = file.Tag.ReplayGainTrackGain;
             return double.IsNaN(gain) || double.IsInfinity(gain) ? null : gain;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException or ArgumentException)
+#pragma warning disable CA1031 // TagLib throws nearly anything (IndexOutOfRange, NullReference, Overflow…) for a damaged file
+        catch (Exception)
         {
-            return null; // unreadable or no tags: played as it is
+            return null; // unreadable, damaged or no tags: played as it is
         }
+#pragma warning restore CA1031
     }
 }
