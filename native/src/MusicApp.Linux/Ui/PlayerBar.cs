@@ -3,8 +3,8 @@ using MusicApp.Core.Playback;
 namespace MusicApp.Linux.Ui;
 
 /// <summary>
-/// The player along the bottom of the window: song and artist, like, previous / play-pause / next,
-/// a seek bar with times, shuffle, repeat and volume.
+/// The player along the bottom of the window: cover, song and artist, like, previous / play-pause / next,
+/// a seek bar with times, shuffle, repeat, the sleep timer, the mini player, mute and volume.
 /// </summary>
 public sealed class PlayerBar
 {
@@ -13,7 +13,15 @@ public sealed class PlayerBar
     private readonly Gtk.Box _root = Gtk.Box.New(Gtk.Orientation.Horizontal, 18);
     private readonly Gtk.Label _title = Gtk.Label.New("Nothing playing");
     private readonly Gtk.Label _artist = Gtk.Label.New("");
-    private readonly Gtk.Button _like = Gtk.Button.NewFromIconName("non-starred-symbolic");
+    private readonly LikeButton _likeButton;
+    private readonly Gtk.Button _like;
+    private readonly CoverArt _cover;
+    private readonly Gtk.MenuButton _sleep = Gtk.MenuButton.New();
+    private readonly Gtk.Label _sleepLabel = Gtk.Label.New("");
+    private readonly Gtk.Label _sleepStatus = Gtk.Label.New("");
+    private readonly Gtk.Button _sleepCancel = Gtk.Button.NewWithLabel("Turn off");
+    private readonly Gtk.ToggleButton _mini = Gtk.ToggleButton.New();
+    private bool _sleepTicking;
     private readonly Gtk.ToggleButton _shuffle = Gtk.ToggleButton.New();
     private readonly Gtk.Button _previous = Gtk.Button.NewFromIconName("media-skip-backward-symbolic");
     private readonly Gtk.Button _playPause = Gtk.Button.NewFromIconName("media-playback-start-symbolic");
@@ -23,26 +31,28 @@ public sealed class PlayerBar
     private readonly Gtk.Label _position = Gtk.Label.New("0:00");
     private readonly Gtk.Label _duration = Gtk.Label.New("0:00");
     private readonly Gtk.Scale _volume = Gtk.Scale.NewWithRange(Gtk.Orientation.Horizontal, 0, 1, 0.05);
-    private readonly Gtk.Image _volumeIcon = Gtk.Image.NewFromIconName("audio-volume-high-symbolic");
+    private readonly Gtk.Button _mute = Gtk.Button.NewFromIconName("audio-volume-high-symbolic");
     private readonly Gtk.Box _nowPlaying = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.Box _volumeBox = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
-    private long? _likedSongId;
-    private bool _liked;
     private bool _updating;
     private bool _ticking;
     private readonly SeekScrubber _scrubber;
 
-    public PlayerBar(UiContext ui)
+    public PlayerBar(UiContext ui, ArtworkCache art, Action toggleMiniPlayer)
     {
         _ui = ui;
         _player = ui.Core.Player;
+        _likeButton = new LikeButton(ui);
+        _like = _likeButton.Widget;
+        _cover = new CoverArt(art, 48);
         var player = _player;
         _scrubber = new SeekScrubber(position => player.Seek(position));
         _root.AddCssClass("player-bar");
 
         // Now playing
         var nowPlaying = _nowPlaying;
-        nowPlaying.SetSizeRequest(240, -1);
+        nowPlaying.SetSizeRequest(280, -1);
+        nowPlaying.SetSpacing(10);
         var text = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
         text.SetValign(Gtk.Align.Center);
         text.SetHexpand(true);
@@ -56,8 +66,7 @@ public sealed class PlayerBar
             label.SetMaxWidthChars(28);
             text.Append(label);
         }
-        Flat(_like, "Like");
-        _like.OnClicked += (_, _) => ToggleLike();
+        nowPlaying.Append(_cover.Widget);
         nowPlaying.Append(text);
         nowPlaying.Append(_like);
 
@@ -122,7 +131,30 @@ public sealed class PlayerBar
             ShowVolumeIcon(_volume.GetValue());
             if (!_updating) _player.Volume = _volume.GetValue();
         };
-        volume.Append(_volumeIcon);
+        Flat(_mute, "Mute (M)");
+        _mute.OnClicked += (_, _) => ui.Core.Shortcuts.Execute(ShortcutAction.Mute);
+
+        // Sleep timer
+        _sleep.SetIconName("alarm-symbolic");
+        _sleep.AddCssClass("flat");
+        _sleep.SetValign(Gtk.Align.Center);
+        _sleep.SetTooltipText("Sleep timer");
+        Accessibility.SetLabel(_sleep, "Sleep timer");
+        var sleepContent = Gtk.Box.New(Gtk.Orientation.Horizontal, 4);
+        sleepContent.Append(Gtk.Image.NewFromIconName("alarm-symbolic"));
+        _sleepLabel.AddCssClass("caption");
+        _sleepLabel.AddCssClass("time");
+        sleepContent.Append(_sleepLabel);
+        _sleep.SetChild(sleepContent);
+        _sleep.SetPopover(SleepMenu());
+
+        _mini.SetIconName("view-restore-symbolic");
+        Flat(_mini, "Mini player (Ctrl+M)");
+        _mini.OnClicked += (_, _) => { if (!_updating) toggleMiniPlayer(); };
+
+        volume.Append(_sleep);
+        volume.Append(_mini);
+        volume.Append(_mute);
         volume.Append(_volume);
 
         _root.Append(nowPlaying);
@@ -130,8 +162,100 @@ public sealed class PlayerBar
         _root.Append(volume);
 
         _player.Changed += (_, _) => UiThread.Post(Refresh);
-        ui.Core.Library.Changed += (_, _) => UiThread.Post(RefreshLike);
+        ui.Core.SleepTimer.Changed += (_, _) => UiThread.Post(ShowSleep);
         Refresh();
+        ShowSleep();
+    }
+
+    /// <summary>The mini player opened or closed (the button shows it pressed while it is open).</summary>
+    public void ShowMiniPlayerOpen(bool open)
+    {
+        _updating = true;
+        try
+        {
+            _mini.SetActive(open);
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    /// <summary>Likes or unlikes the song playing now (the shortcut).</summary>
+    public void ToggleLike() => _likeButton.Toggle();
+
+    private Gtk.Popover SleepMenu()
+    {
+        var box = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+        box.SetMarginTop(6);
+        box.SetMarginBottom(6);
+        box.SetMarginStart(6);
+        box.SetMarginEnd(6);
+        var heading = Gtk.Label.New("Stop playing in");
+        heading.AddCssClass("heading");
+        heading.SetXalign(0);
+        heading.SetMarginStart(6);
+        heading.SetMarginBottom(4);
+        box.Append(heading);
+        var popover = Gtk.Popover.New();
+        popover.AddCssClass("sleep-menu");
+        Gtk.Button Item(string label, Action run)
+        {
+            var b = Gtk.Button.NewWithLabel(label);
+            b.AddCssClass("flat");
+            if (b.GetChild() is Gtk.Label l) l.SetXalign(0);
+            b.OnClicked += (_, _) =>
+            {
+                run();
+                popover.Popdown();
+            };
+            box.Append(b);
+            return b;
+        }
+        var timer = _ui.Core.SleepTimer;
+        foreach (var minutes in PlayerBarModel.SleepMinutes)
+            Item(minutes == 60 ? "1 hour" : $"{minutes} minutes", () => timer.Start(TimeSpan.FromMinutes(minutes)));
+        Item("End of song", timer.StartEndOfSong);
+        box.Append(Gtk.Separator.New(Gtk.Orientation.Horizontal));
+        _sleepStatus.AddCssClass("dim-label");
+        _sleepStatus.SetXalign(0);
+        _sleepStatus.SetMarginStart(6);
+        _sleepStatus.SetMarginTop(4);
+        box.Append(_sleepStatus);
+        _sleepCancel.AddCssClass("flat");
+        _sleepCancel.AddCssClass("destructive-action");
+        _sleepCancel.OnClicked += (_, _) =>
+        {
+            timer.Cancel();
+            popover.Popdown();
+        };
+        box.Append(_sleepCancel);
+        popover.SetChild(box);
+        return popover;
+    }
+
+    private void ShowSleep()
+    {
+        var timer = _ui.Core.SleepTimer;
+        var label = PlayerBarModel.SleepLabel(timer.Mode, timer.Remaining);
+        _sleepLabel.SetText(label ?? "");
+        _sleepLabel.SetVisible(label is not null);
+        _sleepStatus.SetText(label is null ? "Off" : timer.Mode == SleepTimerMode.EndOfSong ? "Stops at the end of this song" : $"Stops in {label}");
+        _sleepCancel.SetVisible(label is not null);
+        if (label is null) _sleep.RemoveCssClass("accent");
+        else _sleep.AddCssClass("accent");
+        _sleep.SetTooltipText(label is null ? "Sleep timer" : $"Sleep timer: {label}");
+        if (label is not null && !_sleepTicking)
+        {
+            _sleepTicking = true;
+            UiThread.Every(1000, () =>
+            {
+                var on = _ui.Core.SleepTimer.Mode != SleepTimerMode.Off;
+                if (on) ShowSleep();
+                _sleepTicking = on;
+                return on;
+            });
+        }
     }
 
     public Gtk.Widget Widget => _root;
@@ -142,6 +266,7 @@ public sealed class PlayerBar
         narrow.AddSetter(_volumeBox, "visible", new GObject.Value(false));
         narrow.AddSetter(_nowPlaying, "width-request", new GObject.Value(110));
         narrow.AddSetter(_like, "visible", new GObject.Value(false));
+        narrow.AddSetter(_cover.Widget, "visible", new GObject.Value(false));
     }
 
     private static void Flat(Gtk.Button button, string tooltip)
@@ -163,6 +288,7 @@ public sealed class PlayerBar
             _playPause.SetTooltipText(now?.IsPlaying == true ? "Pause" : "Play");
             Accessibility.SetLabel(_playPause, now?.IsPlaying == true ? "Pause" : "Play");
             foreach (var w in new Gtk.Widget[] { _playPause, _previous, _next, _seek, _like }) w.SetSensitive(now is not null);
+            _cover.Show(now?.ArtworkUrl);
             _shuffle.SetActive(_player.Shuffle);
             var (icon, label) = _player.Repeat switch
             {
@@ -182,7 +308,6 @@ public sealed class PlayerBar
             _updating = false;
         }
         ShowPosition(now);
-        if (now?.Song.Id != _likedSongId) RefreshLike();
         if (now?.IsPlaying == true && !_ticking)
         {
             _ticking = true;
@@ -207,38 +332,10 @@ public sealed class PlayerBar
         _position.SetText(Format.Duration(position));
     }
 
-    private void ShowVolumeIcon(double v) =>
-        _volumeIcon.SetFromIconName(v <= 0 ? "audio-volume-muted-symbolic" : v < 0.34 ? "audio-volume-low-symbolic" : v < 0.67 ? "audio-volume-medium-symbolic" : "audio-volume-high-symbolic");
-
-    private void RefreshLike()
+    private void ShowVolumeIcon(double v)
     {
-        var song = _player.Current?.Song;
-        _likedSongId = song?.Id;
-        if (song is null)
-        {
-            ShowLike(false);
-            return;
-        }
-        _ui.Run(async () =>
-        {
-            var liked = await Task.Run(() => _ui.Core.Library.IsLikedAsync(song.Id));
-            if (_likedSongId == song.Id) ShowLike(liked);
-        }, "Could not read the like");
-    }
-
-    private void ShowLike(bool liked)
-    {
-        _liked = liked;
-        _like.SetIconName(liked ? "starred-symbolic" : "non-starred-symbolic");
-        if (liked) _like.AddCssClass("liked");
-        else _like.RemoveCssClass("liked");
-        _like.SetTooltipText(liked ? "Unlike" : "Like");
-    }
-
-    private void ToggleLike()
-    {
-        if (_player.Current?.Song is not { } song) return;
-        ShowLike(!_liked);
-        _ui.Run(() => _ui.Core.Library.ToggleLikeAsync(song.Id), "Could not change the like");
+        _mute.SetIconName(PlayerBarModel.VolumeIcon(v));
+        _mute.SetTooltipText(v <= 0 ? "Unmute (M)" : "Mute (M)");
+        Accessibility.SetLabel(_mute, v <= 0 ? "Unmute" : "Mute");
     }
 }

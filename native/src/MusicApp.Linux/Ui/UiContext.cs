@@ -10,7 +10,7 @@ public sealed class UiContext(CoreServices core, Adw.ApplicationWindow window, A
 
     public void Toast(string message) => toast(message);
 
-    /// <summary>Shows the page with this name (<c>library</c>, <c>search</c>, <c>playlists</c>, <c>settings</c>).</summary>
+    /// <summary>Shows the page with this name (<c>library</c>, <c>search</c>, <c>ask</c>, <c>playlists</c>, <c>settings</c>, <c>ai-settings</c>).</summary>
     public void Navigate(string page) => navigate(page);
 
     /// <summary>Runs engine work off the UI thread; failures become a toast and a log line.</summary>

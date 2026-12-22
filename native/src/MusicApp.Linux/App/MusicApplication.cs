@@ -19,6 +19,9 @@ public sealed class MusicApplication
     private Task<CoreServices>? _starting;
     private GstAudioOutput? _audio;
     private MprisMediaControls? _mpris;
+    private StatusNotifierTray? _tray;
+    private PulseAudioDeviceMonitor? _devices;
+    private HttpClient? _http;
 
     public MusicApplication(AppPaths paths)
     {
@@ -71,17 +74,66 @@ public sealed class MusicApplication
         _mpris.RaiseRequested += (_, _) => UiThread.Post(() => _window?.Present());
         _mpris.QuitRequested += (_, _) => UiThread.Post(() => _app.Quit());
 
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("MusicApp");
+        var art = new ArtworkCache(ArtworkCache.DefaultDirectory(), _http);
+        _mpris.CachedArt = art.Cached;
+
+        var icons = Path.Combine(AppContext.BaseDirectory, "share", "icons");
+        _tray = new StatusNotifierTray(iconName: Program.AppId, iconThemePath: Directory.Exists(icons) ? icons : null);
+        _ = _tray.Ready.ContinueWith(t => AppLog.Warn("The tray icon is not available", t.Exception), TaskContinuationOptions.OnlyOnFaulted);
+
         var (paths, audio, mpris) = (_paths, _audio, _mpris);
         // Kept so that quitting meanwhile still closes the engine once it is up.
-        _starting = Task.Run(() => CoreServices.CreateAsync(paths, audio, mpris, ct: CancellationToken.None));
+        _starting = Task.Run(async () =>
+        {
+            // pactl answers in a few ms, or not at all without PulseAudio/PipeWire: then there is no headphone guard.
+            var devices = PulseAudioDeviceMonitor.TryStart();
+            _devices = devices;
+            if (devices is null) AppLog.Info("No PulseAudio/PipeWire (pactl): pausing when headphones are unplugged is off");
+            else AppLog.Info($"Sound output: {devices.CurrentKind} ({devices.Snapshot.DefaultSink})");
+            return await CoreServices.CreateAsync(paths, audio, mpris, new CoreServicesOptions { AudioDevices = devices }, CancellationToken.None);
+        });
         _core = await _starting;
         var player = _core.Player;
-        _mpris.ConnectVolume(() => player.Volume, v => player.Volume = v);
+        _mpris.ConnectPlayer(new PlayerForMpris(player));
         AppLog.Info($"Library open in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms: {_core.StartupReport}");
+        ConnectTray(_core, art);
 
         ApplyTheme(_core.Settings.Current);
         _core.Settings.Changed += (_, s) => UiThread.Post(() => ApplyTheme(s));
-        _window!.Attach(_core);
+        _window!.Attach(_core, new DesktopIntegration(art, new WindowStateStore(Path.Combine(_paths.DataDirectory, "linux-window-state.json")),
+            _tray, canCrossfade: audio is Core.Playback.ICrossfadeAudioOutput, watchesHeadphones: _devices is not null));
+    }
+
+    private void ConnectTray(CoreServices core, ArtworkCache art)
+    {
+        if (_tray is not { } tray) return;
+        var player = core.Player;
+        void Update()
+        {
+            var now = player.Current;
+            tray.Update(now);
+            // The cover arrives later the first time: MPRIS then shows the downloaded file.
+            if (now?.ArtworkUrl is { } url && art.Cached(url) is null)
+                _ = art.GetAsync(url).ContinueWith(t => { if (t.Result is not null) _mpris?.RefreshMetadata(); }, TaskScheduler.Default);
+        }
+        player.Changed += (_, _) => Update();
+        Update();
+        tray.AvailabilityChanged += (_, _) => AppLog.Info(tray.Available ? "Tray icon shown" : "No tray on this desktop");
+        tray.VolumeScrolled += (_, steps) => player.Volume = Math.Clamp(Math.Round(player.Volume + steps * 0.05, 2), 0, 1);
+        tray.CommandRequested += (_, command) =>
+        {
+            switch (command)
+            {
+                case TrayCommand.PlayPause: player.TogglePlayPause(); break;
+                case TrayCommand.Next: player.Next(); break;
+                case TrayCommand.Previous: player.Previous(); break;
+                case TrayCommand.MiniPlayer: UiThread.Post(() => _window?.ToggleMiniPlayer()); break;
+                case TrayCommand.Show: UiThread.Post(() => _window?.Present()); break;
+                case TrayCommand.Quit: UiThread.Post(() => _app.Quit()); break;
+            }
+        };
     }
 
     private static void ApplyTheme(AppSettings settings) =>
@@ -92,7 +144,9 @@ public sealed class MusicApplication
         AppLog.Info("Shutting down");
         try
         {
-            if (!Shutdown.Close(_starting, [_mpris, _audio], TimeSpan.FromSeconds(8)))
+            _tray?.Dispose();
+            _http?.Dispose();
+            if (!Shutdown.Close(_starting, [_mpris, _audio, _devices], TimeSpan.FromSeconds(8)))
                 AppLog.Warn("Closing the library took too long; quitting anyway");
         }
         catch (Exception e)

@@ -2,7 +2,8 @@
 """Drives the running MusicApp through the accessibility tree (AT-SPI), like a screen reader would.
 
 Checks: the window appears, the Library lists the expected songs, one plays from the Library filter
-(seen on MPRIS), and Settings has the Discord switch. Screenshots go to --shots. Exits non-zero on failure.
+(seen on MPRIS), Space pauses it (the keyboard shortcuts), Ctrl+M opens the mini player, and Settings
+has the playback rows and the Discord switch. Screenshots go to --shots. Exits non-zero on failure.
 Run by smoke-test.sh inside its private X server and D-Bus session.
 """
 import argparse
@@ -14,6 +15,10 @@ import time
 import pyatspi
 
 DISCORD_SWITCH = "Share what I'm listening to on Discord"
+PLAYBACK_ROWS = ["Resume where I left off", "Normalize volume", "Pause when headphones are unplugged"]
+MINI_PLAYER = "MusicApp mini player"
+AI_ROW = "AI and models"
+AI_SETUP = "Open AI settings"
 SWITCH_ROLES = {"switch", "toggle button", "check box"}
 
 
@@ -158,6 +163,29 @@ def main():
         raise
     screenshot(a.shots, "playing.png")
 
+    log("Tab out of the filter, Space: pauses (the player's keyboard shortcuts)")
+    keys("Tab", "space")
+    try:
+        wait_for("Space to pause (MPRIS PlaybackStatus)", lambda: "Paused" in mpris("PlaybackStatus"), 10)
+    except SystemExit:
+        screenshot(a.shots, "failed-space.png")
+        raise
+    log("paused by Space (seen on MPRIS)")
+    keys("space")
+    wait_for("Space to play again", lambda: "Playing" in mpris("PlaybackStatus"), 10)
+
+    log("Ctrl+M opens the mini player")
+    keys("ctrl+m")
+    try:
+        wait_for("the mini player window", lambda: window_titled(app, MINI_PLAYER), 10)
+    except SystemExit:
+        dump(app)
+        screenshot(a.shots, "failed-mini-player.png")
+        raise
+    screenshot(a.shots, "mini-player.png")
+    keys("ctrl+m")
+    wait_for("the mini player to close", lambda: not window_titled(app, MINI_PLAYER), 10)
+
     if not [acc for acc in find_named(app, "Settings") if role(acc) == "label"]:
         dump(app)
         raise SystemExit("smoke: FAIL no Settings entry in the sidebar")
@@ -172,7 +200,33 @@ def main():
         screenshot(a.shots, "failed-settings.png")
         raise
     log(f"Settings has the Discord switch ([{role(switch[0])}] {DISCORD_SWITCH})")
+    missing = [r for r in PLAYBACK_ROWS if not find_named(app, r)]
+    if missing:
+        dump(app)
+        screenshot(a.shots, "failed-settings.png")
+        raise SystemExit(f"smoke: FAIL Settings has no {missing}")
+    log(f"Settings has the playback rows: {', '.join(PLAYBACK_ROWS)}")
     screenshot(a.shots, "settings.png")
+
+    log("Settings lists AI and models")
+    wait_for("the AI and models row", lambda: find_named(app, AI_ROW), 10)
+
+    if not find_named(app, "Phone sync"):
+        dump(app)
+        raise SystemExit("smoke: FAIL the sidebar has no Phone sync")
+    log("the sidebar has Phone sync")
+
+    log("Ctrl+Shift+A opens Ask AI: without a key it says how to set the AI up")
+    keys("ctrl+shift+a")
+    try:
+        wait_for("Ask AI's views and the set-up message",
+                 lambda: find_named(app, "Name that song") and find_named(app, AI_SETUP), 10)
+    except SystemExit:
+        dump(app)
+        screenshot(a.shots, "failed-ask-ai.png")
+        raise
+    log(f"Ask AI shows '{AI_SETUP}'")
+    screenshot(a.shots, "ask-ai.png")
     log("PASS")
 
 
