@@ -12,5 +12,23 @@ public interface IAudioTagReader
 /// <summary>Reads tags with TagLibSharp.</summary>
 public sealed class TagLibAudioTagReader : IAudioTagReader
 {
-    public AudioTags? Read(string file) => throw new NotImplementedException();
+    public AudioTags? Read(string file)
+    {
+        try
+        {
+            using var f = TagLib.File.Create(file);
+            var title = Blank(f.Tag.Title);
+            var artist = Blank(f.Tag.FirstPerformer) ?? Blank(f.Tag.FirstAlbumArtist);
+            var duration = (long)Math.Round(f.Properties?.Duration.TotalMilliseconds ?? 0);
+            return title == null && artist == null && duration <= 0 ? null : new AudioTags(title, artist, Math.Max(0, duration));
+        }
+#pragma warning disable CA1031 // A file TagLib cannot parse just has no tags.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
+    private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
