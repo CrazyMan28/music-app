@@ -20,7 +20,7 @@ public sealed class AppPaths
     public string BackupsDirectory => Path.Combine(DataDirectory, "backups");
     public string SettingsFile => Path.Combine(DataDirectory, "native-settings.json");
     /// <summary>The queue and position saved for "Resume where you left off".</summary>
-    public string PlaybackSessionFile => DataDirectory;
+    public string PlaybackSessionFile => Path.Combine(DataDirectory, "playback-session.json");
     public string LogFile => Path.Combine(DataDirectory, "logs", "musicapp.log");
 
     /// <summary>The paths for <paramref name="os"/> given the user's home and environment.</summary>

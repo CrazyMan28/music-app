@@ -15,7 +15,7 @@ public sealed record AppSettings
     public bool NormalizeVolume { get; init; } = true;
 
     /// <summary>On start, the last queue is loaded paused where it was.</summary>
-    public bool ResumePlaybackOnStart { get; init; }
+    public bool ResumePlaybackOnStart { get; init; } = true;
 
     /// <summary>Id of the "Liked Songs" playlist (the old app kept it in Java preferences as <c>liked_playlist_id</c>).</summary>
     public long? LikedPlaylistId { get; init; }

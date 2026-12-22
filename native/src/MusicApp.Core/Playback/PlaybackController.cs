@@ -278,10 +278,53 @@ public sealed class PlaybackController : IPlaybackController
     }
 
     /// <summary>The queue and place for "Resume where you left off"; null when nothing is loaded.</summary>
-    public PlaybackSnapshot? Snapshot() => null;
+    public PlaybackSnapshot? Snapshot()
+    {
+        lock (_gate)
+        {
+            if (_index < 0) return null;
+            var positions = new Dictionary<Entry, int>(ReferenceEqualityComparer.Instance);
+            for (var i = 0; i < _queue.Count; i++) positions[_queue[i]] = i;
+            return new PlaybackSnapshot(
+                _queue.Select(e => e.Song.Id).ToList(),
+                _original.Select(e => positions[e]).ToList(),
+                _shuffle,
+                _index,
+                (long)Math.Max(0, _audio.Position.TotalMilliseconds));
+        }
+    }
 
     /// <summary>Loads a saved queue, paused at its place. Songs missing from <paramref name="songs"/> (deleted) are dropped. False when none is left.</summary>
-    public bool Restore(PlaybackSnapshot snapshot, IReadOnlyDictionary<long, Song> songs) => false;
+    public bool Restore(PlaybackSnapshot snapshot, IReadOnlyDictionary<long, Song> songs)
+    {
+        if (!snapshot.IsValid) return false;
+        var entries = snapshot.QueueSongIds.Select(id => songs.TryGetValue(id, out var s) ? new Entry(s) : null).ToList();
+        var position = TimeSpan.FromMilliseconds(snapshot.PositionMs);
+        var current = entries[snapshot.Index];
+        if (current is null)
+        {
+            // The song that was playing is gone: go on with the next one left, from its start.
+            position = TimeSpan.Zero;
+            current = entries.Skip(snapshot.Index + 1).FirstOrDefault(e => e is not null)
+                ?? entries.Take(snapshot.Index).LastOrDefault(e => e is not null);
+            if (current is null) return false;
+        }
+        bool shuffleChanged;
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            _queue = entries.OfType<Entry>().ToList();
+            _original = snapshot.OriginalOrder.Select(i => entries[i]).OfType<Entry>().ToList();
+            shuffleChanged = _shuffle != snapshot.Shuffle;
+            _shuffle = snapshot.Shuffle;
+            _lastError = null;
+            _failuresInARow = 0;
+            OpenPaused(_queue.IndexOf(current), position);
+        }
+        if (shuffleChanged) _settings.Update(s => s with { Shuffle = snapshot.Shuffle });
+        Notify();
+        return true;
+    }
 
     public void PlayNext(Song song) => Insert(song, next: true);
 
