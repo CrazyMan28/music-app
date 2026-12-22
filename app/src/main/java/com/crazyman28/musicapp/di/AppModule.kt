@@ -42,6 +42,8 @@ import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepository
 import com.crazyman28.musicapp.data.youtube.YouTubeSearchRepositoryImpl
 import com.crazyman28.musicapp.playback.AndroidPlaybackManager
 import com.crazyman28.musicapp.playback.PlaybackResumeStore
+import com.crazyman28.musicapp.playback.SleepTimer
+import com.crazyman28.musicapp.util.currentTimeMillis
 import com.crazyman28.musicapp.playback.PlaybackManager
 import com.crazyman28.musicapp.presence.AndroidDiscordTokenStore
 import com.crazyman28.musicapp.presence.AndroidDiscordTransport
@@ -111,6 +113,10 @@ val appModule = module {
     single<SpotifyImportRepository> { AndroidSpotifyImportRepository(get()) }
     single { BackupRepository(get(), get()) }
     single<PlaybackManager> { AndroidPlaybackManager(get(), get(), PlaybackResumeStore(get())) }
+    single {
+        val playback = get<PlaybackManager>()
+        SleepTimer(playback.state, playback::pause, CoroutineScope(SupervisorJob() + Dispatchers.Main), ::currentTimeMillis)
+    }
     single { PendingSongQueryHolder() }
     single { LocalLlm(get()) }
     single { LocalModelRepository(get(), get()) }
@@ -152,7 +158,7 @@ val appModule = module {
     viewModel { SongActionsViewModel(get(), get()) }
     viewModel { LibraryViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { ModelsViewModel(get(), get(), get(), totalRamGb()) }
-    viewModel { PlayerViewModel(get(), get(), get()) }
+    viewModel { PlayerViewModel(get(), get(), get(), get()) }
     viewModel { PlaylistDetailViewModel(get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }

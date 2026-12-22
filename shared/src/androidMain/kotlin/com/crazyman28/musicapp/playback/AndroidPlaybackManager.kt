@@ -309,6 +309,11 @@ class AndroidPlaybackManager(
         c.play()
     }
 
+    override fun pause() {
+        // playWhenReady = false: also holds back a song that is still buffering.
+        controller?.pause()
+    }
+
     override fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs)
         _state.value = _state.value.copy(positionMs = positionMs)
