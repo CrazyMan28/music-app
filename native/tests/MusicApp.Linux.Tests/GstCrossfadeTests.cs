@@ -106,6 +106,46 @@ public sealed class GstCrossfadeTests : IDisposable
     }
 
     [Fact]
+    public async Task Turning_crossfade_off_before_the_end_changes_gaplessly()
+    {
+        using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
+        output.Crossfade = TimeSpan.FromSeconds(1);
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        output.Ended += (_, _) => ended.TrySetResult();
+        string a = Tone("a.wav", 2.5), b = Tone("b.wav", 1);
+        output.Open(a);
+        output.Preload(b);
+        output.Play();
+        await Task.Delay(400); // long enough to crossfade has been decided by now
+
+        output.Crossfade = TimeSpan.Zero;
+
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, output.GaplessChanges);
+    }
+
+    [Fact]
+    public async Task The_overlap_raises_ended_on_the_main_loop()
+    {
+        using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
+        output.Crossfade = TimeSpan.FromSeconds(1);
+        var loopThread = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
+        {
+            loopThread.TrySetResult(Environment.CurrentManagedThreadId);
+            return false;
+        });
+        var endedOn = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        output.Ended += (_, _) => endedOn.TrySetResult(Environment.CurrentManagedThreadId);
+        output.Open(Tone("a.wav", 2.5));
+        output.Preload(Tone("b.wav", 3));
+        output.Play();
+
+        Assert.Equal(await loopThread.Task.WaitAsync(TimeSpan.FromSeconds(5)), await endedOn.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(output.IsCrossfading);
+    }
+
+    [Fact]
     public async Task Volume_changes_during_the_overlap_apply_to_the_new_song()
     {
         using var output = new GstAudioOutput(audioSink: "fakesink sync=true");
