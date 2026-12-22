@@ -144,24 +144,19 @@ never baked into the APK, never sent anywhere except directly to the AI provider
 ./gradlew assembleDebug
 ```
 
-The desktop packages are built in GitHub Actions (Windows on a Windows runner, Linux on Ubuntu), or
-locally on the matching OS:
+The PC apps are native C# apps in [`native/`](native/README.md): a WinUI 3 app with an Inno Setup
+installer (`MusicApp-Setup-<version>.exe`) for Windows, and a GTK 4 + libadwaita app packaged as
+`.deb`, `.rpm` and `.tar.gz` for Linux. They share one engine (`native/src/MusicApp.Core`) and keep
+the library of the old PC app (same data folder and database). Windows builds on a Windows runner;
+Linux locally with `bash native/packaging/linux/build-packages.sh native/artifacts/linux`.
 
 ```
-./gradlew :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe          # Windows
-./gradlew :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm          # Linux (needs fakeroot, binutils, rpm)
-./gradlew :desktopApp:createReleaseDistributable                               # the app image the tarball is made from
 ./gradlew :relay:installDist                                                   # the sync relay (relay/build/install)
 ```
 
-The desktop target is isolated from the Android module and uses JetBrains Compose Multiplatform,
-so it runs natively without AndroidX Compose platform stubs. The version of every artifact comes from
-`appVersion` in `gradle.properties`. The desktop app is called MusicApp everywhere (`MusicApp.exe`,
-the installers, Start menu, taskbar and Task Manager) and uses the phone's launcher icon; the icon
-files in `desktopApp/packaging/icons` are generated from the Android icon by
-`python3 desktopApp/packaging/icons/generate-icons.py` (needs Pillow), which also writes the
-Discord Rich Presence logo to `docs/discord/musicapp_logo.png`. The Linux packaging (including why
-the RPM is built from its own spec) is described in [desktopApp/packaging/linux](desktopApp/packaging/linux).
+The icon files in `branding/icons` are generated from the Android icon by
+`python3 branding/icons/generate-icons.py` (needs Pillow), which also writes the Discord Rich
+Presence logo to `docs/discord/musicapp_logo.png`.
 
 Every push also builds automatically via GitHub Actions and publishes the debug APK, the Windows and
 Linux packages and the relay as a [Release](../../releases) - open this repo in the GitHub mobile app,
@@ -183,7 +178,7 @@ adb logcat -s DownloadWorker NewPipeStreamResolver WM-WorkerWrapper
 ```
 ./gradlew :app:testDebugUnitTest                  # Android unit tests (incl. that every WorkManager worker can be created)
 ./gradlew :shared:desktopTest                     # shared logic, the database migrations and the sync engine against a real hub
-./gradlew :desktopApp:test                        # desktop app, host-sync switch, offscreen renders of the Sync screen
 ./gradlew :syncprotocol:test :relay:test          # wire protocol and the hub (runs a real TLS server on loopback)
+dotnet test native/MusicApp.Native.slnx          # the PC apps' engine, view models and Linux app
 ./gradlew connectedDebugAndroidTest               # Room DAOs (needs a device/emulator)
 ```

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Renders the Linux app icon at every hicolor size from the one app icon the old PC app used
-# (desktopApp/packaging/icons/MusicApp.png, 512 px, itself made from musicapp-logo-source.png).
+# (branding/icons/MusicApp.png, 512 px, itself made from musicapp-logo-source.png).
 # The PNGs are committed; rerun this after changing the source.
 #
 # Usage: bash native/packaging/linux/generate-icons.sh      Needs: ImageMagick (convert).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
-source_png="$repo/desktopApp/packaging/icons/MusicApp.png"
+source_png="$repo/branding/icons/MusicApp.png"
 out="$repo/native/src/MusicApp.Linux/data/icons/hicolor"
 app_id="io.github.crazyman28.MusicApp"
 

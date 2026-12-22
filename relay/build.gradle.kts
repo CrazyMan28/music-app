@@ -56,7 +56,7 @@ tasks.jar {
 
 // Ktor's Netty engine drags in HTTP/3 (QUIC) with a native library for every OS: 14 MB the hub never
 // uses, because it speaks HTTP/1.1 over TLS only (see HubServer). Everything that depends on this module
-// (the standalone relay and the desktop app) is covered by excluding them here and in :desktopApp.
+// (the standalone relay and the desktop app) is covered by excluding them here.
 configurations.configureEach {
     exclude(group = "io.netty", module = "netty-codec-native-quic")
     exclude(group = "io.netty", module = "netty-codec-classes-quic")

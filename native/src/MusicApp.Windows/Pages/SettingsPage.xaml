@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="MusicApp.WinUI.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    NavigationCacheMode="Required">
+
+    <!-- Windows 11 Settings layout: section headings and setting cards, every change saved at once. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1000" Padding="32,20,32,32" HorizontalAlignment="Stretch" Spacing="{StaticResource SettingsCardSpacing}">
+            <TextBlock
+                Text="Settings"
+                Style="{StaticResource PageHeaderStyle}"
+                AutomationProperties.AutomationId="SettingsPage"
+                AutomationProperties.HeadingLevel="Level1" />
+
+            <!-- Appearance -->
+            <TextBlock Text="Appearance" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsCard Header="App theme" Description="Use Windows setting follows Light or Dark mode in Windows Settings → Personalization → Colors.">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE790;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ComboBox
+                    MinWidth="200"
+                    SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}"
+                    AutomationProperties.Name="App theme"
+                    AutomationProperties.AutomationId="ThemeComboBox">
+                    <ComboBoxItem Content="Use Windows setting" />
+                    <ComboBoxItem Content="Light" />
+                    <ComboBoxItem Content="Dark" />
+                </ComboBox>
+            </toolkit:SettingsCard>
+
+            <!-- Playback -->
+            <TextBlock Text="Playback" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsCard Header="Pause when another app plays sound" Description="For example a video in your browser or a call. Press play again whenever you like.">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE769;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <ToggleSwitch
+                    IsOn="{x:Bind ViewModel.PauseWhenOtherAppPlays, Mode=TwoWay}"
+                    AutomationProperties.Name="Pause when another app plays sound"
+                    AutomationProperties.AutomationId="PauseWhenOtherAppPlaysToggle" />
+            </toolkit:SettingsCard>
+
+            <!-- Discord -->
+            <TextBlock Text="Discord" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsExpander
+                Header="Share what I'm listening to on Discord"
+                Description="Shows the song on your Discord profile as “Listening to MusicApp”. Works with the Discord app on this PC; no sign-in needed."
+                IsExpanded="True"
+                AutomationProperties.AutomationId="DiscordExpander">
+                <toolkit:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE8BD;" />
+                </toolkit:SettingsExpander.HeaderIcon>
+                <ToggleSwitch
+                    IsOn="{x:Bind ViewModel.ShareOnDiscord, Mode=TwoWay}"
+                    AutomationProperties.Name="Share what I'm listening to on Discord"
+                    AutomationProperties.AutomationId="ShareOnDiscordToggle" />
+                <toolkit:SettingsExpander.Items>
+                    <toolkit:SettingsCard Header="Status">
+                        <toolkit:SettingsCard.Description>
+                            <TextBlock
+                                Text="{x:Bind ViewModel.DiscordStatusText, Mode=OneWay}"
+                                TextWrapping="Wrap"
+                                AutomationProperties.AutomationId="DiscordStatusText" />
+                        </toolkit:SettingsCard.Description>
+                        <Button
+                            MinWidth="120"
+                            Content="{x:Bind ViewModel.ConnectButtonText, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.ConnectDiscordCommand}"
+                            AutomationProperties.AutomationId="DiscordConnectButton" />
+                    </toolkit:SettingsCard>
+                </toolkit:SettingsExpander.Items>
+            </toolkit:SettingsExpander>
+
+            <!-- Storage -->
+            <TextBlock Text="Storage" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsCard Header="Data folder" Description="{x:Bind ViewModel.DataFolder}">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE838;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <Button Content="Open folder" Command="{x:Bind ViewModel.OpenDataFolderCommand}" AutomationProperties.AutomationId="OpenDataFolderButton" />
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Downloaded music" Description="Space your songs use on this PC.">
+                <toolkit:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8D6;" />
+                </toolkit:SettingsCard.HeaderIcon>
+                <TextBlock Text="{x:Bind ViewModel.MusicSizeText, Mode=OneWay}" AutomationProperties.AutomationId="MusicSizeText" />
+            </toolkit:SettingsCard>
+
+            <!-- About -->
+            <TextBlock Text="About" Style="{StaticResource SettingsSectionHeaderStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <toolkit:SettingsExpander Header="MusicApp" Description="Find, download and play music. Made by CrazyMan28.">
+                <toolkit:SettingsExpander.HeaderIcon>
+                    <BitmapIcon UriSource="ms-appx:///Assets/AppIcon-64.png" ShowAsMonochrome="False" />
+                </toolkit:SettingsExpander.HeaderIcon>
+                <TextBlock Text="{x:Bind ViewModel.VersionText}" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="VersionText" />
+                <toolkit:SettingsExpander.Items>
+                    <toolkit:SettingsCard
+                        Header="Open-source licenses"
+                        Description="The libraries MusicApp is built with, and their licenses."
+                        IsClickEnabled="True"
+                        Command="{x:Bind ViewModel.OpenLicensesCommand}"
+                        AutomationProperties.AutomationId="LicensesCard">
+                        <toolkit:SettingsCard.ActionIcon>
+                            <FontIcon Glyph="&#xE8A7;" />
+                        </toolkit:SettingsCard.ActionIcon>
+                    </toolkit:SettingsCard>
+                </toolkit:SettingsExpander.Items>
+            </toolkit:SettingsExpander>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

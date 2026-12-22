@@ -7,9 +7,13 @@ The PC versions of MusicApp, rebuilt as real native apps. They replace the old C
 |---|---|---|
 | `src/MusicApp.Core` | Shared C# engine: library, playback queue, YouTube search and download, Discord, settings | Windows + Linux |
 | `tests/MusicApp.Core.Tests` | xUnit tests for the engine (no UI, no network, no audio device) | Windows + Linux |
+| `src/MusicApp.Presentation` | View models for the screens (Library, Search, Playlists, Settings, player bar); no UI toolkit | Windows + Linux |
+| `tests/MusicApp.Presentation.Tests` | xUnit tests for the view models, including "every change happens on the UI thread" | Windows + Linux |
 | `src/MusicApp.Windows` | WinUI 3 app (Windows App SDK, Mica, NavigationView, SMTC media keys) | Windows 10 1809+ / 11 |
 | `src/MusicApp.Linux` | GTK 4 + libadwaita app (Gir.Core), GStreamer audio, MPRIS media keys | Linux x64 |
-| `packaging/windows` | Inno Setup script for `MusicApp-Setup-<version>.exe` | |
+| `tests/MusicApp.Windows.UiTests` | FlaUI tests of the published Windows app (not in the solution) | Windows |
+| `packaging/windows` | Inno Setup script + `build.ps1` for `MusicApp-Setup-<version>.exe` | |
+| `ci/windows-job.yml` | The Windows CI job, to paste into `.github/workflows/build-and-release.yml` | |
 | `packaging/linux` | `.deb`, `.rpm` and `.tar.gz` | |
 
 ## Rules
@@ -22,7 +26,11 @@ The PC versions of MusicApp, rebuilt as real native apps. They replace the old C
   fake HTTP handlers and fake platform services; they never touch the network or the real data folder.
 - **No secrets in the repo.** API keys live in `ISecretStore`.
 - Build: `dotnet build native/MusicApp.Native.slnx`. Test: `dotnet test native/MusicApp.Native.slnx`.
-  The Windows app builds only on Windows (`windows-latest` in CI).
+  The Windows app builds only on Windows (`windows-latest` in CI); elsewhere the solution build skips it.
+- Windows installer: `pwsh native/packaging/windows/build.ps1` (needs Inno Setup 6). It installs to
+  `%LOCALAPPDATA%\Programs\MusicApp`, never into the data folder `%LOCALAPPDATA%\MusicApp`, and removes
+  the old jpackage MSI first (after backing up `music-app.db`).
+- Windows UI tests: `build.ps1 -SkipInstaller`, then `dotnet test native/tests/MusicApp.Windows.UiTests`.
 
 ## Stages
 

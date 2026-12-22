@@ -11,10 +11,8 @@
 /app/build
 /app/release
 /shared/build
-/desktopApp/build
 /syncprotocol/build
 /relay/build
-/desktopApp/app-resources
 .idea/
 !.idea/codeStyles/
 !.idea/runConfigurations/
@@ -28,3 +26,6 @@ local.env
 local.properties
 .android-sdk/
 .kotlin/
+
+# native C# apps
+/native/artifacts

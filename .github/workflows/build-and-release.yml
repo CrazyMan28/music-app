@@ -267,233 +267,112 @@ jobs:
   # Packaging runs on pull requests too, so installer/branding breakage shows up before merging; only
   # attaching to the release needs a push. prepare-release is skipped on PRs, hence the explicit if.
   build-windows:
-    name: Windows package
+    name: Windows app (native)
     if: >-
       !cancelled() && needs.test.result == 'success' &&
       (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
     needs: [test, prepare-release]
     runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
         with:
-          distribution: temurin
-          java-version: '17'
+          global-json-file: native/global.json
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Download bundled VLC runtime
+      # The engine and view-model tests (the GTK app's tests run on the Linux job).
+      - name: Engine and view-model tests
         shell: pwsh
         run: |
-          $vlcVersion = '3.0.22'
-          $vlcArchive = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion-win64.7z"
-          $vlcExtract = Join-Path $env:RUNNER_TEMP "vlc-$vlcVersion"
-          $vlcUrl = "https://get.videolan.org/vlc/$vlcVersion/win64/vlc-$vlcVersion-win64.7z"
-          $expectedSha256 = '929700052690C4DB7818DBC7603D465203C1457B8DB825993AA5241E1D3DBD3A'
-          & curl.exe --fail --location --retry 3 --retry-delay 2 --output $vlcArchive $vlcUrl
-          if ($LASTEXITCODE -ne 0) {
-            throw "VLC archive download failed with exit code $LASTEXITCODE."
-          }
-          $archiveBytes = (Get-Item -LiteralPath $vlcArchive).Length
-          if ($archiveBytes -lt 30000000) {
-            throw "VLC archive is unexpectedly small: $archiveBytes bytes"
-          }
-          $actualSha256 = (Get-FileHash -LiteralPath $vlcArchive -Algorithm SHA256).Hash
-          if ($actualSha256 -ne $expectedSha256) {
-            throw "VLC archive checksum mismatch. Expected $expectedSha256, got $actualSha256"
-          }
-          & 7z.exe x "-o$vlcExtract" -y $vlcArchive
-          if ($LASTEXITCODE -ne 0) {
-            throw "VLC archive extraction failed with exit code $LASTEXITCODE."
-          }
-          $vlcDirectory = Get-ChildItem -LiteralPath $vlcExtract -Directory | Select-Object -First 1
-          if ($null -eq $vlcDirectory) {
-            throw "The VLC archive did not contain an extracted directory."
-          }
-          $appResources = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/common/vlc'
-          New-Item -ItemType Directory -Force -Path $appResources | Out-Null
-          Copy-Item -Path (Join-Path $vlcDirectory.FullName '*') -Destination $appResources -Recurse -Force
-          if (!(Test-Path (Join-Path $appResources 'libvlc.dll')) -or !(Test-Path (Join-Path $appResources 'plugins'))) {
-            throw "The bundled VLC runtime is incomplete."
-          }
+          dotnet test native/tests/MusicApp.Core.Tests --configuration Release --logger "console;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test native/tests/MusicApp.Presentation.Tests --configuration Release --logger "console;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Bundle the Visual C++ runtime for local AI
+      # Compiles the WinUI app, XAML included, so a XAML error fails here.
+      - name: Build the Windows app
+        shell: pwsh
+        run: dotnet build native/src/MusicApp.Windows -c Release -p:Platform=x64
+
+      - name: Make sure Inno Setup is available
         shell: pwsh
         run: |
-          # llama.cpp's jllama.dll needs these; vcomp140.dll (OpenMP) is missing on most PCs. They
-          # are Microsoft's redistributable files; WindowsRuntimeDlls loads them before jllama.dll.
-          $target = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/app-resources/windows/vcruntime'
-          New-Item -ItemType Directory -Force -Path $target | Out-Null
-          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') {
-            $source = Join-Path $env:SystemRoot "System32\$dll"
-            if (!(Test-Path -LiteralPath $source)) { throw "$dll is not on this runner" }
-            Copy-Item -LiteralPath $source -Destination $target -Force
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc -and -not (Get-Command iscc.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed" }
           }
 
-      - name: Run Windows desktop unit tests
-        run: .\gradlew.bat :desktopApp:test --stacktrace
-
-      - name: Package Windows desktop app
-        run: .\gradlew.bat :desktopApp:packageReleaseMsi :desktopApp:packageReleaseExe --stacktrace
-
-      - name: Create portable Windows app archive
+      - name: Publish and build the installer
+        id: package
         shell: pwsh
         run: |
-          .\gradlew.bat :desktopApp:createReleaseDistributable --stacktrace
+          $installer = & native/packaging/windows/build.ps1 | Select-Object -Last 1
+          if (-not (Test-Path $installer)) { throw "build.ps1 did not produce an installer" }
+          "installer=$installer" >> $env:GITHUB_OUTPUT
+          Get-Item $installer | Format-List Name, Length
 
-          $appRoot = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/compose/binaries/main-release/app'
-          $appImage = Get-ChildItem -LiteralPath $appRoot -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $appImage) {
-            throw "Expected Compose application image was not created under: $appRoot"
-          }
+      - name: UI tests against the published app
+        shell: pwsh
+        env:
+          MUSICAPP_UI_TEST_LOG_DIR: ${{ runner.temp }}\musicapp-ui-logs
+        run: dotnet test native/tests/MusicApp.Windows.UiTests --configuration Release --logger "console;verbosity=normal"
 
-          $bundledVlc = Join-Path $appImage.FullName 'app/resources/vlc'
-          if (!(Test-Path (Join-Path $bundledVlc 'libvlc.dll')) -or !(Test-Path (Join-Path $bundledVlc 'plugins'))) {
-            throw "The final Windows app image is missing the bundled VLC runtime: $bundledVlc"
-          }
-
-          $launcherConfig = Join-Path $appImage.FullName 'app/MusicApp.cfg'
-          $launcherConfigText = Get-Content -LiteralPath $launcherConfig -Raw
-          if ($launcherConfigText -match 'navigation-compose-jvmstubs') {
-            throw "The Windows package contains the Android/common navigation stub: $launcherConfig"
-          }
-          if ($launcherConfigText -notmatch 'kotlinx-coroutines-swing') {
-            throw "The Windows package is missing the desktop coroutine Main dispatcher: $launcherConfig"
-          }
-
-          # Single version source: appVersion in gradle.properties.
-          $appVersion = (Select-String -Path (Join-Path $env:GITHUB_WORKSPACE 'gradle.properties') -Pattern '^appVersion=(.+)$').Matches[0].Groups[1].Value.Trim()
-          $portableDirectory = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/portable'
-          New-Item -ItemType Directory -Force -Path $portableDirectory | Out-Null
-          $portableArchive = Join-Path $portableDirectory "MusicApp-$appVersion-windows-x64.zip"
-          Compress-Archive -Path (Join-Path $appImage.FullName '*') -DestinationPath $portableArchive -CompressionLevel Optimal
-
-      # The things that make Windows show "MusicApp" with its icon instead of a generic Java app.
-      # Every check reads the build outputs; nothing is installed on the runner.
-      - name: Verify Windows branding
+      # The owner lost their library on an upgrade once. Prove: install, upgrade over itself and
+      # uninstall all leave %LOCALAPPDATA%\MusicApp (songs, database) exactly as it was.
+      - name: Installer keeps the data folder
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Drawing
-          $failures = [System.Collections.Generic.List[string]]::new()
-          function Check([bool] $ok, [string] $what) {
-            if ($ok) { Write-Host "ok:   $what" } else { Write-Host "FAIL: $what"; $failures.Add($what) }
+          $installer = '${{ steps.package.outputs.installer }}'
+          $data = Join-Path $env:LOCALAPPDATA 'MusicApp'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\MusicApp'
+          New-Item -ItemType Directory -Force -Path (Join-Path $data 'music') | Out-Null
+          Set-Content -Path (Join-Path $data 'music\keep-me.m4a') -Value 'song'
+          Set-Content -Path (Join-Path $data 'music-app.db') -Value 'library'
+
+          function Install([string] $log) {
+            $p = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 50; throw "Setup exited with $($p.ExitCode)" }
           }
+          Install "$env:RUNNER_TEMP\setup-1.log"
+          if (-not (Test-Path (Join-Path $app 'MusicApp.exe'))) { throw "MusicApp.exe not installed in $app" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'MusicApp.lnk'))) { throw 'Start menu shortcut missing' }
+          Install "$env:RUNNER_TEMP\setup-2.log"   # upgrade in place over the same version
 
-          # Share of pixels in the logo's orange (#EF5311) or dark paper (#1D1712). Java's default icon has few.
-          function LogoShare([System.Drawing.Icon] $icon) {
-            $bitmap = $icon.ToBitmap()
-            $logo = 0
-            for ($x = 0; $x -lt $bitmap.Width; $x++) {
-              for ($y = 0; $y -lt $bitmap.Height; $y++) {
-                $p = $bitmap.GetPixel($x, $y)
-                if ($p.A -gt 200 -and (([math]::Abs($p.R - 0xEF) -lt 50 -and [math]::Abs($p.G - 0x53) -lt 50 -and $p.B -lt 80) -or ($p.R -lt 60 -and $p.G -lt 50 -and $p.B -lt 45))) { $logo++ }
-              }
-            }
-            return $logo / ($bitmap.Width * $bitmap.Height)
-          }
+          $uninstaller = Join-Path $app 'unins000.exe'
+          $p = Start-Process $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall exited with $($p.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $app 'MusicApp.exe')) { throw 'Uninstall left MusicApp.exe behind' }
+          if ((Get-Content (Join-Path $data 'music\keep-me.m4a')) -ne 'song') { throw 'Uninstall touched the music folder' }
+          if ((Get-Content (Join-Path $data 'music-app.db')) -ne 'library') { throw 'Uninstall touched the library database' }
+          Write-Host 'install, upgrade and uninstall kept the data folder'
 
-          # --- app image (also the portable zip) ---
-          $appImage = Join-Path $env:GITHUB_WORKSPACE 'desktopApp/build/compose/binaries/main-release/app/MusicApp'
-          $exe = Join-Path $appImage 'MusicApp.exe'
-          Check (Test-Path -LiteralPath $exe) "app image launcher is MusicApp.exe"
-          $rootJava = Get-ChildItem -LiteralPath $appImage -File -Filter 'java*.exe' -ErrorAction SilentlyContinue
-          Check ($null -eq $rootJava) "no java.exe/javaw.exe next to the launcher"
-          if (Test-Path -LiteralPath $exe) {
-            $info = (Get-Item -LiteralPath $exe).VersionInfo
-            Write-Host "MusicApp.exe: FileDescription='$($info.FileDescription)' ProductName='$($info.ProductName)' CompanyName='$($info.CompanyName)'"
-            # Task Manager lists the process by FileDescription.
-            Check ($info.FileDescription -eq 'MusicApp') "MusicApp.exe FileDescription is 'MusicApp'"
-            $share = LogoShare ([System.Drawing.Icon]::ExtractAssociatedIcon($exe))
-            Write-Host ("MusicApp.exe icon: {0:P0} MusicApp logo (orange/dark)" -f $share)
-            Check ($share -gt 0.3) "MusicApp.exe embeds the MusicApp icon, not Java's"
-            # console = false: the launcher must be a GUI program (PE subsystem 2), or a console
-            # window opens next to the app.
-            $bytes = [System.IO.File]::ReadAllBytes($exe)
-            $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
-            $subsystem = [BitConverter]::ToUInt16($bytes, $peOffset + 0x5C)
-            Check ($subsystem -eq 2) "MusicApp.exe is a GUI program (subsystem $subsystem)"
-          }
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-app-windows-native-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}\musicapp-ui-logs
+            ${{ runner.temp }}\setup-*.log
 
-          # --- local AI: the Visual C++ runtime llama.cpp needs ships with the app ---
-          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll') {
-            Check (Test-Path -LiteralPath (Join-Path $appImage "app\resources\vcruntime\$dll")) "app image bundles $dll for local AI"
-          }
-
-          # --- MSI: shortcuts start MusicApp.exe, and upgrades still find existing installs ---
-          $msi = Get-ChildItem -Path 'desktopApp/build/compose/binaries/main-release/msi/*.msi' | Select-Object -First 1
-          Check ($null -ne $msi) "an MSI was built"
-          if ($null -ne $msi) {
-            $installer = New-Object -ComObject WindowsInstaller.Installer
-            $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($msi.FullName, 0))
-            function Query([string] $sql, [int] $columns) {
-              $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database, @($sql))
-              $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
-              $rows = @()
-              while ($true) {
-                $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
-                if ($null -eq $record) { break }
-                # A plain [int] per column: ForEach-Object's $_ reaches COM wrapped in a PSObject,
-                # which Windows Installer rejects with DISP_E_TYPEMISMATCH.
-                $row = @()
-                for ([int] $i = 1; $i -le $columns; $i++) {
-                  $row += [string] $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, [object[]] @($i))
-                }
-                $rows += , $row
-              }
-              $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
-              return , $rows
-            }
-            function Property([string] $name) {
-              $rows = Query "SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = '$name'" 1
-              if ($rows.Count -gt 0) { return $rows[0][0] } else { return $null }
-            }
-            Check ((Property 'ProductName') -eq 'MusicApp') "MSI ProductName is MusicApp"
-            $upgradeCode = (Property 'UpgradeCode') -replace '[{}]', ''
-            Check ($upgradeCode -eq '8F2B6B2E-6C1A-4E7A-9C3A-2A1E6F7D9B10') "MSI UpgradeCode unchanged ($upgradeCode)"
-            Check ($null -ne (Property 'ARPPRODUCTICON')) "MSI has an Add/Remove Programs icon"
-
-            $shortcuts = Query 'SELECT `Name`, `Target` FROM `Shortcut`' 2
-            Check ($shortcuts.Count -gt 0) "MSI creates shortcuts ($($shortcuts.Count))"
-            foreach ($shortcut in $shortcuts) {
-              $name = ($shortcut[0] -split '\|')[-1]
-              $target = $shortcut[1]
-              $fileName = $null
-              if ($target -match '^\[#(.+)\]$') {
-                $files = Query "SELECT ``FileName`` FROM ``File`` WHERE ``File`` = '$($Matches[1])'" 1
-                if ($files.Count -gt 0) { $fileName = ($files[0][0] -split '\|')[-1] }
-              }
-              Check ($fileName -eq 'MusicApp.exe') "shortcut '$name' starts MusicApp.exe (target $target -> $fileName)"
-            }
-            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($database) | Out-Null
-            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
-          }
-
-          # The EXE installer's own icon is informational: it is jpackage's wrapper around the MSI.
-          $setup = Get-ChildItem -Path 'desktopApp/build/compose/binaries/main-release/exe/*.exe' | Select-Object -First 1
-          if ($null -ne $setup) {
-            Write-Host ("EXE installer icon: {0:P0} MusicApp logo (orange/dark)" -f (LogoShare ([System.Drawing.Icon]::ExtractAssociatedIcon($setup.FullName))))
-          }
-
-          if ($failures.Count -gt 0) { throw "$($failures.Count) Windows branding check(s) failed" }
-          Write-Host 'all Windows branding checks passed'
-
-      - name: Upload Windows installers
-        continue-on-error: true
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: music-app-windows
           retention-days: 3
-          path: |
-            desktopApp/build/compose/binaries/main-release/msi/*.msi
-            desktopApp/build/compose/binaries/main-release/exe/*.exe
-            desktopApp/build/portable/*.zip
+          path: native/artifacts/installer/MusicApp-Setup-*.exe
 
-      - name: Add Windows installers to GitHub Release
+      - name: Add Windows installer to GitHub Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
@@ -501,11 +380,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Build ${{ github.run_number }} (${{ github.ref_name }})
           prerelease: true
-          files: |
-            desktopApp/build/compose/binaries/main-release/msi/*.msi
-            desktopApp/build/compose/binaries/main-release/exe/*.exe
-            desktopApp/build/portable/*.zip
+          files: native/artifacts/installer/MusicApp-Setup-*.exe
           fail_on_unmatched_files: true
+
 
   # The native Linux app (GTK 4 + libadwaita, native/src/MusicApp.Linux): tests, the three packages, and
   # a smoke test of the installed .deb against a schema-v3 library like the one the old app left behind.

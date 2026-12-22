@@ -1,0 +1,65 @@
+<Project>
+
+  <!--
+    MusicApp for Windows: a WinUI 3 (Windows App SDK) desktop app, unpackaged, with the Windows App SDK
+    and .NET bundled (self-contained), so MusicApp.exe runs on a clean Windows 10 1809+ / 11 machine.
+    The installer (packaging/windows/MusicApp.iss) wraps `dotnet publish` of this project.
+
+    The XAML compiler runs only on Windows. On other hosts this project restores but its Build is a
+    no-op (NonWindowsHost.targets), so `dotnet build/test native/MusicApp.Native.slnx` works on Linux.
+  -->
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>MusicApp.WinUI</RootNamespace>
+    <!-- MusicApp.exe: the name Task Manager, the taskbar and "Open with" show. -->
+    <AssemblyName>MusicApp</AssemblyName>
+    <AssemblyTitle>MusicApp</AssemblyTitle>
+    <Description>MusicApp</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\MusicApp.ico</ApplicationIcon>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Program.cs has its own Main (single instance, crash log). -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Lets Linux restore this project (and build everything else in the solution). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- LibraryImport (single-instance hand-over). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- CsWinRT's AOT-readiness hints; this app is not trimmed or AOT-compiled. Still shown, not errors. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);CsWinRT1028;CsWinRT1030</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.3.261208" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MusicApp.Core\MusicApp.Core.csproj" />
+    <ProjectReference Include="..\MusicApp.Presentation\MusicApp.Presentation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\AppIcon-64.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\AppIcon-256.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\MusicApp.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="NonWindowsHost.targets" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
+
+</Project>

@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MusicApp.WinUI.Controls.PlayerBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:MusicApp.WinUI.Helpers">
+
+    <!-- Always at the bottom: what's playing, the transport buttons, the seek bar and the volume. -->
+    <Grid
+        Height="92"
+        Padding="16,8,16,8"
+        ColumnSpacing="16"
+        Background="{ThemeResource LayerFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+        BorderThickness="0,1,0,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="200" />
+            <ColumnDefinition Width="2*" MaxWidth="720" />
+            <ColumnDefinition Width="*" MinWidth="160" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Now playing -->
+        <Grid ColumnSpacing="12" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Border Width="56" Height="56" CornerRadius="6" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                <Grid>
+                    <FontIcon Glyph="&#xE8D6;" FontSize="20" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <Image Source="{x:Bind helpers:Bind.Image(ViewModel.ArtworkUrl), Mode=OneWay}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
+                </Grid>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock
+                    Text="{x:Bind ViewModel.Title, Mode=OneWay}"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    TextTrimming="CharacterEllipsis"
+                    MaxLines="1"
+                    AutomationProperties.AutomationId="NowPlayingTitle" />
+                <TextBlock
+                    Text="{x:Bind ViewModel.Artist, Mode=OneWay}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    MaxLines="1"
+                    Visibility="{x:Bind helpers:Bind.Collapsed(ViewModel.HasError), Mode=OneWay}"
+                    AutomationProperties.AutomationId="NowPlayingArtist" />
+                <TextBlock
+                    Text="{x:Bind helpers:Bind.Text(ViewModel.ErrorMessage), Mode=OneWay}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    MaxLines="1"
+                    Visibility="{x:Bind helpers:Bind.Visible(ViewModel.HasError), Mode=OneWay}"
+                    AutomationProperties.LiveSetting="Assertive"
+                    AutomationProperties.AutomationId="PlayerErrorText" />
+            </StackPanel>
+            <Button
+                Grid.Column="2"
+                Style="{StaticResource IconButtonStyle}"
+                IsEnabled="{x:Bind ViewModel.HasSong, Mode=OneWay}"
+                Command="{x:Bind ViewModel.ToggleLikeCommand}"
+                ToolTipService.ToolTip="{x:Bind helpers:Bind.LikeLabel(ViewModel.IsLiked), Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind helpers:Bind.LikeLabel(ViewModel.IsLiked), Mode=OneWay}"
+                AutomationProperties.AutomationId="PlayerLikeButton">
+                <FontIcon FontSize="16" Glyph="{x:Bind helpers:Bind.HeartGlyph(ViewModel.IsLiked), Mode=OneWay}" />
+            </Button>
+        </Grid>
+
+        <!-- Transport and seek -->
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                <ToggleButton
+                    x:Name="ShuffleButton"
+                    Style="{StaticResource IconToggleButtonStyle}"
+                    IsChecked="{x:Bind helpers:Bind.Checked(ViewModel.Shuffle), Mode=OneWay}"
+                    Click="OnShuffleClick"
+                    ToolTipService.ToolTip="Shuffle"
+                    AutomationProperties.Name="Shuffle"
+                    AutomationProperties.AutomationId="ShuffleButton">
+                    <FontIcon FontSize="16" Glyph="&#xE8B1;" />
+                </ToggleButton>
+                <Button
+                    Style="{StaticResource IconButtonStyle}"
+                    Command="{x:Bind ViewModel.PreviousCommand}"
+                    ToolTipService.ToolTip="Previous"
+                    AutomationProperties.Name="Previous"
+                    AutomationProperties.AutomationId="PreviousButton">
+                    <FontIcon FontSize="16" Glyph="&#xE892;" />
+                </Button>
+                <Button
+                    Width="44"
+                    Height="44"
+                    Padding="0"
+                    CornerRadius="22"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Command="{x:Bind ViewModel.PlayPauseCommand}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                    AutomationProperties.AutomationId="PlayPauseButton">
+                    <FontIcon FontSize="18" Glyph="{x:Bind helpers:Bind.PlayPauseGlyph(ViewModel.IsPlaying), Mode=OneWay}" />
+                </Button>
+                <Button
+                    Style="{StaticResource IconButtonStyle}"
+                    Command="{x:Bind ViewModel.NextCommand}"
+                    ToolTipService.ToolTip="Next"
+                    AutomationProperties.Name="Next"
+                    AutomationProperties.AutomationId="NextButton">
+                    <FontIcon FontSize="16" Glyph="&#xE893;" />
+                </Button>
+                <ToggleButton
+                    Style="{StaticResource IconToggleButtonStyle}"
+                    IsChecked="{x:Bind helpers:Bind.IsRepeatOn(ViewModel.Repeat), Mode=OneWay}"
+                    Click="OnRepeatClick"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.RepeatLabel, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind ViewModel.RepeatLabel, Mode=OneWay}"
+                    AutomationProperties.AutomationId="RepeatButton">
+                    <FontIcon FontSize="16" Glyph="{x:Bind helpers:Bind.RepeatGlyph(ViewModel.Repeat), Mode=OneWay}" />
+                </ToggleButton>
+            </StackPanel>
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="44" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="44" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Text="{x:Bind ViewModel.PositionText, Mode=OneWay}"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    AutomationProperties.AutomationId="PositionText" />
+                <Slider
+                    x:Name="SeekSlider"
+                    Grid.Column="1"
+                    Minimum="0"
+                    Maximum="{x:Bind helpers:Bind.SliderMax(ViewModel.DurationSeconds), Mode=OneWay}"
+                    Value="{x:Bind ViewModel.PositionSeconds, Mode=OneWay}"
+                    StepFrequency="1"
+                    SmallChange="5"
+                    LargeChange="15"
+                    IsEnabled="{x:Bind ViewModel.HasSong, Mode=OneWay}"
+                    IsThumbToolTipEnabled="True"
+                    ThumbToolTipValueConverter="{StaticResource TimeTextConverter}"
+                    ValueChanged="OnSeekValueChanged"
+                    AutomationProperties.Name="Seek"
+                    AutomationProperties.AutomationId="SeekSlider" />
+                <TextBlock
+                    Grid.Column="2"
+                    Text="{x:Bind ViewModel.DurationText, Mode=OneWay}"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    AutomationProperties.AutomationId="DurationText" />
+            </Grid>
+        </StackPanel>
+
+        <!-- Volume -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
+            <FontIcon FontSize="16" Glyph="{x:Bind helpers:Bind.VolumeGlyph(ViewModel.Volume), Mode=OneWay}" />
+            <Slider
+                Width="120"
+                Minimum="0"
+                Maximum="100"
+                StepFrequency="1"
+                Value="{x:Bind ViewModel.Volume, Mode=TwoWay}"
+                AutomationProperties.Name="Volume"
+                AutomationProperties.AutomationId="VolumeSlider" />
+        </StackPanel>
+    </Grid>
+</UserControl>
