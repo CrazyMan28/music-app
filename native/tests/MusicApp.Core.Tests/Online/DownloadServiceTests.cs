@@ -372,6 +372,28 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public void PartFilesLeftByACrashAreDeletedAtStartOnceADayOld()
+    {
+        Directory.CreateDirectory(_paths.MusicDirectory);
+        string File_(string name, TimeSpan age)
+        {
+            var path = Path.Combine(_paths.MusicDirectory, name);
+            File.WriteAllText(path, "x");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow - age);
+            return path;
+        }
+        File_("old1.0123456789abcdef.part", TimeSpan.FromDays(2));
+        File_("old2.m4a.part", TimeSpan.FromDays(3));
+        File_("fresh.0123456789abcdef.part", TimeSpan.FromHours(1)); // maybe another instance's download
+        File_("song.m4a", TimeSpan.FromDays(30));
+        File_("notes.txt", TimeSpan.FromDays(30));
+
+        _ = Service();
+
+        Assert.Equal(["fresh.0123456789abcdef.part", "notes.txt", "song.m4a"], FilesInMusicFolder().Order());
+    }
+
+    [Fact]
     public async Task AnOldFileWithTheSameNameIsReplaced()
     {
         var data = Serve("v");
