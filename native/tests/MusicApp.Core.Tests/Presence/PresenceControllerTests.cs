@@ -128,9 +128,9 @@ public sealed class PresenceControllerTests : IAsyncDisposable
     public async Task NeverMoreThanOneUpdateASecond()
     {
         Start();
-        await Settle();
+        await _controller!.WhenIdleAsync(); // connect + the leftover clear, at this very moment
         _player.Current = At(One, 0);
-        await _controller!.WhenIdleAsync();
+        await _controller.WhenIdleAsync();
         _player.Current = At(One, 0, playing: false);
         await _controller.WhenIdleAsync();
         _player.Current = At(Two, 0);
