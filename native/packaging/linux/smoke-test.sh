@@ -33,7 +33,7 @@ echo "smoke: seeded $(sqlite3 "$data/music-app.db" 'select count(*) from songs')
 display="$(free_display 90)"
 Xvfb "$display" -screen 0 1280x800x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 xvfb_pid=$!
-# shellcheck disable=SC2317  # called by the EXIT trap
+# shellcheck disable=SC2317,SC2329  # called by the EXIT trap
 cleanup() {
   kill "$xvfb_pid" 2>/dev/null || true
   cp "$data/logs/musicapp.log" "$out/musicapp.log" 2>/dev/null || true

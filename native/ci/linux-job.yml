@@ -35,7 +35,7 @@
 
       - name: Test the packaging and smoke-test helpers
         run: |
-          shellcheck -x native/packaging/linux/*.sh native/packaging/linux/postinst
+          shellcheck -x -P SCRIPTDIR native/packaging/linux/*.sh native/packaging/linux/postinst
           bash native/packaging/linux/test-package-lib.sh
 
       - name: Engine tests
