@@ -485,6 +485,30 @@ public class SyncViewModelTests
     }
 
     [Fact]
+    public async Task Setting_the_clock_back_does_not_stop_the_host_refresh()
+    {
+        var clock = new SteppingClock(Start);
+        _sync.SetQuietly(new SyncStatus { Host = new HostState { Enabled = true, Running = true } });
+        var vm = new SyncViewModel(_sync, _ui, clock);
+        await vm.TickAsync();
+
+        clock.Wall -= TimeSpan.FromHours(3);
+        clock.Elapsed += TimeSpan.FromSeconds(2);
+        await vm.TickAsync();
+        Assert.Equal(["RefreshHost", "RefreshHost"], _sync.Calls);
+    }
+
+    /// <summary>A wall clock the user can set back, and a steady clock that only moves forward.</summary>
+    private sealed class SteppingClock(DateTimeOffset wall) : TimeProvider
+    {
+        public DateTimeOffset Wall { get; set; } = wall;
+        public TimeSpan Elapsed { get; set; }
+        public override DateTimeOffset GetUtcNow() => Wall;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Elapsed.Ticks;
+    }
+
+    [Fact]
     public async Task A_slow_refresh_is_not_started_twice_and_a_failing_one_is_ignored()
     {
         var slow = new TaskCompletionSource();

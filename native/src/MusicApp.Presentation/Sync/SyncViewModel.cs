@@ -44,7 +44,8 @@ public sealed partial class SyncViewModel : ObservableObject
     private bool _applying;
     private int _refreshing;
     private int _hostingRequests;
-    private DateTimeOffset? _lastRefresh;
+    /// <summary>When the last host refresh started, on the steady clock (setting the PC's clock back must not stall it).</summary>
+    private long? _lastRefresh;
 
     public SyncViewModel(ISyncService sync, IUiDispatcher ui, TimeProvider? time = null)
     {
@@ -323,10 +324,9 @@ public sealed partial class SyncViewModel : ObservableObject
         StatusLine = DescribeStatusLine(_status);
         OfferExpiresText = DescribeExpiry(_status.Host.Offer);
         if (!_status.Host.Running) return;
-        var now = _time.GetUtcNow();
-        if (_lastRefresh is { } last && now - last < HostRefreshInterval) return;
+        if (_lastRefresh is { } last && _time.GetElapsedTime(last) < HostRefreshInterval) return;
         if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
-        _lastRefresh = now;
+        _lastRefresh = _time.GetTimestamp();
         try
         {
             await Task.Run(_sync.RefreshHostAsync).ConfigureAwait(false);
