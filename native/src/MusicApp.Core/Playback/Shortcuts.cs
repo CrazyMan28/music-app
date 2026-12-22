@@ -161,10 +161,7 @@ public sealed class PlayerShortcuts(IPlaybackController player, ShortcutMap? map
     public static readonly TimeSpan SeekStep = TimeSpan.FromSeconds(10);
     public const double VolumeStep = 0.1;
     /// <summary>Unmuting when the volume was already zero.</summary>
-    public const double UnmuteVolume = 0.5;
-
-    private readonly Lock _gate = new();
-    private double? _beforeMute;
+    public const double UnmuteVolume = PlaybackController.UnmuteVolume;
 
     /// <summary>An action the app carries out (it has the window, the library, the liked playlist).</summary>
     public event EventHandler<ShortcutAction>? AppActionRequested;
@@ -190,7 +187,7 @@ public sealed class PlayerShortcuts(IPlaybackController player, ShortcutMap? map
             case ShortcutAction.SeekBack10: SeekBy(-SeekStep); return true;
             case ShortcutAction.VolumeUp: StepVolume(+VolumeStep); return true;
             case ShortcutAction.VolumeDown: StepVolume(-VolumeStep); return true;
-            case ShortcutAction.Mute: ToggleMute(); return true;
+            case ShortcutAction.Mute: player.ToggleMute(); return true; // the player keeps the one mute memory
             case ShortcutAction.ToggleShuffle: player.Shuffle = !player.Shuffle; return true;
             case ShortcutAction.CycleRepeat:
                 player.Repeat = player.Repeat switch { RepeatMode.Off => RepeatMode.All, RepeatMode.All => RepeatMode.One, _ => RepeatMode.Off };
@@ -212,29 +209,5 @@ public sealed class PlayerShortcuts(IPlaybackController player, ShortcutMap? map
         player.Seek(target);
     }
 
-    private void StepVolume(double step)
-    {
-        lock (_gate) _beforeMute = null;
-        player.Volume = Math.Clamp(Math.Round(player.Volume + step, 2), 0, 1);
-    }
-
-    private void ToggleMute()
-    {
-        double next;
-        lock (_gate)
-        {
-            var volume = player.Volume;
-            if (volume > 0)
-            {
-                _beforeMute = volume;
-                next = 0;
-            }
-            else
-            {
-                next = _beforeMute is > 0 ? _beforeMute.Value : UnmuteVolume;
-                _beforeMute = null;
-            }
-        }
-        player.Volume = next;
-    }
+    private void StepVolume(double step) => player.Volume = Math.Clamp(Math.Round(player.Volume + step, 2), 0, 1);
 }

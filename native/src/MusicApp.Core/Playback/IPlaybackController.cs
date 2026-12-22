@@ -41,7 +41,10 @@ public interface IPlaybackController : IDisposable
     void Seek(TimeSpan position);
     void Stop();
 
-    /// <summary>Red-phase stub.</summary>
+    /// <summary>
+    /// Mutes, remembering the volume, or unmutes back to it (half volume when there is nothing to go back to).
+    /// The one mute memory: the mute button, the mute key and the tray all use this.
+    /// </summary>
     void ToggleMute() => Volume = Volume > 0 ? 0 : 0.5;
 
     /// <summary>The song that plays when this one ends (per <see cref="Repeat"/>), or null; for preloading and "Up next".</summary>

@@ -61,6 +61,8 @@ public sealed class PlaybackController : IPlaybackController
     private double _fadeGain = 1;
     private bool _stopAfterCurrent;
     private int _crossfade;
+    /// <summary>The volume before <see cref="ToggleMute"/> muted; null when not muted that way.</summary>
+    private double? _beforeMute;
     /// <summary>
     /// The restored place, while the output still reports 0:00 for it: an output may not seek before the file
     /// is open (Windows' MediaPlayer before MediaOpened), and the saved session must not become 0:00 meanwhile.
@@ -249,26 +251,51 @@ public sealed class PlaybackController : IPlaybackController
         }
     }
 
+    /// <summary>A volume set this way is the volume now: the mute memory (<see cref="ToggleMute"/>) goes.</summary>
     public double Volume
     {
         get { lock (_gate) return _volume; }
         set
         {
-            var volume = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
             lock (_gate)
             {
-                _volume = volume;
-                ApplyVolume();
-                // Saving is a file write: once the slider has stopped moving, not on every tick.
-                _volumeUnsaved = true;
-                if (!_disposed) _volumeSave.Change(VolumeSaveDelay, Timeout.InfiniteTimeSpan);
+                _beforeMute = null;
+                SetVolumeLocked(double.IsNaN(value) ? 0 : value);
             }
             Notify();
         }
     }
 
-    /// <summary>Red-phase stub.</summary>
-    public void ToggleMute() => Volume = Volume > 0 ? 0 : 0.5;
+    /// <summary>Unmuting when there is no volume to go back to (it was dragged to zero).</summary>
+    public const double UnmuteVolume = 0.5;
+
+    public void ToggleMute()
+    {
+        lock (_gate)
+        {
+            if (_volume > 0)
+            {
+                _beforeMute = _volume;
+                SetVolumeLocked(0);
+            }
+            else
+            {
+                SetVolumeLocked(_beforeMute is > 0 ? _beforeMute.Value : UnmuteVolume);
+                _beforeMute = null;
+            }
+        }
+        Notify();
+    }
+
+    /// <summary>Sets and applies the volume, and saves it once it stops changing. Call under the lock.</summary>
+    private void SetVolumeLocked(double volume)
+    {
+        _volume = Math.Clamp(volume, 0, 1);
+        ApplyVolume();
+        // Saving is a file write: once the slider has stopped moving, not on every tick.
+        _volumeUnsaved = true;
+        if (!_disposed) _volumeSave.Change(VolumeSaveDelay, Timeout.InfiniteTimeSpan);
+    }
 
     public void PlayQueue(IReadOnlyList<Song> songs, int startIndex)
     {
