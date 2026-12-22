@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MusicApp.Core/MusicApp.Core.csproj" />
+    <Project Path="src/MusicApp.Presentation/MusicApp.Presentation.csproj" />
+    <Project Path="src/MusicApp.Linux/MusicApp.Linux.csproj" />
+    <!-- WinUI needs a real CPU architecture; builds only on Windows (a no-op elsewhere). -->
+    <Project Path="src/MusicApp.Windows/MusicApp.Windows.csproj">
+      <Platform Solution="*|Any CPU" Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MusicApp.Core.Tests/MusicApp.Core.Tests.csproj" />
+    <Project Path="tests/MusicApp.Presentation.Tests/MusicApp.Presentation.Tests.csproj" />
+    <Project Path="tests/MusicApp.Linux.Tests/MusicApp.Linux.Tests.csproj" />
+  </Folder>
+</Solution>

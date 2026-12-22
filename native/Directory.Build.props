@@ -1,0 +1,12 @@
+<Project>
+  <!-- Shared by every native project: the C# core, the WinUI 3 Windows app and the GTK4 Linux app. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.3.0</Version>
+    <Company>CrazyMan28</Company>
+    <Product>MusicApp</Product>
+  </PropertyGroup>
+</Project>

@@ -1,7 +1,7 @@
 <resources>
     <!-- System widgets drawn before Compose (edge glow, text handles): neutral, like the default Mono accent. -->
     <color name="accent_primary">#FF757575</color>
-    <!-- The logo's dark paper; regenerate the icons with desktopApp/packaging/icons/generate-icons.py. -->
+    <!-- The logo's dark paper; regenerate the icons with branding/icons/generate-icons.py. -->
     <color name="ic_launcher_background">#FF1D1712</color>
     <!-- Matches the Compose light background (LightPalette.Paper1). -->
     <color name="window_background">#FFFFFFFF</color>

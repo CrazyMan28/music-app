@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    Imported only when building on Linux/macOS: the WinUI XAML compiler is a Windows program, so the
+    build of this project is replaced by a message. Restore still runs (EnableWindowsTargeting), which
+    keeps `dotnet build` / `dotnet test` of the whole solution working on the Linux CI runners.
+    Real builds of MusicApp.Windows happen on windows-latest.
+  -->
+  <Target Name="Build">
+    <Message Importance="high" Text="MusicApp.Windows is built on Windows only; skipped on this host." />
+  </Target>
+  <Target Name="Rebuild" DependsOnTargets="Build" />
+  <Target Name="Publish">
+    <Error Text="MusicApp.Windows can only be published on Windows." />
+  </Target>
+  <Target Name="VSTest" />
+</Project>

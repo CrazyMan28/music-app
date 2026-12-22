@@ -1,0 +1,4 @@
+# The engine is library code awaited from UI threads (WinUI dispatcher, GLib main loop). Every await must
+# say ConfigureAwait(false), or a UI thread blocked on shutdown deadlocks the continuation it is waiting for.
+[*.cs]
+dotnet_diagnostic.CA2007.severity = warning
